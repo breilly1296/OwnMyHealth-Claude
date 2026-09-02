@@ -43,6 +43,14 @@ jobs:
       - name: Run tests
         run: npm run test
 
+      # OF-29: the suite's default timezone is America/Los_Angeles (vitest.config.ts
+      # `test.env.TZ`). Run it once more AHEAD of UTC so the mirror-image of the
+      # date-only off-by-one is covered too. Cheap: no lint, no build, no artifact.
+      - name: Run tests (positive-UTC timezone leg)
+        run: npm run test
+        env:
+          VITEST_TZ: Pacific/Auckland
+
       - name: Build
         run: npm run build
         env:

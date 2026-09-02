@@ -12,6 +12,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { daysUntilDateOnly } from '../../utils/format';
 import {
   Activity,
   AlertCircle,
@@ -94,13 +95,15 @@ const STATUS_BADGE: Record<GoalStatus, { cls: string; label: string }> = {
   },
 };
 
-function daysRemaining(targetDate: string): number {
-  const target = new Date(targetDate);
-  const now = new Date();
-  return Math.ceil((target.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+// OF-29: calendar-day arithmetic on both sides. `targetDate` is a date-only
+// `@db.Date` value; comparing it as a UTC-midnight timestamp against a local
+// `new Date()` put every viewer behind UTC a day early each evening.
+function daysRemaining(targetDate: string): number | null {
+  return daysUntilDateOnly(targetDate);
 }
 
-function formatDaysRemaining(days: number): string {
+function formatDaysRemaining(days: number | null): string {
+  if (days === null) return 'No target date';
   if (days > 0) return `${days} day${days === 1 ? '' : 's'} remaining`;
   if (days === 0) return 'Due today';
   return `Overdue by ${Math.abs(days)} day${days === -1 ? '' : 's'}`;
@@ -564,7 +567,7 @@ interface GoalCardProps {
 function GoalCard({ goal, biomarker, onClick, onBiomarkerClick }: GoalCardProps) {
   const status = STATUS_BADGE[goal.status];
   const days = daysRemaining(goal.targetDate);
-  const daysOverdue = days < 0;
+  const daysOverdue = days !== null && days < 0;
   const chronoHistory = toChronologicalProgress(goal.progressHistory);
   const trend = progressTrend(chronoHistory, goal.direction);
   const trendColor = TREND_COLORS[trend];
@@ -681,7 +684,7 @@ function GoalCard({ goal, biomarker, onClick, onBiomarkerClick }: GoalCardProps)
         </span>
         <span
           className={`inline-flex items-center gap-1 ${
-            daysOverdue ? 'text-red-600 dark:text-red-400' : days < 30 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-500 dark:text-slate-400'
+            daysOverdue ? 'text-red-600 dark:text-red-400' : days !== null && days < 30 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-500 dark:text-slate-400'
           }`}
         >
           <Calendar className="w-4 h-4" />
