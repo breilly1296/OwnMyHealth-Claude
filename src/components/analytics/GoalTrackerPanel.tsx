@@ -1152,7 +1152,15 @@ function CreateGoalModal({ biomarkers, prefill, onClose, onSubmit }: CreateGoalM
               </label>
               <select
                 value={form.relatedBiomarkerId ?? ''}
-                onChange={(e) => handleChange('relatedBiomarkerId', e.target.value || undefined)}
+                onChange={(e) => {
+                  const id = e.target.value || undefined;
+                  handleChange('relatedBiomarkerId', id);
+                  // The baseline is the linked biomarker's current reading
+                  // (OF-40). The server seeds this too; sending it keeps the
+                  // first progress log honest even against an older backend.
+                  const linked = id ? biomarkers.find((b) => b.id === id) : undefined;
+                  handleChange('startValue', linked?.value);
+                }}
                 className="w-full px-3 py-2 border border-slate-200 dark:border-slate-600 rounded-lg focus:ring-2 focus:ring-brand-500 dark:bg-slate-700 dark:text-white"
               >
                 <option value="">None</option>

@@ -202,14 +202,21 @@ function calculateProgress(
   if (direction === 'DECREASE') {
     // For decrease goals (e.g., weight loss, lower cholesterol)
     const totalChange = startValue - targetValue;
-    if (totalChange <= 0) return 100; // Already at or below target
+    // Degenerate span — the start is already at/below the target, or (for rows
+    // created before OF-40) the start was silently seeded FROM the target.
+    // There is no distance to measure progress along, so judge the current
+    // reading against the target directly. Returning 100 unconditionally here
+    // marked a goal "Achieved" from a reading that moved the WRONG way
+    // (QA 2026-09-01 D-5).
+    if (totalChange <= 0) return currentValue <= targetValue ? 100 : 0;
     const actualChange = startValue - currentValue;
     const progress = (actualChange / totalChange) * 100;
     return Math.min(Math.max(progress, 0), 100);
   } else if (direction === 'INCREASE') {
     // For increase goals (e.g., HDL increase)
     const totalChange = targetValue - startValue;
-    if (totalChange <= 0) return 100; // Already at or above target
+    // Mirror of the DECREASE degenerate-span rule above.
+    if (totalChange <= 0) return currentValue >= targetValue ? 100 : 0;
     const actualChange = currentValue - startValue;
     const progress = (actualChange / totalChange) * 100;
     return Math.min(Math.max(progress, 0), 100);
@@ -398,27 +405,45 @@ export async function createHealthGoal(
   // Calculate initial progress. Use a presence check, NOT truthiness — an
   // initial value of 0 is a legitimate measurement (e.g. a DECREASE goal
   // already at 0 against a positive target should read 100%, not 0%).
-  const hasInitialValue = initialValue !== undefined && initialValue !== null;
-  // At creation the progress baseline IS the initial value (start == current),
-  // so progress starts at 0% until a later reading moves toward the target.
-  // Fall back to the target as a harmless baseline when no value was supplied.
-  const baselineValue = hasInitialValue ? initialValue : targetValue;
-  const progress = hasInitialValue
-    ? calculateProgress(baselineValue, initialValue, targetValue, direction || 'DECREASE')
-    : 0;
-
   // Encrypt all numeric PHI values at rest (M-6 targetValue + M4 current/start).
   // The plaintext Decimal columns are now nullable, so we write ONLY the
   // encrypted columns — no plaintext PHI persisted. Read paths prefer the
   // encrypted column and fall back to the legacy plaintext column for old rows.
   const targetValueEncrypted = encryptionService.encrypt(targetValue.toString(), userSalt);
-  const startValueEncrypted = encryptionService.encrypt(baselineValue.toString(), userSalt);
-  const currentValueEncrypted = hasInitialValue
-    ? encryptionService.encrypt(String(initialValue), userSalt)
-    : null;
 
   // Transaction ensures goal and initial history are created atomically
   const goal = await withRLSTransaction(userId, async (tx) => {
+    // Seed the baseline from the linked biomarker's current reading when the
+    // caller supplied none — the manual goal form links a biomarker but sends
+    // no startValue. Before OF-40 the baseline silently fell back to the
+    // TARGET, so the first progress log compared start == target and the
+    // goal auto-completed from a reading that had moved the wrong way
+    // (QA 2026-09-01 D-5). Runs inside the transaction so the read is under
+    // the user's RLS context.
+    let seededValue: number | null | undefined = initialValue;
+    if ((seededValue === undefined || seededValue === null) && relatedBiomarkerId) {
+      const linked = await tx.biomarker.findFirst({
+        where: { id: relatedBiomarkerId, userId },
+        select: { valueEncrypted: true },
+      });
+      const decoded = linked ? readEncryptedNumber(linked.valueEncrypted, null, userSalt) : null;
+      if (decoded !== null && Number.isFinite(decoded)) seededValue = decoded;
+    }
+
+    const hasInitialValue = seededValue !== undefined && seededValue !== null;
+    // At creation the progress baseline IS the initial value (start == current),
+    // so progress starts at 0% until a later reading moves toward the target.
+    // The target remains the last-resort baseline when nothing is known;
+    // calculateProgress no longer reads that degenerate span as "achieved".
+    const baselineValue = hasInitialValue ? (seededValue as number) : targetValue;
+    const progress = hasInitialValue
+      ? calculateProgress(baselineValue, seededValue as number, targetValue, direction || 'DECREASE')
+      : 0;
+    const startValueEncrypted = encryptionService.encrypt(baselineValue.toString(), userSalt);
+    const currentValueEncrypted = hasInitialValue
+      ? encryptionService.encrypt(String(seededValue), userSalt)
+      : null;
+
     const newGoal = await tx.healthGoal.create({
       data: {
         userId,
@@ -450,7 +475,7 @@ export async function createHealthGoal(
       await tx.goalProgressHistory.create({
         data: {
           goalId: newGoal.id,
-          valueEncrypted: encryptionService.encrypt(String(initialValue), userSalt),
+          valueEncrypted: encryptionService.encrypt(String(seededValue), userSalt),
           value: null,
           progress,
           noteEncrypted: encryptionService.encrypt('Initial value', userSalt),
