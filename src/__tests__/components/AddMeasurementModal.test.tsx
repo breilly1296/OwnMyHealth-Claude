@@ -8,6 +8,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import AddMeasurementModal from '../../components/biomarkers/AddMeasurementModal';
+import { todayDateOnly } from '../../utils/format';
 
 // Mock measurementOptions data
 vi.mock('../../data/measurementOptions', () => ({
@@ -477,14 +478,14 @@ describe('AddMeasurementModal', () => {
     it('should default to today date', () => {
       render(<AddMeasurementModal {...defaultProps} />);
 
-      const dateInput = screen.getByDisplayValue(new Date().toISOString().split('T')[0]);
+      const dateInput = screen.getByDisplayValue(todayDateOnly());
       expect(dateInput).toBeInTheDocument();
     });
 
     it('should allow changing the date', async () => {
       render(<AddMeasurementModal {...defaultProps} />);
 
-      const dateInput = screen.getByDisplayValue(new Date().toISOString().split('T')[0]);
+      const dateInput = screen.getByDisplayValue(todayDateOnly());
       fireEvent.change(dateInput, { target: { value: '2024-01-15' } });
 
       expect(dateInput).toHaveValue('2024-01-15');

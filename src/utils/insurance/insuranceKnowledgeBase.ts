@@ -1,5 +1,6 @@
 import type { InsurancePlan, InsuranceBenefit, InsuranceCost, CoverageDetails, NetworkInfo, InsuranceLimitation } from '../../types';
 import type { ExtractedInsuranceData, ExtractedBenefit, ExtractedCost, ExtractedCoverage, NetworkInformation, LimitationInformation } from '../documents/documentParser';
+import { todayDateOnly } from '../format';
 
 // Normalized insurance data structures
 export interface NormalizedInsurancePlan {
@@ -330,7 +331,7 @@ export class InsuranceKnowledgeBase {
       planName: data.planInformation?.planName || 'Extracted Plan',
       insurerName: data.planInformation?.insurerName || 'Unknown Insurer',
       planType: this.mapPlanType(data.planInformation?.planType),
-      effectiveDate: data.planInformation?.effectiveDate || new Date().toISOString().split('T')[0],
+      effectiveDate: data.planInformation?.effectiveDate || todayDateOnly(),
       sourceDocument: sourceFile,
       extractionConfidence: 0.8,
       normalizedBenefits: this.normalizeBenefits(data.benefits || []),

@@ -3,6 +3,7 @@ import { X, Edit2 } from 'lucide-react';
 import type { Biomarker, NormalRange } from '../../types';
 import { measurementOptions, normalRangeSources } from '../../data/measurementOptions';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { todayDateOnly } from '../../utils/format';
 
 /**
  * Props for the AddMeasurementModal component.
@@ -39,7 +40,7 @@ interface AddMeasurementModalProps {
 export default function AddMeasurementModal({ isOpen, onClose, category, onAdd }: AddMeasurementModalProps) {
   const [selectedBiomarker, setSelectedBiomarker] = useState('');
   const [value, setValue] = useState('');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(todayDateOnly());
   const [notes, setNotes] = useState('');
   const [isEditingRange, setIsEditingRange] = useState(false);
   // Guard against double-click duplicates. The parent's onAdd triggers an
@@ -93,7 +94,7 @@ export default function AddMeasurementModal({ isOpen, onClose, category, onAdd }
       onClose();
       setSelectedBiomarker('');
       setValue('');
-      setDate(new Date().toISOString().split('T')[0]);
+      setDate(todayDateOnly());
       setNotes('');
       setIsEditingRange(false);
       setNormalRange({ min: 0, max: 0, source: normalRangeSources[0] });

@@ -1,7 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import type { Biomarker } from '../../types';
-import { formatDateOnly } from '../format';
+import { formatDateOnly, todayDateOnly } from '../format';
 
 /**
  * Escape a single value for safe inclusion in a CSV cell. Two protections:
@@ -50,7 +50,7 @@ export const exportToCSV = (biomarkers: Biomarker[]) => {
   const url = URL.createObjectURL(blob);
   
   link.setAttribute('href', url);
-  link.setAttribute('download', `biomarkers_${new Date().toISOString().split('T')[0]}.csv`);
+  link.setAttribute('download', `biomarkers_${todayDateOnly()}.csv`);
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
@@ -94,5 +94,5 @@ export const exportToPDF = (biomarkers: Biomarker[]) => {
     }
   });
 
-  doc.save(`biomarkers_${new Date().toISOString().split('T')[0]}.pdf`);
+  doc.save(`biomarkers_${todayDateOnly()}.pdf`);
 };

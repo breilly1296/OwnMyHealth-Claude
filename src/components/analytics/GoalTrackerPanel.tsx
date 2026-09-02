@@ -12,7 +12,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { daysUntilDateOnly } from '../../utils/format';
+import { daysUntilDateOnly, todayDateOnly, dateOnlyPlusDays } from '../../utils/format';
 import {
   Activity,
   AlertCircle,
@@ -298,8 +298,8 @@ export default function GoalTrackerPanel({ biomarkers, onBiomarkerClick }: GoalT
   };
 
   const handleAddFromSuggestion = (suggestion: ClientSuggestion | HealthGoalSuggestion) => {
-    const today = new Date().toISOString().split('T')[0];
-    const targetDate = new Date(Date.now() + 180 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+    const today = todayDateOnly();
+    const targetDate = dateOnlyPlusDays(180);
     const isClient = 'biomarkerId' in suggestion;
 
     if (isClient) {
@@ -976,8 +976,8 @@ interface CreateGoalModalProps {
 
 function CreateGoalModal({ biomarkers, prefill, onClose, onSubmit }: CreateGoalModalProps) {
   const dialogRef = useFocusTrap<HTMLDivElement>(true, onClose);
-  const today = new Date().toISOString().split('T')[0];
-  const sixMonths = new Date(Date.now() + 180 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+  const today = todayDateOnly();
+  const sixMonths = dateOnlyPlusDays(180);
 
   const [form, setForm] = useState<CreateHealthGoalData>({
     name: prefill?.name ?? '',

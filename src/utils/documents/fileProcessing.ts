@@ -1,5 +1,6 @@
 import type { ExtractedData, ProcessingResult, Biomarker } from '../../types';
 import { extractTextFromDocument } from './documentParser';
+import { todayDateOnly } from '../format';
 
 // Biomarker patterns for different file types
 const BIOMARKER_PATTERNS = {
@@ -197,7 +198,7 @@ export async function processClinicalFile(file: File): Promise<ProcessingResult>
       name: data.biomarkerName,
       value: data.value,
       unit: data.unit,
-      date: new Date().toISOString().split('T')[0],
+      date: todayDateOnly(),
       category: data.category as Biomarker['category'],
       normalRange: data.normalRange || { min: 0, max: 100, source: 'Unknown' },
       description: `Extracted from ${fileType} file: ${file.name}`,

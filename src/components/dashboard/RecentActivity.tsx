@@ -10,6 +10,7 @@ import { useMemo } from 'react';
 import { Activity, Shield, FileUp, ChevronRight, TestTube } from 'lucide-react';
 import type { Biomarker, InsurancePlan } from '../../types';
 import { isInRange } from '../../utils/biomarkers/trendCalculations';
+import { parseDateOnlyLocal } from '../../utils/format';
 
 interface RecentActivityProps {
   biomarkers: Biomarker[];
@@ -27,6 +28,7 @@ type ActivityItem =
       value: number;
       unit: string;
       inRange: boolean | null; // null = no reference range known (OF-30)
+      dateOnly: boolean; // `date` is a YYYY-MM-DD value with no time of day
       at: number;
     }
   | {
@@ -46,8 +48,25 @@ const RELATIVE_UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
   ['minute', 60 * 1000],
 ];
 
-function formatRelative(timestamp: number): string {
+const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function formatRelative(timestamp: number, dateOnly = false): string {
   const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+  if (dateOnly) {
+    // A date-only value has no time of day, so compare LOCAL calendar days: a
+    // reading dated today reads "today" — not "19 hours ago", and never
+    // "yesterday", which is what UTC-midnight parsing produced for every
+    // viewer behind UTC from their local 8pm (QA 2026-09-01 D-10, OF-39).
+    const now = new Date();
+    const then = new Date(timestamp);
+    const dayDiff = Math.round(
+      (Date.UTC(then.getFullYear(), then.getMonth(), then.getDate()) -
+        Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) /
+        86_400_000,
+    );
+    if (Math.abs(dayDiff) < 7) return rtf.format(dayDiff, 'day');
+    // Older than a week: the coarser units below read fine.
+  }
   const diffMs = timestamp - Date.now();
   const absDiff = Math.abs(diffMs);
   if (absDiff < 60 * 1000) return 'Just now';
@@ -59,9 +78,11 @@ function formatRelative(timestamp: number): string {
   return 'Just now';
 }
 
+// A date-only value (biomarker `date`, plan `effectiveDate`) parses as LOCAL
+// midnight; a full timestamp (`createdAt`) parses as itself.
 function toTimestamp(dateLike: string | undefined): number | null {
   if (!dateLike) return null;
-  const parsed = new Date(dateLike).getTime();
+  const parsed = parseDateOnlyLocal(dateLike).getTime();
   return Number.isNaN(parsed) ? null : parsed;
 }
 
@@ -77,6 +98,7 @@ export default function RecentActivity({
       .map((b): ActivityItem | null => {
         const at = toTimestamp(b.date);
         if (at === null) return null;
+        const dateOnly = DATE_ONLY_RE.test(b.date ?? '');
         return {
           kind: 'biomarker',
           id: b.id,
@@ -84,6 +106,7 @@ export default function RecentActivity({
           value: b.value,
           unit: b.unit,
           inRange: isInRange(b.value, b),
+          dateOnly,
           at,
         };
       })
@@ -238,7 +261,9 @@ function ActivityRow({ item }: { item: ActivityItem }) {
         <p className="text-sm text-slate-900 dark:text-white truncate">
           <ActivityDescription item={item} />
         </p>
-        <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">{formatRelative(item.at)}</p>
+        <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
+          {formatRelative(item.at, item.kind === 'biomarker' && item.dateOnly)}
+        </p>
       </div>
       <StatusBadge item={item} />
     </li>
@@ -255,7 +280,9 @@ function ActivityCard({ item }: { item: ActivityItem }) {
       <p className="text-sm text-slate-900 dark:text-white">
         <ActivityDescription item={item} />
       </p>
-      <p className="text-xs text-slate-400 dark:text-slate-500 mt-1">{formatRelative(item.at)}</p>
+      <p className="text-xs text-slate-400 dark:text-slate-500 mt-1">
+        {formatRelative(item.at, item.kind === 'biomarker' && item.dateOnly)}
+      </p>
     </div>
   );
 }

@@ -27,6 +27,7 @@ import { Upload, X, FileText, Shield, DollarSign, Loader2, CheckCircle, AlertCir
 import type { InsurancePlan, InsuranceBenefit, InsuranceCost, InsuranceLimitation } from '../../types';
 import { insuranceApi } from '../../services/api/insurance';
 import { logger } from '../../utils/logger';
+import { todayDateOnly } from '../../utils/format';
 
 const uploadLogger = logger.createLogger('InsuranceUpload');
 
@@ -319,7 +320,7 @@ export default function EnhancedInsuranceUpload({ isOpen, onClose, onPlanExtract
       planName: extractedData.planInformation?.planName || 'Extracted Plan',
       insurerName: extractedData.planInformation?.insurerName || 'Unknown Insurer',
       planType: mapPlanType(extractedData.planInformation?.planType),
-      effectiveDate: extractedData.planInformation?.effectiveDate || new Date().toISOString().split('T')[0],
+      effectiveDate: extractedData.planInformation?.effectiveDate || todayDateOnly(),
       uploadDate: new Date().toISOString(),
       sourceFile: 'Enhanced Parser',
       extractionConfidence: 0.9,

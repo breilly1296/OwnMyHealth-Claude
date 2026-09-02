@@ -9,6 +9,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import RecentActivity from '../../components/dashboard/RecentActivity';
 import type { Biomarker } from '../../types';
+import { todayDateOnly, dateOnlyPlusDays } from '../../utils/format';
 
 const biomarker = (over: Partial<Biomarker>): Biomarker =>
   ({
@@ -45,5 +46,22 @@ describe('RecentActivity — range badge (OF-30)', () => {
     render(<RecentActivity {...props} biomarkers={[noRange]} />);
     expect(screen.getAllByText('Range unknown').length).toBeGreaterThan(0);
     expect(screen.queryAllByText('Out of range')).toHaveLength(0);
+  });
+});
+
+describe('RecentActivity — date-only readings are labelled by LOCAL calendar day (OF-39)', () => {
+  const props = { insurancePlans: [], onViewAll: vi.fn(), onOpenAddMeasurement: vi.fn() };
+
+  it('a reading dated today reads "today", never "yesterday"', () => {
+    // Under UTC-midnight parsing, a viewer behind UTC saw "yesterday" for a
+    // reading they entered that same evening (QA 2026-09-01 D-10).
+    render(<RecentActivity {...props} biomarkers={[biomarker({ date: todayDateOnly() })]} />);
+    expect(screen.getAllByText(/^today$/i).length).toBeGreaterThan(0);
+    expect(screen.queryAllByText(/yesterday/i)).toHaveLength(0);
+  });
+
+  it('a reading dated yesterday reads "yesterday"', () => {
+    render(<RecentActivity {...props} biomarkers={[biomarker({ date: dateOnlyPlusDays(-1) })]} />);
+    expect(screen.getAllByText(/^yesterday$/i).length).toBeGreaterThan(0);
   });
 });

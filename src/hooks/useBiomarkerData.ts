@@ -14,6 +14,7 @@ import { biomarkersApi, insuranceApi } from '../services/api';
 import { dashboardLogger } from '../utils/logger';
 import { transformPlanForDisplay } from '../utils/insurance/insuranceUtils';
 import { normalizeDateToISO } from '../utils/biomarkers/dateNormalizer';
+import { todayDateOnly } from '../utils/format';
 
 // Demo mode flag - only enabled in development when explicitly set
 const DEMO_MODE = import.meta.env.DEV && import.meta.env.VITE_DEMO_MODE === 'true';
@@ -363,7 +364,7 @@ export function useBiomarkerData({
       // The lab parser normalizes report dates, but other extraction callers
       // may still pass raw US-format dates ("01/15/2026") — the backend only
       // accepts ISO, and ONE bad date 422s an entire batch.
-      date: normalizeDateToISO(b.date) || new Date().toISOString().split('T')[0],
+      date: normalizeDateToISO(b.date) || todayDateOnly(),
       id: crypto.randomUUID(),
       history: [],
     })) as Biomarker[];
@@ -420,7 +421,7 @@ export function useBiomarkerData({
   const handleClinicalFileExtract = useCallback(async (extractedBiomarkers: Partial<Biomarker>[]) => {
     const newBiomarkers = extractedBiomarkers.map(b => ({
       ...b,
-      date: normalizeDateToISO(b.date) || new Date().toISOString().split('T')[0],
+      date: normalizeDateToISO(b.date) || todayDateOnly(),
       id: crypto.randomUUID(),
       history: [],
     })) as Biomarker[];
@@ -487,7 +488,7 @@ export function useBiomarkerData({
         // If refresh fails, at least show the returned data locally
         const newBiomarkers = extractedBiomarkers.map(b => ({
           ...b,
-          date: new Date().toISOString().split('T')[0],
+          date: todayDateOnly(),
           description: `${b.name} measurement`,
           normalRange: { min: 0, max: 100, source: 'OCR' },
           history: [],

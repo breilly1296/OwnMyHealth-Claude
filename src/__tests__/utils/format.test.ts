@@ -11,7 +11,14 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { formatDate, formatDateOnly, daysUntilDateOnly } from '../../utils/format';
+import {
+  formatDate,
+  formatDateOnly,
+  daysUntilDateOnly,
+  todayDateOnly,
+  dateOnlyPlusDays,
+  parseDateOnlyLocal,
+} from '../../utils/format';
 
 const tz = process.env.TZ;
 // Offset in minutes for a summer instant; > 0 means the zone is BEHIND UTC.
@@ -106,5 +113,55 @@ describe('daysUntilDateOnly', () => {
     }
     expect(daysUntilDateOnly('2026-08-02', aug1Evening)).toBe(1);
     expect(daysUntilDateOnly('2026-08-02', aug2Morning)).toBe(0);
+  });
+});
+
+describe('todayDateOnly / dateOnlyPlusDays (OF-39 — form date defaults)', () => {
+  // Local wall-clock instants near the day boundary, where the UTC calendar
+  // day differs from the local one for every non-UTC viewer.
+  const aug1LateEvening = new Date(2026, 7, 1, 23, 30, 0);
+  const aug1EarlyMorning = new Date(2026, 7, 1, 0, 30, 0);
+
+  it('is the LOCAL calendar day, not the UTC one', () => {
+    expect(todayDateOnly(aug1LateEvening)).toBe('2026-08-01');
+    expect(todayDateOnly(aug1EarlyMorning)).toBe('2026-08-01');
+  });
+
+  it('documents the replaced idiom failing in this zone (why the helper exists)', () => {
+    // `new Date().toISOString().split('T')[0]` — the UTC calendar day.
+    const utcIdiom = (d: Date) => d.toISOString().split('T')[0];
+    if (offsetMin > 0) {
+      // Behind UTC: late evening is already "tomorrow" in UTC.
+      expect(utcIdiom(aug1LateEvening)).toBe('2026-08-02');
+    } else {
+      // Ahead of UTC: early morning is still "yesterday" in UTC.
+      expect(utcIdiom(aug1EarlyMorning)).toBe('2026-07-31');
+    }
+  });
+
+  it('zero-pads month and day', () => {
+    expect(todayDateOnly(new Date(2026, 0, 5, 12))).toBe('2026-01-05');
+  });
+
+  it('shifts by whole local calendar days across month and year ends', () => {
+    expect(dateOnlyPlusDays(1, aug1LateEvening)).toBe('2026-08-02');
+    expect(dateOnlyPlusDays(31, aug1LateEvening)).toBe('2026-09-01');
+    expect(dateOnlyPlusDays(180, aug1LateEvening)).toBe('2027-01-28');
+    expect(dateOnlyPlusDays(-1, aug1EarlyMorning)).toBe('2026-07-31');
+  });
+
+  it('round-trips with daysUntilDateOnly', () => {
+    expect(daysUntilDateOnly(dateOnlyPlusDays(7, aug1LateEvening), aug1LateEvening)).toBe(7);
+  });
+});
+
+describe('parseDateOnlyLocal', () => {
+  it('parses a date-only string as LOCAL midnight of that calendar day', () => {
+    const d = parseDateOnlyLocal('2026-08-01');
+    expect([d.getFullYear(), d.getMonth(), d.getDate(), d.getHours()]).toEqual([2026, 7, 1, 0]);
+  });
+
+  it('leaves a full timestamp alone', () => {
+    expect(parseDateOnlyLocal('2026-08-01T15:00:00Z').getTime()).toBe(Date.UTC(2026, 7, 1, 15));
   });
 });
