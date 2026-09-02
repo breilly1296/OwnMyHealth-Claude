@@ -9,11 +9,11 @@
 
 | Field | Value |
 |---|---|
-| **Last updated** | 2026-09-01 (OF-32–OF-36 from a targeted re-run of prompts 01/41/42; OF-37 back-filled from the 2026-06-16 prompt-41 review) |
+| **Last updated** | 2026-09-01 (OF-32–OF-37 from the targeted prompt re-run; OF-38–OF-46 from the first browser QA pass, four fixed the same day) |
 | **Posture** | **Sandbox — no GCP** (see §Posture) |
 | **Code state** | `docs/prompt-library-and-doc-refresh-2026-08-01` @ `478b98b`. Last commit touching application code is `5e067db` (2026-07-14); everything since is docs/CI |
-| **Sources reconciled** | This ledger @ `2656a82`; founder posture decision (2026-07-14 session); repo re-verification 2026-07-14 (OF-01 blob presence via `git cat-file -e`, commits `8ec3989`/`0456c50`, migrations through `20260712`, PR #227 state). **2026-08-01**: full RLS policy inventory across all 34 migrations, `prompts/_drift-audit-2026-08-01.md`, and `security-reviews/44-token-revocation-review.md` **2026-09-01**: full policy × command matrix (all four commands, DROP-aware) across all 34 migrations, and the first review of `importObservations`; see `security-reviews/01-database-schema-review.md`, `41-fhir-lab-integration-review.md`, `42-ai-cost-control-review.md`. |
-| **Open counts** | **Live: 0 Critical · 1 High · 1 Medium · 23 Low** (25 items; 7 Lows Accepted-with-trigger) **· Dormant (launch checklist): 7** · OF-20 merged into OF-08 · OF-11 & OF-23 closed 2026-07-14 · OF-24–OF-31 added 2026-08-01 · **OF-32–OF-37 added 2026-09-01** · **OF-29, OF-30, OF-37 fixed on this branch 2026-09-01** (listed here until merge moves them to §Closed) |
+| **Sources reconciled** | This ledger @ `2656a82`; founder posture decision (2026-07-14 session); repo re-verification 2026-07-14 (OF-01 blob presence via `git cat-file -e`, commits `8ec3989`/`0456c50`, migrations through `20260712`, PR #227 state). **2026-08-01**: full RLS policy inventory across all 34 migrations, `prompts/_drift-audit-2026-08-01.md`, and `security-reviews/44-token-revocation-review.md` **2026-09-01**: full policy × command matrix (all four commands, DROP-aware) across all 34 migrations, and the first review of `importObservations`; see `security-reviews/01-database-schema-review.md`, `41-fhir-lab-integration-review.md`, `42-ai-cost-control-review.md`. **2026-09-01 (b)**: `qa-reports/QA_REPORT_2026-09-01.md` (Claude-in-Chrome pass, 20 defects), each High+ claim re-verified against code and the backend log. |
+| **Open counts** | **Live: 0 Critical · 2 High · 4 Medium · 28 Low** (34 items; 7 Lows Accepted-with-trigger) **· Dormant (launch checklist): 7** · OF-20 merged into OF-08 · OF-11 & OF-23 closed 2026-07-14 · OF-24–OF-31 added 2026-08-01 · OF-32–OF-37 added 2026-09-01 · **OF-38–OF-46 added 2026-09-01 (QA pass)** · **OF-29, OF-30, OF-37, OF-38, OF-39, OF-40, OF-41 fixed on this branch 2026-09-01** (listed here until merge moves them to §Closed) |
 
 ---
 
@@ -62,11 +62,22 @@ Status values: **Open** · **In progress** (fix drafted/uncommitted) · **Accept
   4. History purged (`git filter-repo` / BFG + force-push) **before the repo ever gains collaborators, forks, or goes public** — hygiene once 1–2 are done. Until purged, the OF-11 nightly history scan stays red **by design** (it is this finding's regression guard). Alternative after step 2 only: a narrowly-scoped, dated `.gitleaks.toml` allowlist entry for the dead key.
 - **Owner**: founder (GCP console + repo).
 
+### OF-38 — Auth limiter counted session-maintenance traffic and the client retried 429s: ordinary use locked the user out of login
+- **Class**: availability / core flow · **Status**: **Fixed 2026-09-01** (on this branch — move to §Closed on merge) · **Found**: 2026-09-01 (QA browser pass, D-1; also the trigger for D-2, D-3, D-13, D-16) · **Full detail**: [`qa-reports/QA_REPORT_2026-09-01.md`](./qa-reports/QA_REPORT_2026-09-01.md) §D-1
+- **Fact (confirmed in code)**: three compounding causes. (1) `backend/src/routes/authRoutes.ts` applied `authLimiter` (20 per 15 minutes, keyed by IP) to **every** `/auth/*` route via `router.use(authLimiter)` — including `/refresh`, which the SPA calls on every full page load, and `/me`, called right after it. Ten reloads inside one window exhausted the budget for login too. (2) `src/services/api/client.ts` retried any 429 up to `MAX_RETRY_429 = 3` times with a blind 1s/2s/4s back-off, exempting only `/auth/refresh|logout|logout-all` — so one Sign-in click became four counted login attempts, one Export click three, and the registration form sat on a full-screen loading state for ~13 s. (3) CORS listed no `exposedHeaders`, so the client's `Retry-After` logic could never read the header the limiter sends and always fell back to the blind retry.
+- **Why High**: rubric — "a core flow broken under normal ops". This is not a tester artefact: the second lockout in the QA run was triggered by one legitimate login after the idle timeout. Also the trigger for OF-42.
+- **Done 2026-09-01**: `/refresh`, `/me`, `/logout`, `/logout-all` are exempt from `authLimiter` (they are not brute-forceable — each needs a valid cookie or bearer token — and remain behind the global `standardLimiter`); the client retries a 429 **only** on a server-supplied `Retry-After` ≤ 5 s and **never** on `/auth/*`; CORS exposes `Retry-After` and `RateLimit-*`. Tests: `backend/src/routes/authRoutes.limiter.test.ts` (9 — which routes are and are not behind the limiter), `src/__tests__/services/apiClient.retry.test.ts` (5 — the retry policy).
+- **Re-eval trigger**: any deploy — re-run QA §A after enabling `REDIS_URL` (OF-07), since the limiter store changes.
+
+
+---
+
+
 ---
 
 ## Medium
 
-*(OF-23 closed 2026-07-14, see Closed findings. OF-37 back-filled 2026-09-01 — raised 2026-06-16, never swept in.)*
+*(OF-23 closed 2026-07-14, see Closed findings. OF-37 back-filled 2026-09-01 — raised 2026-06-16, never swept in. OF-39–OF-41 from the QA pass, fixed the same day.)*
 
 
 ### OF-37 — Untrusted FHIR Observation `value` / `id` are not type-validated before persistence
@@ -78,6 +89,31 @@ Status values: **Open** · **In progress** (fix drafted/uncommitted) · **Accept
 - **Done when** (original criteria, met): `mapObservation` rejects unless `typeof obs.valueQuantity.value === 'number' && Number.isFinite(...)` and `obs.id` is a non-empty string, with the same check applied to the reference-range bounds. All are `return null`, which the existing skip accounting already handles.
 - **Re-eval trigger**: **High** on enabling Quest FHIR against a real provider — at that point wrong values enter a patient record from a source the user trusts.
 - **Why it took until 2026-09-01 to be ledgered**: it was raised on 2026-06-16, three weeks before this ledger was created (2026-07-11) to close scrutiny finding P0-6. The 2026-07-11 reconciliation swept `SECURITY_STATUS.md` and `KNOWN_ISSUES.md`; the per-prompt security reviews were not swept. See §Revision 2026-09-01.
+
+### OF-39 — Every form date default and date-only relative label was derived from UTC, not the viewer's calendar day
+- **Class**: data integrity · **Status**: **Fixed 2026-09-01** (on this branch — move to §Closed on merge) · **Found**: 2026-09-01 (QA browser pass, D-10) · **Same class as**: OF-29 · **Full detail**: [`qa-reports/QA_REPORT_2026-09-01.md`](./qa-reports/QA_REPORT_2026-09-01.md) §D-10
+- **Fact (confirmed in code)**: 32 occurrences of `new Date().toISOString().split('T')[0]` in `src/` (13 in demo sample data, **19 live**): the date fields of Add Measurement, New Goal, Add Insurance Plan and the SBC upload all defaulted to the **UTC** calendar day, as did the "today" fallbacks in biomarker import, lab-report parsing and file processing. For every viewer behind UTC that is *tomorrow* from their local 8pm (5pm PST) — so a measurement added in the evening was **stored dated the next day** unless the user noticed and changed the field. Separately, `RecentActivity` parsed date-only values as UTC midnight, so a reading entered today read "yesterday".
+- **Why Medium**: wrong stored dates on a health record are a data-integrity defect, not a display glitch — but a single user, and every affected field is editable. Expect **High** at launch.
+- **Done 2026-09-01**: `todayDateOnly`, `dateOnlyPlusDays` and `parseDateOnlyLocal` in `src/utils/format.ts` (local calendar day, documented); all 19 live sites replaced; `RecentActivity` labels date-only readings by local calendar day ("today" / "yesterday"). Tests: `src/__tests__/utils/format.test.ts` (+9), `RecentActivity.test.tsx` (+2); `AddMeasurementModal.test.tsx` had **enshrined the UTC value** and was corrected. Whole frontend suite green under both `America/Los_Angeles` and `Pacific/Auckland`.
+- **Residual**: `src/data/sampleData.ts` still uses the UTC idiom for demo fixtures (cosmetic).
+- **Re-eval trigger**: any new date field — the lint-free way to regress this is to reach for `toISOString()` again; consider an ESLint `no-restricted-syntax` rule for `toISOString().split('T')`.
+
+### OF-40 — A goal created without a start value used its TARGET as the baseline, so the first progress log reported 100% and auto-completed it
+- **Class**: correctness / clinical trust · **Status**: **Fixed 2026-09-01** (on this branch — move to §Closed on merge) · **Found**: 2026-09-01 (QA browser pass, D-5) · **Full detail**: [`qa-reports/QA_REPORT_2026-09-01.md`](./qa-reports/QA_REPORT_2026-09-01.md) §D-5
+- **Fact (confirmed in code)**: the manual goal form links a biomarker but sends no `startValue`; `createHealthGoal` then stored the **target** as the baseline ("harmless fallback"). On the first progress log `calculateProgress` saw `start == target`, hit its `totalChange <= 0 → return 100` branch, and `updateGoalProgress` flipped the status to ACHIEVED — for a DECREASE goal whose reading (176) was *above* the target (170). A user was told a cholesterol goal was achieved when the number moved the wrong way.
+- **Why Medium**: a wrong clinical statement on the user's own record; one user; the goal can be re-opened by hand.
+- **Done 2026-09-01**: (1) `calculateProgress` no longer treats a degenerate span as achieved — it judges the current reading against the target directly (`backend/src/controllers/healthGoalsController.ts`); (2) `createHealthGoal` seeds the baseline from the linked biomarker's current reading inside the RLS transaction when no start value is supplied; (3) the New Goal form sends `startValue` from the selected biomarker. Tests: `healthGoalsController.test.ts` (+3: degenerate baseline above/below target, linked-biomarker seeding).
+- **Data note**: goals created before this fix keep their target-as-baseline row. They now compute correctly on the next progress log, but one already flipped to ACHIEVED (e.g. the QA goal `QA-D1`) stays ACHIEVED until its status is changed by hand.
+
+### OF-41 — Dashboard "Add manually" opened the measurement modal with an empty biomarker list
+- **Class**: core flow / onboarding · **Status**: **Fixed 2026-09-01** (on this branch — move to §Closed on merge) · **Found**: 2026-09-01 (QA browser pass, D-4) · **Full detail**: [`qa-reports/QA_REPORT_2026-09-01.md`](./qa-reports/QA_REPORT_2026-09-01.md) §D-4
+- **Fact (confirmed in code)**: the dashboard passes its **nav** category (`'Overview'`) to `AddMeasurementModal`, which builds its dropdown from `measurementOptions[category]` — undefined for a nav label, so the list held only the placeholder. A brand-new user had no way to enter data from the dashboard; the category pages worked because they pass a real catalog category.
+- **Why Medium**: the first action a new user is invited to take was a dead end; a workaround existed via the sidebar.
+- **Done 2026-09-01**: when the incoming category is not a catalog category the modal asks for one first, then scopes the biomarker list to it. Tests: `src/__tests__/components/AddMeasurementModal.category.test.tsx` (2); the legacy "empty dropdown" expectation in `AddMeasurementModal.test.tsx` was rewritten — it had enshrined the bug.
+
+
+---
+
 
 ---
 
@@ -251,6 +287,39 @@ Status values: **Open** · **In progress** (fix drafted/uncommitted) · **Accept
 - **Re-eval trigger**: **Medium** on any paying non-founder user.
 - **Open question (product, not code)**: whether this limit is intended as cost control or as a storage cap. If storage, the row-count semantics are arguably correct and this reduces to a naming issue.
 
+### OF-42 — A failed sign-out is silent, and the refresh cookie survives it
+- **Class**: session security · **Status**: Open (**trigger removed** by OF-38; the failure mode itself remains) · **Found**: 2026-09-01 (QA browser pass, D-3) · **Full detail**: [`qa-reports/QA_REPORT_2026-09-01.md`](./qa-reports/QA_REPORT_2026-09-01.md) §D-3
+- **Fact**: `AuthContext.logout` awaits `POST /auth/logout` and then clears client state **whether or not the call succeeded**, with no message. The refresh token is an httpOnly cookie the client cannot clear, so when the logout call fails (in the QA run: a 429 from the auth limiter) the server session stays valid and the next page load silently signs the user back in — observed seven minutes after "Sign out". Any logout failure (network, 5xx) produces the same result.
+- **Why Low now**: OF-38 removed the only failure the QA run could produce, and there is one user on one machine. **Medium at launch** — "Sign out" on a shared machine is the control a user relies on.
+- **Done when**: a failed logout is surfaced to the user, and the server clears the refresh cookie in every logout response path it can (including error paths), so a failed revocation still leaves the browser without the credential.
+
+### OF-43 — Knowledge Base search only matches plan and insurer names, and renders nothing when there are no results
+- **Class**: product · **Status**: Open · **Found**: 2026-09-01 (QA browser pass, D-7 — filed there as "search does nothing", reclassified) · **Full detail**: [`qa-reports/QA_REPORT_2026-09-01.md`](./qa-reports/QA_REPORT_2026-09-01.md) §D-7
+- **Fact (confirmed in code)**: `useInsuranceKnowledgeBase.handleSearch` is client-side and filters `kb.searchPlans(filters)` by `planName` / `insurerName` only (`src/components/insurance/useInsuranceKnowledgeBase.ts`); a benefit query such as "primary care visit copay" matches nothing, and `InsuranceKnowledgeBase.tsx` renders the results block only when `searchResults.length > 0` — so the page does not change at all. No request is expected (there is no server search), which is why the QA run saw none. A manually-entered plan also reports "0 benefits indexed", so benefit search would have nothing to match even if it existed.
+- **Why Low**: one user; the Browse / Compare / Insights tabs work.
+- **Done when**: search covers indexed benefits, and an empty result renders a "no results" state.
+
+### OF-44 — Goals summary tiles are fetched once and never refreshed after a mutation
+- **Class**: product · **Status**: Open · **Found**: 2026-09-01 (QA browser pass, D-12) · **Full detail**: [`qa-reports/QA_REPORT_2026-09-01.md`](./qa-reports/QA_REPORT_2026-09-01.md) §D-12
+- **Fact (confirmed in code)**: `GoalTrackerPanel` loads `summary` once alongside the goals list and the tiles prefer `summary?.active` over the live list; nothing refetches the summary after create / progress / status changes, so the tiles contradict the list beneath them until reload.
+- **Done when**: the summary is refetched after each mutation, or the tiles are derived from the loaded list.
+
+### OF-45 — Expanded biomarker trend card: "Data Points" excludes the current reading, and the card ignores the dark theme
+- **Class**: product / display · **Status**: Open · **Found**: 2026-09-01 (QA browser pass, D-11 + D-18) · **Full detail**: [`qa-reports/QA_REPORT_2026-09-01.md`](./qa-reports/QA_REPORT_2026-09-01.md) §D-11, §D-18
+- **Fact (confirmed in code)**: `BiomarkerGraph.tsx` renders `history.length`, and the current reading is not part of `history`, so two plotted points read "Data Points: 1". The same component carries six hard-coded light-theme classes and no `dark:` variants — the one panel the user opens to read is the brightest thing on a dark page, with a low-contrast heading.
+- **Done when**: the count includes the current reading; the card uses the shared dark-theme tokens.
+
+### OF-46 — The regex fallback lab-report parser produces wrong rows at high self-scored confidence when Claude is unavailable
+- **Class**: data integrity (ingestion) · **Status**: Open · **Found**: 2026-09-01 (QA browser pass, D-8) · **Full detail**: [`qa-reports/QA_REPORT_2026-09-01.md`](./qa-reports/QA_REPORT_2026-09-01.md) §D-8
+- **Fact**: the Claude extraction never ran during the QA pass — every Anthropic call failed upstream with `400 "Your credit balance is too low"` (backend log) — so the text PDF fell through `ocrService.ts` to the regex parser `extractBiomarkersFromText`. From a three-row fixture it produced five rows: two invented values (10 and 4 mg/dL, both flagged out of range), HDL relabelled as Total Cholesterol, and one reference range applied to every analyte — all pre-selected for import at 82–90% *self-scored* confidence. The confidence number carries no information about which path produced the rows.
+- **Why Low now**: sandbox; the fallback is reached only when the paid path fails. **Medium at launch** — a credits outage is exactly the moment this parser is what users get, and everything it emits is checked by default on the review screen.
+- **Done when**: (1) the review screen says which extractor produced the rows and does not pre-select fallback rows; (2) the fallback's self-scored confidence is capped or shown as such; (3) the Claude path is verified with a real lab PDF once credits are restored — its quality is still **unknown**.
+- **Caveat**: the fixture was a minimal machine-generated PDF; the mislabelling and the shared reference range are unlikely to be fixture artefacts, the invented rows might be.
+
+
+---
+
+
 ---
 
 ## Dormant — launch checklist (not current risks; reactivation severity in parentheses)
@@ -278,6 +347,43 @@ These items were open operational risks under the deployed-on-GCP posture. Under
 
 ### OF-15 (Low; product decision) — Upgrade button is a billing stub
 - **Aliases**: L-1 (KNOWN_ISSUES), scrutiny P0-5. `src/components/settings/PlanSection.tsx` toasts "not available yet"; no Stripe in deps. Harmful only when non-founder eyes see the app; the billing-or-remove-CTA decision (P0-5) can be made any time. Done when: live checkout + webhooks, **or** the CTA is removed.
+
+---
+
+## Revision 2026-09-01 (b) — findings from the first browser QA pass
+
+Nine findings added (OF-38–OF-46), four of them fixed in the same session. Source: a
+Claude-in-Chrome QA pass against the local sandbox, run from the prompt in
+`prompts/`-style form and delivered as
+[`qa-reports/QA_REPORT_2026-09-01.md`](./qa-reports/QA_REPORT_2026-09-01.md) (20 defects
+filed). Every High-and-above claim was verified against the code and the backend log before
+it entered this ledger; several were reclassified.
+
+| ID | Title | Severity | Status | QA ref |
+|---|---|---|---|---|
+| OF-38 | Auth limiter counted `/refresh`+`/me`; client retried 429s → login lockout | **High** | Fixed on branch | D-1 (+D-2, D-13, D-16 triggers) |
+| OF-39 | 19 date defaults / labels derived from UTC — evening entries stored dated tomorrow | Medium (High at launch) | Fixed on branch | D-10 |
+| OF-40 | Goal baseline seeded from its target → false 100% / auto-Achieved | Medium | Fixed on branch | D-5 |
+| OF-41 | Dashboard "Add manually" opened with an empty biomarker list | Medium | Fixed on branch | D-4 |
+| OF-42 | Failed sign-out is silent; refresh cookie survives | Low (Medium at launch) | Open — trigger removed | D-3 |
+| OF-43 | Knowledge Base search matches names only; no empty state | Low | Open | D-7 (reclassified) |
+| OF-44 | Goals summary tiles never refetched | Low | Open | D-12 |
+| OF-45 | Trend card: data-point count excludes current reading; no dark theme | Low | Open | D-11, D-18 |
+| OF-46 | Regex fallback lab parser is wrong at high self-scored confidence | Low (Medium at launch) | Open | D-8 |
+
+**Not ledgered, and why.** D-6 and D-9 (AI guidance 500, chat "unavailable") were **environmental**:
+the backend log shows every Anthropic call failing upstream with
+`400 invalid_request_error — "Your credit balance is too low"`. Restore credits, then re-run QA
+§B.6, §H and §F with a real lab PDF — the Claude extraction path has still never been exercised.
+D-15 (stack traces in 422 bodies) is `config.isDevelopment`-gated and does not ship. D-14 confirms
+what OF-30 already records: a range-less biomarker cannot be created manually, so that fix is
+defence in depth. D-17, D-19, D-20 are Low and were not independently verified.
+
+**Theme worth naming — silent failure.** Five separate flows in the QA run (forgot-password,
+sign-out, AI guidance, data export, Knowledge Base search) either showed nothing or showed
+success while the underlying request failed. OF-38 removes the failures the tester actually hit;
+OF-42 and OF-43 record the two silent paths that remain. The pattern — log at ERROR, tell the
+user nothing — is worth a single cross-cutting pass rather than four tickets.
 
 ---
 
