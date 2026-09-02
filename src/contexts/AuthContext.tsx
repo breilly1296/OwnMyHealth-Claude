@@ -33,6 +33,7 @@
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
 import { authApi, clearAuthToken, setOnAuthFailure, type AuthResponse } from '../services/api';
 import { authLogger } from '../utils/logger';
+import { ignoreError } from '../utils/errorHelpers';
 
 // HIPAA §164.312(a)(2)(iii) — automatic logoff after a predetermined time
 // of inactivity. 15 minutes is the common healthcare baseline; the 2-minute
@@ -252,9 +253,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       try {
         await logout();
-      } catch {
+      } catch (err) {
         // Local state is already cleared by logout()'s finally; the flag in
         // the redirect URL keeps checkAuth from resurrecting the session.
+        ignoreError(err, 'logout after session expiry: local state already cleared');
       }
     }
     // Tell sibling tabs the SHARED refresh session is gone so they redirect
@@ -267,8 +269,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const channel = new BroadcastChannel(SESSION_ACTIVITY_CHANNEL);
         channel.postMessage({ type: 'logged-out' });
         channel.close();
-      } catch {
+      } catch (err) {
         // Best-effort: siblings fall back to their own 401 handling.
+        ignoreError(err, 'logged-out broadcast unavailable; sibling tabs fall back to 401 handling');
       }
     }
     idleNavigation.redirectToSessionExpired();
@@ -327,8 +330,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           lastActivityBroadcastRef.current = now;
           try {
             channel.postMessage({ type: 'activity' });
-          } catch {
+          } catch (err) {
             // Channel raced a close on unmount — local timers still reset.
+            ignoreError(err, 'activity broadcast raced channel close on unmount');
           }
         }
       }

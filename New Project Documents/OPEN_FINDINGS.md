@@ -288,7 +288,7 @@ Status values: **Open** · **In progress** (fix drafted/uncommitted) · **Accept
 - **Open question (product, not code)**: whether this limit is intended as cost control or as a storage cap. If storage, the row-count semantics are arguably correct and this reduces to a naming issue.
 
 ### OF-42 — A failed sign-out is silent, and the refresh cookie survives it
-- **Class**: session security · **Status**: Open (**trigger removed** by OF-38; the failure mode itself remains) · **Found**: 2026-09-01 (QA browser pass, D-3) · **Full detail**: [`qa-reports/QA_REPORT_2026-09-01.md`](./qa-reports/QA_REPORT_2026-09-01.md) §D-3
+- **Class**: session security · **Status**: Open — **client half addressed 2026-09-02** (a failed `POST /auth/logout` now surfaces a toast with the request id through the default API-error path, Tier 1 item 1; the server-side cookie clearing on error paths remains) · **trigger removed** by OF-38 · **Found**: 2026-09-01 (QA browser pass, D-3) · **Full detail**: [`qa-reports/QA_REPORT_2026-09-01.md`](./qa-reports/QA_REPORT_2026-09-01.md) §D-3
 - **Fact**: `AuthContext.logout` awaits `POST /auth/logout` and then clears client state **whether or not the call succeeded**, with no message. The refresh token is an httpOnly cookie the client cannot clear, so when the logout call fails (in the QA run: a 429 from the auth limiter) the server session stays valid and the next page load silently signs the user back in — observed seven minutes after "Sign out". Any logout failure (network, 5xx) produces the same result.
 - **Why Low now**: OF-38 removed the only failure the QA run could produce, and there is one user on one machine. **Medium at launch** — "Sign out" on a shared machine is the control a user relies on.
 - **Done when**: a failed logout is surfaced to the user, and the server clears the refresh cookie in every logout response path it can (including error paths), so a failed revocation still leaves the browser without the credential.
@@ -365,7 +365,7 @@ it entered this ledger; several were reclassified.
 | OF-39 | 19 date defaults / labels derived from UTC — evening entries stored dated tomorrow | Medium (High at launch) | Fixed on branch | D-10 |
 | OF-40 | Goal baseline seeded from its target → false 100% / auto-Achieved | Medium | Fixed on branch | D-5 |
 | OF-41 | Dashboard "Add manually" opened with an empty biomarker list | Medium | Fixed on branch | D-4 |
-| OF-42 | Failed sign-out is silent; refresh cookie survives | Low (Medium at launch) | Open — trigger removed | D-3 |
+| OF-42 | Failed sign-out is silent; refresh cookie survives | Low (Medium at launch) | Open — trigger removed; client half addressed 2026-09-02 | D-3 |
 | OF-43 | Knowledge Base search matches names only; no empty state | Low | Open | D-7 (reclassified) |
 | OF-44 | Goals summary tiles never refetched | Low | Open | D-12 |
 | OF-45 | Trend card: data-point count excludes current reading; no dark theme | Low | Open | D-11, D-18 |

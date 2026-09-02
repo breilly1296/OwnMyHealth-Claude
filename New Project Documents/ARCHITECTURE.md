@@ -149,6 +149,7 @@ The global stack is the literal `app.use(...)` sequence in `backend/src/app.ts`.
 | # | Middleware | `app.ts` line | Module | Effect |
 |---|---|---|---|---|
 | 0 | `app.set('trust proxy', 1)` | `app.ts:120` | — | Trust Cloud Run's first proxy hop → real `req.ip` for rate limit + audit. |
+| 0a | `requestId` | `app.ts:127` | `middleware/requestId.ts` | Accept a well-formed `X-Request-Id` or mint a UUID; echo it on every response and in every error envelope; carried in AsyncLocalStorage (`utils/requestContext.ts`) so every log line for the request shares it (analysis F7). |
 | 1 | `helmet({ contentSecurityPolicy, crossOriginResourcePolicy })` | `app.ts:125` | helmet | CSP (`defaultSrc 'self'`, `styleSrc` allows `'unsafe-inline'`), security headers. CSP relaxes for cross-domain cookie deploys. |
 | 2 | `cors(corsOptions)` + `app.options('*', cors(...))` | `app.ts:191`, `:194` | cors | Origin allowlist (env `CORS_ORIGIN` ∪ hardcoded prod hosts), `credentials: true`, explicit preflight handler. |
 | 3 | `cookieParser()` | `app.ts:197` | cookie-parser | Parse `access_token`/`refresh_token`/`csrf_token` cookies. |
@@ -161,7 +162,7 @@ The global stack is the literal `app.use(...)` sequence in `backend/src/app.ts`.
 | 10 | `app.use('/api', ... Cache-Control: no-store)` | `app.ts:259-262` | inline | Blanket `no-store, no-cache, private` on all `/api` responses (PHI safety). |
 | 11 | `app.use('/api/v1', routes)` | `app.ts:265` | `routes/index.ts` | Versioned API router (18 route files — see [§19 File structure](#20-file-structure)). |
 | 12 | `app.use('/api/v1/internal', internalRoutes)` | `app.ts:269` | `routes/internalRoutes.ts` | Cloud Scheduler maintenance (shared-secret, **CSRF-exempt**; 404s unless secret configured). |
-| 13 | dev-only mock FHIR server | `app.ts:294-300` | `fhir/mockFhirServer.ts` | Mounted only when `config.isDevelopment`; never in prod. |
+| 13 | dev-only mock FHIR server | `app.ts:300-306` | `fhir/mockFhirServer.ts` | Mounted only when `config.isDevelopment`; never in prod. |
 | 14 | `notFoundHandler` | `app.ts:327` | `middleware/errorHandler.ts:214` | 404 for unknown routes. |
 | 15 | `errorHandler` | `app.ts:330` | `middleware/errorHandler.ts` | Centralized error envelope (must be last). |
 

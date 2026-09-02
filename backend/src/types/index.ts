@@ -112,6 +112,8 @@ export interface ApiResponse<T = unknown> {
     code: string;
     message: string;
     details?: unknown;
+    /** Correlation id — quote it to find the server log line (F7). */
+    requestId?: string;
   };
   pagination?: {
     page: number;

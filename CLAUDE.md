@@ -273,6 +273,7 @@ DEMO_PASSWORD=<password>
 | ADMIN | 3 | + User management, audit log viewer, system health stats |
 
 ## Middleware Stack (Request Processing Order)
+0. Request ID (accept or mint `X-Request-Id`; echoed on every response and in error bodies; carried in AsyncLocalStorage for the logger)
 1. Helmet (security headers)
 2. CORS (origin validation)
 3. Cookie Parser

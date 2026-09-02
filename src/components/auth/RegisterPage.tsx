@@ -20,6 +20,7 @@ import {
   Shield,
 } from 'lucide-react';
 import { authApi } from '../../services/api';
+import { ignoreError } from '../../utils/errorHelpers';
 
 interface RegisterPageProps {
   onRegister: (email: string, password: string, firstName?: string, lastName?: string) => Promise<void>;
@@ -116,8 +117,8 @@ export default function RegisterPage({
       setConfirmPassword('');
       setRegisteredEmail(email);
       setRegistered(true);
-    } catch {
-      // Error is handled by parent component
+    } catch (err) {
+      ignoreError(err, 'registration error is rendered by the parent form');
     }
   };
 

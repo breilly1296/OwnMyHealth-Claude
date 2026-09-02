@@ -63,6 +63,7 @@ import { useAuth } from '../../contexts/AuthContext';
 // URL <-> category sync. Maps live in categoryRouting.ts so the sidebar
 // can compute proper link `href` values without duplicating the table.
 import { pathToCategoryMap, categoryToPathMap } from './categoryRouting';
+import { ignoreError } from '../../utils/errorHelpers';
 
 /** Loading fallback for lazy-loaded pages */
 function PageLoadSpinner() {
@@ -168,9 +169,10 @@ export function Dashboard({ isDemoMode = false }: DashboardProps) {
             onboardingAutoCompletedRef.current = false;
           });
         }
-      } catch {
+      } catch (err) {
         // Non-fatal — if the check fails, fall through to the normal
         // dashboard rather than trap the user behind a broken wizard.
+        ignoreError(err, 'onboarding status check failed; showing the dashboard instead of the wizard');
       } finally {
         if (!cancelled) setOnboardingChecked(true);
       }

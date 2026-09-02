@@ -54,6 +54,7 @@ import { csrfProtection, csrfTokenHandler } from './middleware/csrf.js';
 import { requireJsonContentType } from './middleware/validation.js';
 import { initializeDatabase, disconnectDatabase, checkDatabaseHealth, getPrismaClient } from './services/database.js';
 import { getAIProviderStatus } from './services/aiProviderError.js';
+import { requestId } from './middleware/requestId.js';
 import { assertModelPricing } from './services/aiCostTracker.js';
 import { initializeDemoUser, startSessionCleanup, stopSessionCleanup } from './services/authService.js';
 import { startAuditCleanup, stopAuditCleanup } from './services/auditLog.js';
@@ -121,6 +122,11 @@ const app = express();
 // The value '1' means trust the first proxy hop (Cloud Run's load balancer)
 app.set('trust proxy', 1);
 
+// Request correlation id — first, so every later middleware, log line and
+// error envelope carries it (analysis F7). Accepts a well-formed
+// X-Request-Id or mints one; echoed on every response.
+app.use(requestId);
+
 // Security middleware
 // When using cross-domain cookies (COOKIE_DOMAIN set), we need to relax some policies
 const isCrossDomain = !!config.cookie.domain;
@@ -185,6 +191,8 @@ const corsOptions: cors.CorsOptions = {
   // document.cookie), never a response header — listing 'X-CSRF-Token' here
   // advertised an interface the server doesn't implement (removed, F-19).
   exposedHeaders: [
+    // Correlation id — the client shows it in error toasts (F7).
+    'X-Request-Id',
     'Retry-After',
     'RateLimit-Limit',
     'RateLimit-Remaining',
@@ -254,8 +262,9 @@ morgan.token('urlpath', (req) => {
   return (r.originalUrl || r.url || '').split('?')[0];
 });
 
+morgan.token('rid', (req) => (req as unknown as { requestId?: string }).requestId ?? '-');
 const PROD_LOG_FORMAT =
-  ':remote-addr - :remote-user [:date[clf]] ":method :urlpath HTTP/:http-version" :status :res[content-length] ":user-agent"';
+  ':remote-addr - :remote-user [:date[clf]] ":method :urlpath HTTP/:http-version" :status :res[content-length] ":user-agent" rid=:rid';
 
 if (config.isDevelopment) {
   // Dev runs locally; query strings in the terminal are useful for debugging

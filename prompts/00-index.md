@@ -166,18 +166,18 @@ Use these when the prompts contradict each other. Counts exclude `*.test.ts` unl
 | Route files | 18 (incl. `index.ts`) | `backend/src/routes/` |
 | Controllers | 10 domain controllers (+ `index.ts`, `testHelpers.ts`); upload logic lives in `controllers/upload/` (4 files) | `backend/src/controllers/` |
 | Services | 28 top-level `.ts` (incl. `index.ts`) plus subdirs `data/` (1), `fhir/` (7), `knowledge/` (4), `storage/` (4) | `backend/src/services/` |
-| Middleware | 10 (+ `index.ts`): `aiSpendGuard`, `auth`, `csrf`, `demoProtection`, `errorHandler`, `planGating`, `rateLimitStore`, `rateLimiter`, `rbac`, `validation` | `backend/src/middleware/` |
+| Middleware | 11 (+ `index.ts`): `aiSpendGuard`, `auth`, `csrf`, `demoProtection`, `errorHandler`, `planGating`, `rateLimitStore`, `rateLimiter`, `rbac`, `requestId`, `validation` | `backend/src/middleware/` |
 | Rate limiters | **8** — `standard`, `auth`, `strictAuth`, `upload`, `sensitive`, `ai`, `providerAccessRequest`, `bulkOperation` | `backend/src/middleware/rateLimiter.ts` |
 | `aiSpendGuard` mount points | **8** across 5 route files (`aiRoutes`, `biomarkerRoutes`, `expenseRoutes`, `insuranceRoutes`, `uploadRoutes`) | `backend/src/middleware/aiSpendGuard.ts` |
 | Storage backends | **2** — `gcs`, `local`; selected by `STORAGE_BACKEND`, `local` refused in prod/staging | `backend/src/services/storageService.ts` |
 | Frontend API modules | 18 + `index.ts` | `src/services/api/` |
-| Frontend `.tsx` files | **75** across **15** component dirs | `src/components/` |
+| Frontend `.tsx` files | **76** across **15** component dirs | `src/components/` |
 | Frontend hooks | 8 + `index.ts` | `src/hooks/` |
 | Prisma models | 19 | `backend/prisma/schema.prisma` |
 | Prisma migrations | **34** directories (newest `20260712_add_sessions_update_policy`) | `backend/prisma/migrations/` |
 | Encrypted PHI | `PHI_FIELDS` = 14 models / 39 fields, in lockstep with the schema's 39 `*Encrypted` columns | `backend/src/services/encryption.ts` |
-| Backend test files | **69** `*.test.ts` | `backend/src/` |
-| Frontend test files | **38** | `src/` |
+| Backend test files | **72** `*.test.ts` | `backend/src/` |
+| Frontend test files | **40** | `src/` |
 | GitHub workflows | **5** — `ci.yml`, `deploy-staging.yml`, `deploy.yml`, `maintenance.yml`, `secret-history-scan.yml` | `.github/workflows/` |
 | CI jobs in `ci.yml` | **5** — `frontend`, `backend`, `security`, `rls`, `e2e` | `.github/workflows/ci.yml` |
 | Playwright e2e specs | **6** — `auth`, `biomarker-entry`, `data-export`, `export-delete-journey`, `health-guide`, `settings` | `e2e/` |

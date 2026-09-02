@@ -251,7 +251,7 @@ if (await isAccessTokenStale(decoded.id, decoded.iat, decoded.jti)) {
 **Root cause**: this app uses a **stateless double-submit cookie** — there is no server-side CSRF secret. The `csrf_token` cookie is JS-readable (`httpOnly:false`, per the auth/session fact digest, `csrf.ts:43`); the client must echo it in the `X-CSRF-Token` header. `validateCsrfToken` requires `header === cookie`, compared constant-time (`csrf.ts:172-183`). The client attaches it for all mutations:
 
 ```ts
-// Source: src/services/api/client.ts:243-253
+// Source: src/services/api/client.ts:316-326
 const method = (options.method || 'GET').toUpperCase();
 if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
   const csrfToken = getCsrfToken();

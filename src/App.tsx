@@ -29,6 +29,7 @@ import { useState, useEffect, Suspense, lazy } from 'react';
 import { ErrorBoundary } from './components/common';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
+import { ToastProvider } from './contexts/ToastContext';
 import { authApi } from './services/api';
 import { Loader2, Heart } from 'lucide-react';
 
@@ -328,6 +329,7 @@ function App() {
   return (
     <ErrorBoundary>
       <ThemeProvider>
+        <ToastProvider>
         <AuthProvider>
           {/* Skip link — first focusable element in the tab order. Visible
               only when keyboard-focused; jumps past the header/sidebar
@@ -340,6 +342,7 @@ function App() {
           </a>
           <AppContent />
         </AuthProvider>
+        </ToastProvider>
       </ThemeProvider>
     </ErrorBoundary>
   );

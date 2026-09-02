@@ -33,7 +33,7 @@ It passes the five tests (question-answering, path-and-line, snippet, diagram, r
 | Custom hooks (`src/hooks/*.ts`) | **9** | `useApi`, `useBiomarkerData`, `useBiomarkerStats`, `useBiomarkerTrends`, `useErrorNotification`, `useFocusTrap` **(new)**, `useModals`, `useRBAC`, `index` |
 | Routing library | **None (no react-router)** | conditional rendering — see [§3](#3-routing--url-map) |
 | State model | **React Context only (no Redux/Zustand/MobX)** | `AuthContext`, `ThemeContext`; data state lives in hooks (`useBiomarkerData`) |
-| HTTP transport | **native `fetch`, NOT axios** | `apiFetch` (`src/services/api/client.ts:227`); CLAUDE.md's "axios + interceptors" is stale |
+| HTTP transport | **native `fetch`, NOT axios** | `apiFetch` (`src/services/api/client.ts:287`); CLAUDE.md's "axios + interceptors" is stale |
 
 ### Routing approach (three layers, no router)
 
@@ -408,20 +408,25 @@ interface AuthContextType {
 
 ## 5. API client overview
 
-The single transport is `apiFetch` in `src/services/api/client.ts:227` — a native-`fetch` wrapper (no axios). Every domain `*Api` object calls `apiFetch`.
+The single transport is `apiFetch` in `src/services/api/client.ts:287` — a native-`fetch` wrapper (no axios). Every domain `*Api` object calls `apiFetch`.
 
 ```ts
-// Source: src/services/api/client.ts:227-241 — apiFetch core
+// Source: src/services/api/client.ts:287-299 — apiFetch: announcing wrapper around apiFetchCore
 export async function apiFetch<T>(
   endpoint: string,
-  options: RequestInit = {},
-  timeoutMs: number = DEFAULT_TIMEOUT_MS,
-  isRetry: boolean = false,
-  retryCount429: number = 0
+  options: ApiFetchOptions = {},
+  timeoutMs: number = DEFAULT_TIMEOUT_MS
 ): Promise<ApiResponse<T>> {
-  const headers: HeadersInit = { 'Content-Type': 'application/json', ...options.headers };
-  if (authToken) (headers as Record<string,string>)['Authorization'] = `Bearer ${authToken}`;
+  try {
+    return await apiFetchCore<T>(endpoint, options, timeoutMs);
+  } catch (error) {
+    emitApiError(error as ApiError, endpoint, options);
+    throw error;
+  }
+}
 ```
+
+`apiFetchCore` (`client.ts:300`) holds the transport itself — headers, CSRF, timeout, the one-shot 401 refresh and the bounded 429 retry — and recurses into itself, so a retried request is still announced exactly once. Every failure the default policy considers user-facing (everything except 401 recovery, plan-limit 403s, and the auth forms) is emitted through `onApiError`, which `ToastProvider` (`src/contexts/ToastContext.tsx`) turns into a toast carrying the server's `X-Request-Id` (analysis F7). A call passes `notify: false` when it renders the failure itself.
 
 | Concern | Mechanism | Source |
 |---|---|---|
@@ -449,7 +454,7 @@ if (response.status === 401 && !isRetry && !isAuthMgmtEndpoint) {
 ```mermaid
 sequenceDiagram
   participant C as Component
-  participant A as apiFetch (client.ts:227)
+  participant A as apiFetch (client.ts:287)
   participant R as attemptTokenRefresh (client.ts:141)
   participant S as Backend API
   C->>A: domainApi.foo()
@@ -634,7 +639,7 @@ The error renders with an `AlertCircle` icon + `RefreshCw` retry button (importe
 - **Per-directory `.tsx` counts in `prompts/39-frontend-component-map-doc.md` (and the fact-digest) are inflated.** The prompt lists e.g. `auth (8)`, `biomarkers (9)`, `common (7)`, `dashboard (11)`, `health (3)`, `insurance (22)`. Actual `.tsx`-only per `Glob "src/components/<dir>/*.tsx"`: `auth (6)`, `biomarkers (8)`, `common (6)`, `dashboard (10)`, `health (2)`, `insurance (18)`. The inflation comes from counting `index.ts` barrels and helper `.ts` files (`categoryRouting.ts`, `insuranceKnowledgeBaseConstants.ts`, `useInsuranceKnowledgeBase.ts`). **The total is correct: 73 `.tsx` across 14 dirs** (`find src/components -name '*.tsx' | wc -l` = 73). Per-directory truth is in [§2](#2-component-directory-catalog).
 - **Prompt §6 / acceptance Q7 implies `uploadApi` ("upload.ts") handles SBC upload.** It does not — SBC upload is `insuranceApi.uploadSBC` (`insurance.ts:295`); `uploadApi.uploadLabReport` has no consumer. Corrected in [§6](#6-api-to-component-matrix) and [§9](#9-drift-findings).
 - **Prompt mentions `LabConnectionsSection` calls `fhirApi.connectQuest`/`sync`** — confirmed (`LabConnectionsSection.tsx:125-235`); no drift, just verified.
-- **CLAUDE.md says the API client is "axios + interceptors"** — stale. The client is native `fetch` (`client.ts:227`, no axios import anywhere). CLAUDE.md also lists "13 API modules"; actual is 18 files / 17 `*Api` objects.
+- **CLAUDE.md says the API client is "axios + interceptors"** — stale. The client is native `fetch` (`client.ts:287`, no axios import anywhere). CLAUDE.md also lists "13 API modules"; actual is 18 files / 17 `*Api` objects.
 - **Prompt's example diagram references `RoleGuard`/`useRBAC` as live consumers.** They exist but are unused by rendered components (`RoleGuard.tsx:7-16`); diagram in [§4](#4-context-dependency-graph) marks `RoleGuard` as UNUSED.
 
 ---
