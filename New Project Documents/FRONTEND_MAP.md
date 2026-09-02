@@ -32,7 +32,7 @@ It passes the five tests (question-answering, path-and-line, snippet, diagram, r
 | API service modules (`src/services/api/*.ts`) | **19** (17 domain `*Api` objects + `client.ts` + `pagination.ts`) | `Glob "src/services/api/*.ts"` |
 | Custom hooks (`src/hooks/*.ts`) | **8** (+ `queries/healthGoals`) | `useBiomarkerData`, `useBiomarkerStats`, `useBiomarkerTrends`, `useErrorNotification`, `useFocusTrap`, `useModals`, `useRBAC`, `index`; `useApi` (276 lines, zero importers) deleted 2026-09-02 |
 | Routing library | **None (no react-router)** | conditional rendering — see [§3](#3-routing--url-map) |
-| State model | **React Context + TanStack Query (no Redux/Zustand/MobX)** | `AuthContext`, `ThemeContext`, `ToastContext`; server data is migrating page by page to TanStack Query (`src/lib/queryClient.ts`, `src/hooks/queries/` — Goals first, 2026-09-02); the rest still lives in hooks (`useBiomarkerData`) |
+| State model | **React Context + TanStack Query (no Redux/Zustand/MobX)** | `AuthContext`, `ThemeContext`, `ToastContext`; server data lives in TanStack Query (`src/lib/queryClient.ts`, `src/hooks/queries/` — Goals, biomarkers and insurance plans, 2026-09-02); `useBiomarkerData` is now a thin set of mutations over the cached lists |
 | HTTP transport | **native `fetch`, NOT axios** | `apiFetch` (`src/services/api/client.ts:287`); CLAUDE.md's "axios + interceptors" is stale |
 
 ### Routing approach (three layers, no router)

@@ -377,6 +377,6 @@ Tier 1 shipped on `docs/prompt-library-and-doc-refresh-2026-08-01`, one commit p
 | 6 Config schema + boot report | `b81e82a` | `config/envSchema.ts`, whole-list `ConfigurationError`, `check-env-schema.mjs` |
 | 5 follow-up: AI health context | `5239832` | counts from SQL, capped detail rows; 6 ledgered reads removed |
 | OF-42 server half + one toast per failure | `656b44a` | cookies cleared in `finally`; Dashboard on the shared toast |
-| Tier 2 · 7 TanStack Query, Goals first (F3) | — | `lib/queryClient.ts`, `hooks/queries/healthGoals.ts`; `GoalTrackerPanel` subscribes; `useApi.ts` deleted; closes OF-44. Dashboard next. |
+| Tier 2 · 7 TanStack Query (F3) | `a6da910` + this | Goals: `hooks/queries/healthGoals.ts`, panel subscribes, closes OF-44, `useApi.ts` deleted. Dashboard: `hooks/queries/biomarkers.ts`; `useBiomarkerData` (600 → 400 lines) is mutations over the cached lists; cache wiped on logout. Prop fan-out (24/19 props) remains for a later pass. |
 
 Correction to §3 (commit `bfa72bf`): the "unpriced sonnet-4 pin" claim was wrong; see the inline note.
