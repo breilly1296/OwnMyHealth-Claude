@@ -119,42 +119,6 @@
       "model": "labConnection",
       "count": 1,
       "reason": "Account deletion revokes every connection; the set is bounded by supported providers."
-    },
-    {
-      "file": "backend/src/services/healthContextService.ts",
-      "model": "biomarker",
-      "count": 1,
-      "reason": "AI health-context builder. Follow-up (Tier 2): cap and summarise per model before the prompt; today the builder truncates downstream."
-    },
-    {
-      "file": "backend/src/services/healthContextService.ts",
-      "model": "expenseActual",
-      "count": 1,
-      "reason": "AI health-context builder. Follow-up (Tier 2): cap and summarise per model before the prompt."
-    },
-    {
-      "file": "backend/src/services/healthContextService.ts",
-      "model": "expenseProjection",
-      "count": 1,
-      "reason": "AI health-context builder. Follow-up (Tier 2): cap and summarise per model before the prompt."
-    },
-    {
-      "file": "backend/src/services/healthContextService.ts",
-      "model": "healthGoal",
-      "count": 1,
-      "reason": "AI health-context builder. Follow-up (Tier 2): cap and summarise per model before the prompt."
-    },
-    {
-      "file": "backend/src/services/healthContextService.ts",
-      "model": "healthNeed",
-      "count": 1,
-      "reason": "AI health-context builder. Follow-up (Tier 2): cap and summarise per model before the prompt."
-    },
-    {
-      "file": "backend/src/services/healthContextService.ts",
-      "model": "insurancePlan",
-      "count": 1,
-      "reason": "AI health-context builder. Follow-up (Tier 2): cap and summarise per model before the prompt."
     }
   ]
 }
