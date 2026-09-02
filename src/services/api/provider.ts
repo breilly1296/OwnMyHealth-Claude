@@ -33,8 +33,8 @@ export interface ProviderPatientRelationship {
 
 export const providerApi = {
   async getPatients(): Promise<ProviderPatientRelationship[]> {
-    const response = await apiFetch<ProviderPatientRelationship[]>('/provider/patients');
-    return response.data;
+    // Server pages this list (50/page); follow totalPages to keep the full set.
+    return fetchAllPages<ProviderPatientRelationship>('/provider/patients');
   },
 
   async requestPatientAccess(patientEmail: string, relationshipType?: string, message?: string): Promise<{ relationshipId: string; status: string }> {

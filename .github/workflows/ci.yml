@@ -165,6 +165,12 @@ jobs:
       - name: RLS policy × command matrix
         run: node scripts/check-rls-matrix.mjs --print
 
+      # check-bounded-queries: every findMany carries a top-level `take`
+      # (parsePagination or LIST_CAPS) unless ledgered with a reason in
+      # scripts/check-bounded-queries-known.json — which may only shrink.
+      - name: Bounded list queries
+        run: node scripts/check-bounded-queries.mjs --print
+
       # Gate on High/Critical. (Was =moderate per M-17, but that made the gate
       # un-satisfiable: the only remaining moderates are transitive advisories
       # with no non-breaking fix — uuid/teeny-request/retry-request inside

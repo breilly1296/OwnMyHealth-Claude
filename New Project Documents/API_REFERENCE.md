@@ -234,15 +234,15 @@ All 111 endpoints (one row each; the `GET /ai/chat` line is an annotation, not a
 | GET | `/files/:id` | yes | no(GET) | `standardLimiter` | — | tx | `fileController.getFile:138` | `logAccess`→READ | **yes (filename)** |
 | GET | `/files/:id/download` | yes | no(GET) | `sensitiveLimiter` | — | tx | `fileController.getFileDownloadUrl:212` | `logExport`→EXPORT | **yes (file bytes)** |
 | DELETE | `/files/:id` | yes | yes | `standardLimiter` | — | tx | `fileController.deleteFile:310` | `logDelete`→DELETE | none |
-| GET | `/provider/patients` | yes | no(GET) | `standardLimiter` | **PROVIDER/ADMIN** | ctx | `providerRoutes.ts:53` (inline) | `logAccess`→READ | patient email |
+| GET | `/provider/patients` (`?page&limit`, default 50, max 100) | yes | no(GET) | `standardLimiter` | **PROVIDER/ADMIN** | ctx | `providerRoutes.ts:53` (inline) | `logAccess`→READ | patient email |
 | POST | `/provider/patients/request` | yes | yes | `providerAccessRequestLimiter` | **PROVIDER/ADMIN** | ctx | `providerRoutes.ts:171` (inline) | `logCreate`→CREATE | none (uniform) |
 | GET | `/provider/patients/:patientId` | yes | no(GET) | `standardLimiter` | **PROVIDER/ADMIN** | ctx | `providerRoutes.ts:319` (inline) | `logAccess`→READ | patient email |
 | GET | `/provider/patients/:patientId/biomarkers` | yes | no(GET) | `standardLimiter` | **PROVIDER/ADMIN** | ctx | `providerRoutes.ts:442` (inline) | `logAccess`→PHI_ACCESS | **yes** |
 | GET | `/provider/patients/:patientId/health-needs` | yes | no(GET) | `standardLimiter` | **PROVIDER/ADMIN** | ctx | `providerRoutes.ts:526` (inline) | `logAccess`→PHI_ACCESS | **yes** |
 | GET | `/provider/patients/:patientId/insurance` | yes | no(GET) | `standardLimiter` | **PROVIDER/ADMIN** | ctx | `providerRoutes.ts:602` (inline) | `logAccess`→PHI_ACCESS | **yes** |
 | DELETE | `/provider/patients/:patientId` | yes | yes | `standardLimiter` | **PROVIDER/ADMIN** | ctx | `providerRoutes.ts:659` (inline) | `logDelete`→DELETE | none |
-| GET | `/patient/providers` | yes | no(GET) | `standardLimiter` | **PATIENT** | ctx | `patientRoutes.ts:30` (inline) | `logAccess`→READ | provider email |
-| GET | `/patient/providers/pending` | yes | no(GET) | `standardLimiter` | **PATIENT** | ctx | `patientRoutes.ts:109` (inline) | `logAccess`→READ | provider email |
+| GET | `/patient/providers` (`?page&limit`, default 50, max 100) | yes | no(GET) | `standardLimiter` | **PATIENT** | ctx | `patientRoutes.ts:30` (inline) | `logAccess`→READ | provider email |
+| GET | `/patient/providers/pending` (`?page&limit`, default 50, max 100) | yes | no(GET) | `standardLimiter` | **PATIENT** | ctx | `patientRoutes.ts:109` (inline) | `logAccess`→READ | provider email |
 | POST | `/patient/providers/:id/approve` | yes | yes | `standardLimiter` | **PATIENT** | ctx | `patientRoutes.ts:180` (inline) | `logUpdate`→UPDATE | none |
 | POST | `/patient/providers/:id/deny` | yes | yes | `standardLimiter` | **PATIENT** | ctx | `patientRoutes.ts:273` (inline) | `logUpdate`→UPDATE | none |
 | PATCH | `/patient/providers/:id` | yes | yes | `standardLimiter` | **PATIENT** | ctx | `patientRoutes.ts:330` (inline) | `logUpdate`→UPDATE | none |

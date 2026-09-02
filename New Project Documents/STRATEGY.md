@@ -231,15 +231,20 @@ Dev/staging only *warn*; prod *hard-exits*. Current production BAA *status* (sig
 Access is gated **three ways in depth**: the single `resolveProviderAccess` choke point (app-layer), PostgreSQL RLS `OR has_provider_access(...)` policy branches (DB backstop), and an audit row on every cross-user PHI read (`providerRoutes.ts:507`).
 
 ```ts
-// Source: backend/src/routes/providerRoutes.ts:455-463
-const { access, biomarkers } = await withRLSContext(providerId, async (tx) => {
+// Source: backend/src/routes/providerRoutes.ts:472-485
+const { access, biomarkers, total } = await withRLSContext(providerId, async (tx) => {
   const access = await resolveProviderAccess(tx, providerId, patientId, 'canViewBiomarkers');
-  if (!access.ok) return { access, biomarkers: [] };
-  const rows = await tx.biomarker.findMany({
-    where: { userId: patientId },
-    orderBy: { measurementDate: 'desc' },
-  });
-  return { access, biomarkers: rows };
+  if (!access.ok) return { access, biomarkers: [], total: 0 };
+  const [rows, total] = await Promise.all([
+    tx.biomarker.findMany({
+      where: { userId: patientId },
+      orderBy: { measurementDate: 'desc' },
+      skip: pagination.skip,
+      take: pagination.take,
+    }),
+    tx.biomarker.count({ where: { userId: patientId } }),
+  ]);
+  return { access, biomarkers: rows, total };
 });
 ```
 

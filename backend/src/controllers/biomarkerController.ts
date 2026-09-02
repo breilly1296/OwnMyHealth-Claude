@@ -19,7 +19,7 @@ import {
   type BiomarkerReadingInput,
   type BiomarkerWithHistory,
 } from '../services/biomarkerSeries.js';
-import { parsePagination, parseStringParam, createPaginationMeta } from '../utils/queryHelpers.js';
+import { parsePagination, parseStringParam, createPaginationMeta, LIST_CAPS } from '../utils/queryHelpers.js';
 import { toNumber } from '../utils/numberConversion.js';
 import { logger } from '../utils/logger.js';
 import type { Biomarker as PrismaBiomarker, DataSourceType } from '../../generated/prisma/index.js';
@@ -487,6 +487,7 @@ export async function getCategories(
       where: { userId },
       select: { category: true },
       distinct: ['category'],
+      take: LIST_CAPS.SMALL,
     });
   });
 
@@ -739,53 +740,55 @@ export async function getSummary(
 
   const prisma = getPrismaClient();
 
-  // Get all biomarkers for the user (we don't need decryption for summary stats)
-  const biomarkers = await withRLSTransaction(userId, async (tx) => {
-    return tx.biomarker.findMany({
+  // Aggregate in SQL — the summary never needs a row, only counts, so it
+  // must not load the account's whole biomarker set (Tier 1, item 5). Every
+  // number below comes from (category × isOutOfRange × isAcknowledged)
+  // group counts plus one count and one max.
+  const thirtyDaysAgo = new Date();
+  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+
+  const { groups, recentlyUpdated, latest } = await withRLSTransaction(userId, async (tx) => {
+    const groups = await tx.biomarker.groupBy({
+      by: ['category', 'isOutOfRange', 'isAcknowledged'],
       where: { userId },
-      select: {
-        id: true,
-        category: true,
-        isOutOfRange: true,
-        isAcknowledged: true,
-        updatedAt: true,
-      },
+      _count: { _all: true },
     });
+    const recentlyUpdated = await tx.biomarker.count({
+      where: { userId, updatedAt: { gte: thirtyDaysAgo } },
+    });
+    const latest = await tx.biomarker.aggregate({
+      where: { userId },
+      _max: { updatedAt: true },
+    });
+    return { groups, recentlyUpdated, latest };
   });
 
-  // Calculate totals
-  const totalBiomarkers = biomarkers.length;
-  const outOfRangeCount = biomarkers.filter((b) => b.isOutOfRange).length;
-  const inRangeCount = totalBiomarkers - outOfRangeCount;
-  const acknowledgedCount = biomarkers.filter((b) => b.isAcknowledged).length;
-
-  // Count by category
+  let totalBiomarkers = 0;
+  let outOfRangeCount = 0;
+  let acknowledgedCount = 0;
   const categoryMap = new Map<string, { total: number; inRange: number; outOfRange: number }>();
-  for (const biomarker of biomarkers) {
-    const existing = categoryMap.get(biomarker.category) || { total: 0, inRange: 0, outOfRange: 0 };
-    existing.total++;
-    if (biomarker.isOutOfRange) {
-      existing.outOfRange++;
+  for (const group of groups) {
+    const n = group._count._all;
+    totalBiomarkers += n;
+    if (group.isOutOfRange) outOfRangeCount += n;
+    if (group.isAcknowledged) acknowledgedCount += n;
+    const existing = categoryMap.get(group.category) || { total: 0, inRange: 0, outOfRange: 0 };
+    existing.total += n;
+    if (group.isOutOfRange) {
+      existing.outOfRange += n;
     } else {
-      existing.inRange++;
+      existing.inRange += n;
     }
-    categoryMap.set(biomarker.category, existing);
+    categoryMap.set(group.category, existing);
   }
+  const inRangeCount = totalBiomarkers - outOfRangeCount;
 
   const byCategory = Array.from(categoryMap.entries()).map(([category, stats]) => ({
     category,
     ...stats,
   })).sort((a, b) => b.total - a.total);
 
-  // Count recently updated (within last 30 days)
-  const thirtyDaysAgo = new Date();
-  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-  const recentlyUpdated = biomarkers.filter((b) => b.updatedAt >= thirtyDaysAgo).length;
-
-  // Find most recent update
-  const lastUpdatedAt = biomarkers.length > 0
-    ? biomarkers.reduce((latest, b) => (b.updatedAt > latest ? b.updatedAt : latest), biomarkers[0].updatedAt).toISOString()
-    : undefined;
+  const lastUpdatedAt = latest._max.updatedAt ? latest._max.updatedAt.toISOString() : undefined;
 
   // Audit log: READ access to summary
   const auditService = getAuditLogService(prisma);
@@ -959,6 +962,9 @@ export async function getDecryptedBiomarkersForUser(userId: string): Promise<Bio
           take: 100,
         },
       },
+      // Analysis input, folded in JS after decryption — capped so one
+      // account cannot make this an unbounded read (Tier 1, item 5).
+      take: LIST_CAPS.AGGREGATE,
     });
   });
 

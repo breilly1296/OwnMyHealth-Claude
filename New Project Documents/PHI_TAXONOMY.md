@@ -252,7 +252,7 @@ return file.originalFilename ?? '';
 - **Logger redaction**: **no** (`notesencrypted` not in set; only `noteencrypted` singular at `logger.ts:36`).
 
 ```ts
-// Source: backend/src/routes/providerRoutes.ts:238-242
+// Source: backend/src/routes/providerRoutes.ts:251-256
 let encryptedNotes: string | null = null;
 if (message && message.trim()) {
   const encryptionService = getEncryptionService();

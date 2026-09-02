@@ -6,6 +6,19 @@
  */
 
 /**
+ * Hard caps for reads that are not paginated (Tier 1, item 5 of the
+ * 2026-09-02 analysis). A list a user can grow without bound must either page
+ * (parsePagination) or carry one of these; scripts/check-bounded-queries.mjs
+ * fails the build on a findMany with no top-level `take`.
+ */
+export const LIST_CAPS = {
+  /** Sets bounded by product shape: lab connections, plans, categories, suggestion inputs. */
+  SMALL: 50,
+  /** Rows folded into one number in JS because the values are encrypted and cannot be summed in SQL. */
+  AGGREGATE: 5_000,
+} as const;
+
+/**
  * Pagination parameters after parsing
  */
 export interface PaginationParams {

@@ -17,7 +17,7 @@ import { logger } from '../utils/logger.js';
 import { getAuditLogService } from '../services/auditLog.js';
 import { resolveEffectivePlan } from '../services/usageTracker.js';
 import { getPlanLimits, isUnlimited } from '../config/plans.js';
-import { parsePagination, parseBooleanParam, createPaginationMeta } from '../utils/queryHelpers.js';
+import { parsePagination, parseBooleanParam, createPaginationMeta, LIST_CAPS } from '../utils/queryHelpers.js';
 import { toNumber } from '../utils/numberConversion.js';
 import type { InsurancePlan as PrismaInsurancePlan, InsuranceBenefit as PrismaInsuranceBenefit } from '../../generated/prisma/index.js';
 
@@ -803,6 +803,8 @@ export async function comparePlans(
     return tx.insurancePlan.findMany({
       where: { id: { in: planIds }, userId },
       include: { benefits: true },
+      // compareSchema caps planIds at 5; the take mirrors the request.
+      take: planIds.length,
     });
   });
 
@@ -905,6 +907,7 @@ export async function searchBenefits(
       include: {
         benefits: { where: { serviceName: { contains: searchTerm, mode: 'insensitive' } } },
       },
+      take: LIST_CAPS.SMALL,
     });
   });
 

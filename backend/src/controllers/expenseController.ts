@@ -40,6 +40,7 @@ import {
 } from '../services/aiProviderError.js';
 import { stripPHIFromText } from '../utils/phiRedaction.js';
 import { disclaimerToAppend } from '../utils/aiDisclaimer.js';
+import { LIST_CAPS } from '../utils/queryHelpers.js';
 
 const RESOURCE_TYPE_PROJECTION = 'expense_projection';
 const RESOURCE_TYPE_ACTUAL = 'expense_actual';
@@ -399,9 +400,13 @@ async function recomputePlanSpending(
   encryption: ReturnType<typeof getEncryptionService>,
   userSalt: string
 ): Promise<void> {
+  // Encrypted amounts cannot be summed in SQL, so the rows are folded here —
+  // under a cap, so one plan with a pathological claim count cannot make
+  // this an unbounded read (Tier 1, item 5).
   const actuals = await tx.expenseActual.findMany({
     where: { userId, planId },
     select: { appliedToDeductibleEncrypted: true, appliedToOopEncrypted: true },
+    take: LIST_CAPS.AGGREGATE,
   });
   // M-7: route through tryDecrypt (not raw decrypt) so one corrupt/key-mismatched
   // claim row contributes 0 + logs at warn instead of throwing. A throw here

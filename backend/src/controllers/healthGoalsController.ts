@@ -13,7 +13,7 @@ import { getPrismaClient, withRLSTransaction } from '../services/database.js';
 import { getEncryptionService } from '../services/encryption.js';
 import { getUserEncryptionSalt } from '../services/userEncryption.js';
 import { getAuditLogService } from '../services/auditLog.js';
-import { parseStringParam } from '../utils/queryHelpers.js';
+import { parseStringParam, LIST_CAPS } from '../utils/queryHelpers.js';
 import { logger } from '../utils/logger.js';
 import type { HealthGoal as PrismaHealthGoal, GoalProgressHistory, Prisma } from '../../generated/prisma/index.js';
 
@@ -860,6 +860,8 @@ export async function suggestGoals(
         normalRangeMin: true,
         normalRangeMax: true,
       },
+      // Suggestions are a handful; the inputs need not be the whole set.
+      take: LIST_CAPS.SMALL,
     });
   });
 

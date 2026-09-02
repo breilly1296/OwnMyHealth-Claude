@@ -17,6 +17,7 @@ import {
 import { getAuditLogService } from '../services/auditLog.js';
 import { ExternalServiceError } from '../middleware/errorHandler.js';
 import { logger } from '../utils/logger.js';
+import { LIST_CAPS } from '../utils/queryHelpers.js';
 
 interface ConnectionSummary {
   id: string;
@@ -146,6 +147,7 @@ export async function listConnections(
     return tx.labConnection.findMany({
       where: { userId },
       orderBy: { connectedAt: 'desc' },
+      take: LIST_CAPS.SMALL,
     });
   });
 

@@ -70,15 +70,23 @@ router.get(
     // keeps the app-layer gate in parity with has_active_consent so a BYPASSRLS
     // (dev/staging) role can't surface an expired-consent patient's email.
     const now = new Date();
-    const { relationships, patientsById } = await withRLSContext(
+    // Paged (Tier 1, item 5): a provider's list grows without bound; the
+    // client follows `pagination.totalPages` (fetchAllPages) so the UX is
+    // unchanged while no single request is.
+    const pagination = parsePagination(req.query.page, req.query.limit, { defaultLimit: 50, maxLimit: 100 });
+    const { relationships, patientsById, total } = await withRLSContext(
       providerId,
       async (tx) => {
+        const where = {
+          providerId,
+          status: { in: ['ACTIVE' as const, 'PENDING' as const] },
+        };
+        const total = await tx.providerPatient.count({ where });
         const rels = await tx.providerPatient.findMany({
-          where: {
-            providerId,
-            status: { in: ['ACTIVE', 'PENDING'] },
-          },
+          where,
           orderBy: { createdAt: 'desc' },
+          skip: pagination.skip,
+          take: pagination.take,
         });
 
         const activeUnexpiredIds = rels
@@ -97,12 +105,15 @@ router.get(
               // so the column allowlist here is the field-minimization gate —
               // never select password_hash / *_token in provider context.
               select: { id: true, email: true, createdAt: true },
+              // Bounded by the page of relationships above.
+              take: pagination.take,
             })
           : [];
 
         return {
           relationships: rels,
           patientsById: new Map(patients.map((p) => [p.id, p])),
+          total,
         };
       },
     );
@@ -144,6 +155,7 @@ router.get(
     const response: ApiResponse<typeof result> = {
       success: true,
       data: result,
+      pagination: createPaginationMeta(total, pagination),
     };
     res.json(response);
   })
