@@ -31,6 +31,11 @@ vi.mock('../../contexts/AuthContext', () => ({
 }));
 
 // Mock all the complex dependencies
+// The Dashboard reports hook failures through the app-wide toast (F7).
+vi.mock('../../contexts/ToastContext', () => ({
+  useToast: () => ({ toasts: [], notifyError: vi.fn(), notifySuccess: vi.fn(), dismiss: vi.fn() }),
+}));
+
 vi.mock('../../services/api', () => ({
   biomarkersApi: {
     getAll: vi.fn(),

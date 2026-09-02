@@ -261,6 +261,25 @@ describe('POST /auth/logout (teardown #5 — idle logoff must end the session)',
     );
   });
 
+  it('OF-42: clears the cookies even when revocation throws, and reports the failure', async () => {
+    mocks.verifyRefreshToken.mockResolvedValue(refreshSessionPayload());
+    mocks.revokeRefreshToken.mockRejectedValue(new Error('database unavailable'));
+
+    const res = await request(buildApp())
+      .post('/api/v1/auth/logout')
+      .set('Cookie', [`refresh_token=${REFRESH_COOKIE_VALUE}`])
+      .send({});
+
+    // The client is told sign-out failed (it surfaces a toast, OF-42 client
+    // half) — but the browser no longer holds the credential, so a reload
+    // cannot silently sign the user back in.
+    expect(res.status).toBe(500);
+    expect(res.body.success).toBe(false);
+    expect(clearedCookieNames(res)).toEqual(
+      expect.arrayContaining(['access_token', 'refresh_token', 'csrf_token'])
+    );
+  });
+
   it('keeps the live-access-token path: attributes via req.user without a session lookup', async () => {
     const liveAccessToken = signAccessToken('15m');
 

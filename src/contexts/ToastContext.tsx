@@ -68,7 +68,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const push = useCallback(
     (kind: ToastKind, message: string, requestId?: string) => {
-      const key = `${kind}|${message}|${requestId ?? ''}`;
+      // Keyed on the message alone: the same failure reported by the API
+      // client (with a request id) and by a component (without one) is one
+      // toast — the first, which carries the id.
+      const key = `${kind}|${message}`;
       const now = Date.now();
       const last = recent.current.get(key);
       if (last !== undefined && now - last < DEDUPE_WINDOW_MS) return;

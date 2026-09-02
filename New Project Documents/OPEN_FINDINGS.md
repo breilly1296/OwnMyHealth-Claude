@@ -13,7 +13,7 @@
 | **Posture** | **Sandbox — no GCP** (see §Posture) |
 | **Code state** | `docs/prompt-library-and-doc-refresh-2026-08-01` @ `478b98b`. Last commit touching application code is `5e067db` (2026-07-14); everything since is docs/CI |
 | **Sources reconciled** | This ledger @ `2656a82`; founder posture decision (2026-07-14 session); repo re-verification 2026-07-14 (OF-01 blob presence via `git cat-file -e`, commits `8ec3989`/`0456c50`, migrations through `20260712`, PR #227 state). **2026-08-01**: full RLS policy inventory across all 34 migrations, `prompts/_drift-audit-2026-08-01.md`, and `security-reviews/44-token-revocation-review.md` **2026-09-01**: full policy × command matrix (all four commands, DROP-aware) across all 34 migrations, and the first review of `importObservations`; see `security-reviews/01-database-schema-review.md`, `41-fhir-lab-integration-review.md`, `42-ai-cost-control-review.md`. **2026-09-01 (b)**: `qa-reports/QA_REPORT_2026-09-01.md` (Claude-in-Chrome pass, 20 defects), each High+ claim re-verified against code and the backend log. |
-| **Open counts** | **Live: 0 Critical · 2 High · 4 Medium · 28 Low** (34 items; 7 Lows Accepted-with-trigger) **· Dormant (launch checklist): 7** · OF-20 merged into OF-08 · OF-11 & OF-23 closed 2026-07-14 · OF-24–OF-31 added 2026-08-01 · OF-32–OF-37 added 2026-09-01 · **OF-38–OF-46 added 2026-09-01 (QA pass)** · **OF-29, OF-30, OF-37, OF-38, OF-39, OF-40, OF-41 fixed on this branch 2026-09-01** (listed here until merge moves them to §Closed) |
+| **Open counts** | **Live: 0 Critical · 2 High · 4 Medium · 27 Low** (33 items; 7 Lows Accepted-with-trigger) **· Dormant (launch checklist): 7** · OF-20 merged into OF-08 · OF-11 & OF-23 closed 2026-07-14 · OF-24–OF-31 added 2026-08-01 · OF-32–OF-37 added 2026-09-01 · **OF-38–OF-46 added 2026-09-01 (QA pass)** · **OF-29, OF-30, OF-37, OF-38, OF-39, OF-40, OF-41 fixed on this branch 2026-09-01; OF-42 fixed 2026-09-02** (listed here until merge moves them to §Closed) |
 
 ---
 
@@ -288,7 +288,7 @@ Status values: **Open** · **In progress** (fix drafted/uncommitted) · **Accept
 - **Open question (product, not code)**: whether this limit is intended as cost control or as a storage cap. If storage, the row-count semantics are arguably correct and this reduces to a naming issue.
 
 ### OF-42 — A failed sign-out is silent, and the refresh cookie survives it
-- **Class**: session security · **Status**: Open — **client half addressed 2026-09-02** (a failed `POST /auth/logout` now surfaces a toast with the request id through the default API-error path, Tier 1 item 1; the server-side cookie clearing on error paths remains) · **trigger removed** by OF-38 · **Found**: 2026-09-01 (QA browser pass, D-3) · **Full detail**: [`qa-reports/QA_REPORT_2026-09-01.md`](./qa-reports/QA_REPORT_2026-09-01.md) §D-3
+- **Class**: session security · **Status**: Fixed 2026-09-02 (on this branch — move to §Closed on merge): a failed `POST /auth/logout` surfaces a toast with the request id (Tier 1 item 1), and both logout handlers clear the cookies in `finally` so a failed revocation still leaves the browser without the credential (`authController.ts`, pinned by `authRoutes.logout.test.ts`) · **trigger removed** by OF-38 · **Found**: 2026-09-01 (QA browser pass, D-3) · **Full detail**: [`qa-reports/QA_REPORT_2026-09-01.md`](./qa-reports/QA_REPORT_2026-09-01.md) §D-3
 - **Fact**: `AuthContext.logout` awaits `POST /auth/logout` and then clears client state **whether or not the call succeeded**, with no message. The refresh token is an httpOnly cookie the client cannot clear, so when the logout call fails (in the QA run: a 429 from the auth limiter) the server session stays valid and the next page load silently signs the user back in — observed seven minutes after "Sign out". Any logout failure (network, 5xx) produces the same result.
 - **Why Low now**: OF-38 removed the only failure the QA run could produce, and there is one user on one machine. **Medium at launch** — "Sign out" on a shared machine is the control a user relies on.
 - **Done when**: a failed logout is surfaced to the user, and the server clears the refresh cookie in every logout response path it can (including error paths), so a failed revocation still leaves the browser without the credential.
@@ -365,7 +365,7 @@ it entered this ledger; several were reclassified.
 | OF-39 | 19 date defaults / labels derived from UTC — evening entries stored dated tomorrow | Medium (High at launch) | Fixed on branch | D-10 |
 | OF-40 | Goal baseline seeded from its target → false 100% / auto-Achieved | Medium | Fixed on branch | D-5 |
 | OF-41 | Dashboard "Add manually" opened with an empty biomarker list | Medium | Fixed on branch | D-4 |
-| OF-42 | Failed sign-out is silent; refresh cookie survives | Low (Medium at launch) | Open — trigger removed; client half addressed 2026-09-02 | D-3 |
+| OF-42 | Failed sign-out is silent; refresh cookie survives | Low (Medium at launch) | Fixed 2026-09-02 (on this branch — move to §Closed on merge) | D-3 |
 | OF-43 | Knowledge Base search matches names only; no empty state | Low | Open | D-7 (reclassified) |
 | OF-44 | Goals summary tiles never refetched | Low | Open | D-12 |
 | OF-45 | Trend card: data-point count excludes current reading; no dark theme | Low | Open | D-11, D-18 |
@@ -382,7 +382,7 @@ defence in depth. D-17, D-19, D-20 are Low and were not independently verified.
 **Theme worth naming — silent failure.** Five separate flows in the QA run (forgot-password,
 sign-out, AI guidance, data export, Knowledge Base search) either showed nothing or showed
 success while the underlying request failed. OF-38 removes the failures the tester actually hit;
-OF-42 and OF-43 record the two silent paths that remain. The pattern — log at ERROR, tell the
+OF-43 records the silent path that remains (OF-42 fixed 2026-09-02). The pattern — log at ERROR, tell the
 user nothing — is worth a single cross-cutting pass rather than four tickets.
 
 ---
