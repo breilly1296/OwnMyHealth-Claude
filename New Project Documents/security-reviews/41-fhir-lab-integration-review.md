@@ -1,241 +1,242 @@
-# Quest FHIR / Lab-Connection Security Review — 2026-06-16
+# FHIR Lab Integration Review — 2026-09-01
 
-Scope: the deep single-domain SMART-on-FHIR lab integration owner (prompt
-`41-fhir-lab-integration.md`). Survey-level checks owned by `09-external-apis`
-and `27-ai-integration` were not re-run here. Static review only — code was read,
-not executed. HEAD `fb2cd32`.
+> **Targeted re-run of the 2026-08-01 review**, at HEAD `478b98b`, scoped to one thing the prior
+> review structurally could not cover.
+>
+> `c7c28e6` (2026-06-20, *"perf(fhir): chunk lab-sync writes into batched transactions (with per-row
+> fallback)"*) extracted **`importObservations`** out of `syncLabResults`. The 2026-08-01 prompt
+> refresh marked prompt 41 "clean" and did not absorb it: the prompt's citations for this file were
+> stale by −60/+119 lines, and `importObservations` was named nowhere in the prompt library. It is
+> named in **zero** of the 28 existing reviews. Prompt 41 gained a four-check section for it on
+> 2026-09-01; this review is the first time that code has been reviewed.
+>
+> Scope: the new import-path section, plus the audit-parity checks that touch it. OAuth/PKCE, SSRF
+> allowlisting, token encryption and LOINC mapping were re-verified against corrected citations but
+> not re-derived — the prior review's findings there still stand.
+
+**Posture:** Sandbox — no GCP (billing disabled ~2026-07-12; no deployment target, founder-only data) — per [OPEN_FINDINGS.md](../OPEN_FINDINGS.md) §Posture
+**Code state:** `docs/prompt-library-and-doc-refresh-2026-08-01` @ `478b98b`; `labSyncService.ts` unchanged since `5e067db` (2026-07-14)
+**Ledger read at:** `478b98b`
+
+> **Feature-gate note.** Quest FHIR is **off by default** — `QUEST_FHIR_CLIENT_ID` is empty, and
+> `questSMARTConfig` throws when it is unset (`backend/src/services/fhir/labSyncService.ts:57-59`).
+> Every finding below is therefore unreachable until the integration is configured. This is the same
+> basis on which the ledger holds OF-18 and OF-19 at Low.
 
 ## Summary
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 0 |
-| Medium | 1 |
-| Low | 3 |
 
-The integration is in solid shape. Every server-supplied outbound URL is host-
-allowlisted before a credential is attached; tokens are per-user AES-256-GCM
-encrypted in flight and at rest; PKCE is correct (S256, 64-byte verifier,
-single-use state); IDOR is defended in depth (RLS + explicit `userId` scoping);
-and the PHI-write audit is genuinely fail-closed. Findings are confined to
-untrusted-input hardening on the FHIR-response mapping path and to two documented
-accepted limitations (L-39 single-instance PKCE cache, L-40 DNS rebinding) that
-should be re-confirmed as accepted at the deployment level.
+| Severity | New | Already in ledger |
+|---|---|---|
+| Critical | 0 | 0 |
+| High | 0 | 0 |
+| Medium | 1 | 0 |
+| Low | 3 | 3 |
+| Dormant (launch checklist) | 0 | 0 |
 
-## Findings
+Three of the four new findings are in the previously-unreviewed import path. None is a PHI-exposure
+or authz defect; they are failure-handling and observability defects that become materially worse the
+moment this feature is enabled against a real provider.
 
-### F-1 — Untrusted FHIR Observation value/id not type-validated before persistence — **Medium**
-- **Location:** `backend/src/services/fhir/labSyncService.ts:515`, `:529`, `:332-335`, `:351`, `:316`
-- **Observation:** `mapObservation` reads `obs.valueQuantity.value` directly into
-  `value: number` with only a falsy/zero guard. `FHIRObservation` declares `value`
-  as `number` and `id` as `string`, but these come from an external HTTP response
-  parsed by `response.json()` (`fhirClient.ts:59`) — the TypeScript types are not
-  runtime guarantees. A compromised/MITM'd FHIR server (or a buggy provider) can
-  return `valueQuantity.value` as a string (`"abc"`), `NaN`, `Infinity`, or a
-  huge/precision-losing number, and `obs.id` as missing/empty. There is no
-  `Number.isFinite()` / `typeof` check anywhere on the value, and no guard that
-  `obs.id` is a non-empty string.
-- **Impact:**
-  - A non-finite or string value flows into `encryption.encrypt(String(row.value), salt)`
-    (`:332`) and into `Biomarker.valueEncrypted`, poisoning the biomarker series with
-    `"NaN"`/`"Infinity"`/`"abc"` ciphertext that later decrypts to a non-numeric the
-    trend/range math (`:333-335`) and the UI cannot interpret. `Number(...)` on
-    read silently yields `NaN`, breaking in-range classification for that metric.
-  - A missing `obs.id` makes `sourceFile = "fhir:quest:undefined"` (`:351`) and the
-    idempotency key `"fhir:quest:undefined"` (`:316`) — every id-less observation
-    collapses to one identity, so the *first* such reading imports and all later
-    ones are silently dropped as "already imported", or (across syncs) overwrite
-    each other. This is a data-integrity / correctness defect on a health record.
-  - Per-observation throws are isolated (`:359-362`), so this corrupts/skips
-    individual rows rather than aborting the sync — which is why it is Medium, not
-    High: no PHI disclosure, no cross-user blast radius, bounded to the victim's
-    own data and gated on a hostile/buggy upstream.
-- **Fix:** In `mapObservation`, after `const value = obs.valueQuantity.value`, add
-  `if (typeof value !== 'number' || !Number.isFinite(value)) return null;` so
-  non-numeric/non-finite results are skipped (incrementing `skipped`) exactly like
-  qualitative results already are. Separately, guard the id: derive
-  `const obsId = typeof obs.id === 'string' && obs.id.length > 0 ? obs.id : null;`
-  and skip the observation when null (an observation with no stable id cannot be
-  idempotently imported anyway).
+The Medium (F-4) is **not new code** — it was raised as F-1 of the 2026-06-16 review, is still true
+at HEAD, and **never entered the ledger**. It is reported as new because the ledger is the
+authoritative list and does not contain it; see F-4's ledger check.
+
+## New findings
+
+### F-1 — The per-row fallback amplifies a systemic failure into N transactions, and discards the reason — **Low**
+
+- **Location:** `backend/src/services/fhir/labSyncService.ts:596-611`
+- **Observation:** When a chunk transaction fails, the handler assumes the cause is **one bad row**
+  and retries every reading in the chunk in its own transaction. That assumption is never tested. A
+  chunk can equally fail for a *systemic* reason — the 30s interactive-transaction timeout
+  (`:589`), pool exhaustion, a lost connection, or an RLS denial of exactly the OF-25/OF-26 class. In
+  every one of those cases the retry loop will also fail for all 50 rows, so one failed transaction
+  becomes **51**. Across a full sync bounded by the 20-page `collectAllPages` cap, a systemic failure
+  turns a single fault into up to one transaction per observation, sequentially.
+- **Compounding it, the chunk error is thrown away.** The handler is a bare `} catch {` at `:596` —
+  no binding, no log, no audit field. The only surviving trace is the per-row messages pushed at
+  `:608`, so a systemic fault presents as N identical row errors with the actual first cause absent.
+- **Impact under the current posture:** none realized — the feature is unconfigured, and a sandbox
+  sync is founder-initiated. Deployed against Cloud SQL, the amplification is a self-inflicted
+  connection storm on the exact path that is already failing.
+- **Fix:** bind the chunk error (`} catch (chunkErr) {`), log it once with `logger.warn` and the
+  chunk index, and **stop falling back after the first per-row failure that carries the same error
+  shape** — or simply abort the remaining chunks once K consecutive rows fail, since at that point
+  the one-bad-row hypothesis is disproven. Retaining the chunk error also makes F-2 fixable.
 - **Evidence:**
   ```ts
+  // Source: backend/src/services/fhir/labSyncService.ts:596-602
+  } catch {
+    // Chunk tx failed (one bad row aborts the whole tx). Retry each reading in
+    // its own tx so only the genuinely-bad row is dropped, not the chunk.
+    for (const item of chunk) {
+      try {
+        await withRLSTransaction(userId, async (tx) => {
+          await upsertBiomarkerReading(tx, userId, item.payload);
+  ```
+- **Ledger check:** searched `OPEN_FINDINGS.md` for `importObservations`, `chunk`, `IMPORT_CHUNK_SIZE`
+  and `per-row` — no match. OF-18 ("FHIR sync has no page/byte budget") is adjacent but distinct: it
+  concerns how much is *fetched*, not how a *write* failure is handled.
+
+### F-2 — A fully-failed import is recorded as a clean sync — **Low**
+
+- **Location:** `backend/src/services/fhir/labSyncService.ts:325-333` and `:336-344`
+- **Observation:** After `importObservations` returns, the connection row is updated with
+  `syncStatus: 'idle'`, **`syncError: null`** and `lastSyncAt: new Date()` (`:326-331`) on the
+  success path — which is reached whenever the *outer* sync did not throw, including when every
+  single reading was skipped by the fallback. The `SYNC` audit row written immediately after carries
+  only `imported`, `skipped` and `unmappedCount` (`:336-343`); the `errors` array is **not** included.
+  Because the M17 BATCH `logCreate` is gated on `imported > 0` (`:296`), a totally failed import
+  writes no CREATE row either.
+- **Net effect:** a sync in which all N readings failed is, server-side, indistinguishable from a
+  sync that legitimately had nothing to import. `syncError: null` actively asserts the opposite of
+  what happened, and it is the field an operator would check first.
+- **Impact under the current posture:** none realized. At launch this is the difference between
+  noticing a broken lab integration and not — and it sits directly beneath OF-12 ("no breach-detection
+  alerting or error-tracking SDK"), which is the ledger item that would otherwise catch it.
+- **Fix:** carry the count forward. Set `syncError` to a capped summary when `errors.length > 0`, and
+  add `errorCount: errors.length` to `auditMeta` at `:336-343`. Both are one-line changes and neither
+  puts PHI in the audit row — counts only, per the existing metadata discipline.
+- **Evidence:**
+  ```ts
+  // Source: backend/src/services/fhir/labSyncService.ts:326-332
+  data: {
+    syncStatus: 'idle',
+    syncError: null,
+    lastSyncAt: new Date(),
+    lastImportedCount: imported,
+  },
+  ```
+- **Ledger check:** searched for `syncError`, `syncStatus`, `SYNC audit` — no match. Related to OF-12
+  in spirit (missing detection) but specific to this path and fixable inside the repo today.
+
+### F-3 — Raw database error strings are returned to the client on the partial-failure success path — **Low**
+
+- **Location:** `backend/src/services/fhir/labSyncService.ts:608` → `:44-49` (`SyncResult.errors`) → `backend/src/controllers/fhirController.ts:192-193`
+- **Observation:** Per-row failures are captured as `err.message.slice(0, 200)` — an unfiltered
+  Prisma/PostgreSQL message — pushed into `errors`, returned as part of `SyncResult`, and serialized
+  straight into the 200 response body by `triggerSync`. These strings can carry constraint names,
+  column names and SQL fragments.
+- **Why this is a finding rather than a style point:** the *same function* is deliberately careful
+  about exactly this. Its catch block logs full detail server-side and throws a generic
+  `ExternalServiceError`, with the comment *"Keep full detail server-side; never leak downstream
+  OAuth/host detail to the client"* (`fhirController.ts:195-201`). The hard-failure path is
+  sanitized; the partial-failure path is not. That is an inconsistency in one file, not a considered
+  trade-off.
+- **Impact under the current posture:** negligible — the only recipient is the founder, reading their
+  own errors. The exposure is bounded to the requesting user's own sync at any scale, so this is
+  internal-detail disclosure, not cross-user leakage.
+- **Fix:** map row errors to a stable enumerated reason before they leave the service (e.g.
+  `'encrypt_failed' | 'write_failed' | 'unknown'`), keep the raw message in the server log added by
+  F-1, and return counts plus reasons rather than driver text.
+- **Ledger check:** searched for `SyncResult`, `errors array`, `error leak` — no match. Prompt 32
+  (error handling) owns the general class; this specific path is not in the ledger.
+
+### F-4 — Untrusted FHIR Observation `value` / `id` are not type-validated before persistence — **Medium** (carried forward, never ledgered)
+
+- **Location:** `backend/src/services/fhir/labSyncService.ts:634` (the guard), `:648` (the read), `:516` (the identity), `:532` (the encrypt)
+- **Provenance:** raised as **F-1 of the 2026-06-16 review** of this prompt, at line numbers that the
+  `c7c28e6` refactor has since invalidated. Re-verified line-by-line against HEAD today: **still
+  true**. It appears nowhere in `OPEN_FINDINGS.md`, so per protocol Core rule 6 it is reported as a
+  new finding rather than as a tracked one.
+- **Observation:** `mapObservation` admits a value with a falsy/zero guard only —
+  `if (!obs.valueQuantity?.value && obs.valueQuantity?.value !== 0) return null;` (`:634`) — then reads
+  it straight through as `const value = obs.valueQuantity.value;` (`:648`). `FHIRObservation` declares
+  `value: number`, but the object comes from `response.json()` on an external HTTP response
+  (`fhirClient.ts`), so the TypeScript type is not a runtime guarantee. There is no
+  `Number.isFinite()` or `typeof` check anywhere on the path. A string `"abc"` and `Infinity` are both
+  truthy and pass the guard (`NaN` is falsy and is correctly rejected). `obs.id` is likewise unguarded
+  at `:516`.
+- **Impact (two distinct defects):**
+  1. A non-numeric value reaches `encryption.encrypt(String(row.value), salt)` (`:532`) and is stored
+     as `Biomarker.valueEncrypted`. It decrypts to a non-numeric that trend math and in-range
+     classification cannot interpret — `Number(...)` yields `NaN` and the reading silently misbehaves
+     rather than failing. This compounds **OF-30** (`isInRange` mishandling absent ranges): both
+     produce a plausible-looking but wrong range verdict on a health record.
+  2. A missing `obs.id` makes `obsIdentity = "fhir:quest:undefined"` (`:516`), so **every** id-less
+     observation collapses to one idempotency key: the first imports and all subsequent ones are
+     silently dropped as "already imported". Across syncs they overwrite each other.
+- **Why Medium and not higher:** per-observation failures are isolated (`:562-565`), so this corrupts
+  or drops individual readings rather than aborting a sync — and the feature is unconfigured, so
+  nothing is reachable today. It is above the other three findings here because it can put a *wrong
+  value* into a health record, where they affect failure handling only.
+- **Fix:** validate at the trust boundary in `mapObservation`, before `:648` — reject unless
+  `typeof obs.valueQuantity.value === 'number' && Number.isFinite(...)`, and reject unless `obs.id` is
+  a non-empty string. Both are `return null`, which the existing skip accounting already handles.
+  Apply the same check to `refRange.low.value` / `refRange.high.value` (`:651-654`), which are read
+  with an `!== undefined` test and no type check.
+- **Evidence:**
+  ```ts
+  // Source: backend/src/services/fhir/labSyncService.ts:634
   if (!obs.valueQuantity?.value && obs.valueQuantity?.value !== 0) return null;
-  // ...
-  const value = obs.valueQuantity.value;          // :529 — no typeof / isFinite check
-  // ...
-  const valueEncrypted = encryption.encrypt(String(row.value), salt);  // :332
-  const obsIdentity = `fhir:${provider}:${obs.id}`;                     // :316
-  sourceFile: `fhir:${provider}:${obs.id}`,                            // :351
   ```
+- **Ledger check:** searched `OPEN_FINDINGS.md` for `valueQuantity`, `type-validated`, `Observation`,
+  `labSync`, `FHIR` and `Quest`, and read every FHIR-related entry. The ledger's only FHIR items are
+  **OF-05** (PKCE store per-process), **OF-18** (no page/byte budget) and **OF-19** (SSRF host vs
+  resolved IP). None covers input validation of observation payloads. Not in §Closed findings either.
 
-### F-2 — Single-instance PKCE verifier cache (L-39) is a hard correctness dependency on `--max-instances=1` — **Low**
-- **Location:** `backend/src/services/fhir/smartAuth.ts:368`, `:374-386`
-- **Observation:** The PKCE verifier is stashed in a per-process `Map`
-  (`challengeCache`) keyed by `state`. The in-code comment documents this as L-39
-  and states the deployment "must pin `--max-instances=1` for correctness." A
-  callback routed to a different Cloud Run instance than the one that stashed the
-  challenge returns null from `consumeChallenge` and the exchange fails.
-- **Impact:** Not a confidentiality bug — PKCE `state` is still unguessable
-  (24 random bytes), so the failure mode is a *dropped* callback, not a *forged*
-  one. The exposure is availability/reliability: if the service ever scales beyond
-  one instance, lab connections fail intermittently for users. The risk is the
-  enforcement is operational (a deploy flag), not code — a future autoscale change
-  silently reintroduces the breakage.
-- **Fix:** Either (a) confirm `--max-instances=1` is set on the Cloud Run service
-  and add it to the deploy manifest as an enforced invariant, or (b) move the
-  verifier to the shared store already planned for the Redis spend-store work
-  (mirror the InMemory/Redis pluggable pattern in `aiSpendGuard`), keyed by `state`
-  with the same 10-min TTL and delete-on-read semantics.
-- **Evidence:**
-  ```ts
-  const challengeCache = new Map<string, CachedChallenge>();   // :368
-  // L-39 ... Until then the deployment must pin `--max-instances=1` for correctness
-  ```
+## Already-tracked (no new severity)
 
-### F-3 — SSRF host allowlist does not pin resolved IP (DNS rebinding, L-40) — **Low**
-- **Location:** `backend/src/services/fhir/urlSafety.ts:13-24`, `:85-94`
-- **Observation:** `assertAllowedFhirUrl` validates the URL *hostname* string
-  against `{base host} ∪ extraAllowedHosts` but does not resolve and pin the IP.
-  The header comment formalizes this as L-40 ACCEPTED RESIDUAL RISK. A trusted host
-  whose DNS later resolves to an internal/attacker IP (DNS rebinding, or subverted
-  authoritative DNS for the trusted host) would pass the check and then receive the
-  Bearer token / client_secret at fetch time.
-- **Impact:** Low and knowingly accepted: the realistic threat (a server response
-  pointing credentials at an arbitrary attacker host) is fully blocked by the host
-  allowlist, the trusted hosts are operator-configured (not user input), and
-  exploiting it requires also subverting the trusted host's DNS. Worth re-confirming
-  as a formal threat-model decision rather than leaving it as a code comment.
-- **Fix:** Keep as accepted residual risk; record it in the threat-model doc. Only
-  if the allowlist ever becomes user-supplied, close it by resolving + pinning the
-  IP and connecting to the pinned address via a custom `lookup`/agent (as the
-  comment notes).
-- **Evidence:**
-  ```ts
-  // ACCEPTED RESIDUAL RISK (L-40 — DNS rebinding): this validates the URL's HOST
-  // against an allowlist; it does NOT pin the resolved IP.
-  ```
-
-### F-4 — `CONNECT_FAILED` audit row is unattributed (`userId: undefined`) on pre-exchange failure — **Low**
-- **Location:** `backend/src/controllers/fhirController.ts:113-124`; `labSyncService.ts:131-137`
-- **Observation:** The callback catch block now writes a `CONNECT_FAILED` audit row
-  (good — closes the prior gap), but with `userId: undefined`. The PKCE-bound
-  `userId` is consumed inside `handleOAuthCallback` via `consumeChallenge(state)`
-  and only returned on success, so a failure before/at the exchange has no user
-  binding. A failed-connect event is therefore recorded but not attributable to a
-  user.
-- **Impact:** Low. The event is still durably logged; only attribution is missing,
-  and only for failures (a successful connect is fully attributed via the `CONNECT`
-  row). It weakens the failed-access audit trail (measured against
-  `05-audit-logging` expectations) but discloses nothing and blocks no operation.
-- **Fix:** If attribution is desired, look up the stashed challenge's `userId`
-  before consuming it (a peek that does not delete on the failure path), or have
-  `handleOAuthCallback` surface the bound `userId` on the thrown error so the catch
-  block can attribute the row. Accept-as-is is also defensible since an
-  invalid/expired/forged `state` may have no legitimate user.
-- **Evidence:**
-  ```ts
-  await auditService.logAccess('LabConnection', undefined, { userId: undefined }, {
-    operation: 'CONNECT_FAILED', ... });   // fhirController.ts:118-124
-  ```
+- **OF-18** — FHIR sync has no page/byte budget — **confirmed.** `collectAllPages` still caps at 20
+  pages (`backend/src/services/fhir/fhirClient.ts:107`), which bounds page count but not payload
+  bytes. Matches the ledger. Worth noting that this cap is also what bounds F-1's amplification
+  factor — the two findings are coupled, and raising the page cap raises F-1's worst case with it.
+- **OF-19** — SSRF allowlist validates host, not resolved IP — **confirmed.** `assertAllowedFhirUrl`
+  and `isPrivateOrLoopbackHost` (`backend/src/services/fhir/urlSafety.ts:64`, `:28-43`) still validate
+  the hostname; the DNS-rebind residual is documented in the file header as L-40. Matches the ledger.
+- **OF-05** — FHIR PKCE verifier store is per-process — **confirmed.** `stashChallenge` /
+  `consumeChallenge` / `prune` remain an in-memory map with a 10-minute TTL
+  (`backend/src/services/fhir/smartAuth.ts:387,399,409`). Single-process under the sandbox posture, so
+  the ledger's conditional High ("if FHIR is enabled multi-instance") is not currently in effect.
 
 ## Checks passed
 
-### 1. SMART-on-FHIR OAuth Correctness (PKCE / state)
-- [x] PKCE method is `S256` — `code_challenge_method: 'S256'` at `smartAuth.ts:186`; challenge is base64url(SHA-256(verifier)) at `smartAuth.ts:103`.
-- [x] Verifier entropy RFC-7636-conformant — 64 random bytes → 86 base64url chars at `smartAuth.ts:102` (in the 43-128 range).
-- [x] `state` is cryptographically random (24 bytes base64url) and sent on authorize — `smartAuth.ts:104`, included in params at `smartAuth.ts:183`.
-- [x] `state` validated + single-use — `consumeChallenge` deletes before returning (`smartAuth.ts:402-406`); replay returns null and `handleOAuthCallback` throws (`labSyncService.ts:131-134`).
-- [x] Expired challenges rejected — `consumeChallenge` returns null when `expiresAt < Date.now()` after deleting (`smartAuth.ts:405`); `prune()` GCs on each stash (`smartAuth.ts:388`, `:409-414`); `CHALLENGE_TTL_MS = 10*60*1000` (`smartAuth.ts:367`).
-- [x] `aud` pinned to FHIR base URL on authorize — `aud: smartConfig.fhirBaseUrl` at `smartAuth.ts:184`.
-- [x] `redirect_uri` server-configured, never request input — `redirect_uri: smartConfig.redirectUri` at `smartAuth.ts:181`, `:206`; `smartConfig.redirectUri` sourced from `config.quest.redirectUri` (`labSyncService.ts:63`).
-- [x] Callback is the only unauthenticated FHIR route, intentional + documented — `router.get('/callback', ...)` before `router.use(authenticate)` (`fhirRoutes.ts:24`, `:27`), with the rationale comment at `fhirRoutes.ts:17-23`.
-
-### 2. SSRF & Credential Exfiltration (urlSafety)
-- [x] Pagination `next` URLs validated before Bearer attach — `assertAllowedFhirUrl` at `fhirClient.ts:38-41` (only when `absolute=true`), then Bearer at `:50`.
-- [x] Discovery `authorization_endpoint` + `token_endpoint` validated — `assertAllowedFhirUrl` at `smartAuth.ts:153-160`.
-- [x] Token endpoint validated on exchange + refresh — `assertSmartEndpoint` at `smartAuth.ts:202`, `:246`.
-- [x] Revoke endpoint validated — `assertSmartEndpoint` at `smartAuth.ts:339-343`; revoke also skips cleanly when no derivable endpoint (`smartAuth.ts:314-322`).
-- [x] `isPrivateOrLoopbackHost` blocks metadata/private/loopback/link-local/ULA — `169.254.169.254` at `urlSafety.ts:39`, 10/172.16-31/192.168 at `:37-40`, 0/127 at `:37`, `::1`/`::` at `:31`, `fe80:`/`fc`/`fd` at `:32`.
-- [x] Allowlist is exactly `{base host} ∪ extraAllowedHosts` — `urlSafety.ts:86-89`; absolute cross-host candidate rejected at `:90-94`; relative resolves against base at `:78`.
-- [x] Cleartext http refused for public hosts, tolerated for loopback/private — `urlSafety.ts:95-97`.
-- [x] Non-HTTP(S) schemes rejected — `urlSafety.ts:82-84`.
-- [x] `QUEST_FHIR_AUTH_HOSTS` parsed safely (split/trim/lowercase/filter) — `config/index.ts:280-283`.
-
-### 3. Encrypted Token Lifecycle
-- [x] `accessTokenEncrypted` always encrypted before write — `encryption.encrypt(tokenSet.accessToken, salt)` at `labSyncService.ts:151`; column `NOT NULL` (`migration.sql:16`, `schema.prisma:763`).
-- [x] `refreshTokenEncrypted` encrypted when present, null otherwise — `labSyncService.ts:152`.
-- [x] Tokens encrypted with per-user PBKDF2-SHA512 key — `salt = await getUserEncryptionSalt(userId)` (`labSyncService.ts:150`, `:221`, `:455`) through `getEncryptionService().encrypt` (AES-256-GCM); LabConnection is in `PHI_FIELDS` (`encryption.ts:558-561`).
-- [x] Plaintext tokens transient only — decrypted into locals during sync (`labSyncService.ts:222-225`) / disconnect (`:456`); never persisted plaintext, returned, or logged (verified: no logger line in `services/fhir/` carries a token).
-- [x] Refresh preserves old refresh token when provider doesn't rotate — `refreshAccessToken` re-uses supplied token (`smartAuth.ts:272-275`); sync falls back to existing `refreshTokenEncrypted` (`labSyncService.ts:240-242`).
-- [x] Proactive refresh with 60s skew; clean failure when expired + no refresh token — `tokenExpiresAt.getTime() < Date.now() + 60_000` (`labSyncService.ts:231-232`); throws "no refresh token available" (`:234-235`) rather than sending a dead Bearer.
-- [x] Revoke is best-effort (RFC 7009) — `revokeToken` swallows non-OK + thrown (`smartAuth.ts:344-354`); `disconnectConnection` wraps in try/catch (`labSyncService.ts:453-463`).
-- [x] Account deletion revokes + deletes every connection, per-connection failure non-fatal — `revokeAllUserConnections` loops disconnect, logs+skips (`labSyncService.ts:480-493`); called from both deletion paths (`settingsController.ts:854`, `:975`).
-- [x] Tokens never in client-surfaced error messages — provider error snippets `.substring(0,200)` are response bodies (`smartAuth.ts:228`, `:268`; `fhirClient.ts:56`); controller returns generic `ExternalServiceError` (`fhirController.ts:201`, `:225`).
-
-### 4. Audit-Trail Parity
-- [x] `CONNECT_INITIATED` written after stashing challenge — `labSyncService.ts:105-109`.
-- [x] `CONNECT` written on every successful callback persist — `labSyncService.ts:182-186` (inside `persistConnection`, called at `fhirController.ts:104`).
-- [x] `SYNC` (READ) + `SYNC_FAILED` written — `labSyncService.ts:396-404`, `:422-427`.
-- [x] `DISCONNECT` written — `labSyncService.ts:469-473`.
-- [x] `CONNECT_FAILED` written on callback failure — `fhirController.ts:116-124` (attribution caveat = F-4).
-- [x] PHI-write audit is fail-closed + distinct — `auditService.logCreate('Biomarker','BATCH', {count,provider,sourceType,source,names:slice(0,50)}, {userId})` only when `imported>0` (`labSyncService.ts:369-382`); `logCreate` hardcodes `failClosed: true` (`auditLog.ts:416`).
-- [x] Audit metadata carries no tokens/values — SYNC metadata is operation/provider/imported/skipped/unmappedCount (`labSyncService.ts:396-403`); BATCH carries count/provider/sourceType/source + first-50 NAMES, not values (`:373-379`); audit metadata column is itself encrypted (`auditLog.ts:301`, `:314`).
-- [x] `RESOURCE_TYPE = 'LabConnection'` consistent across `logAccess` writers (`labSyncService.ts:50`); PHI-write deliberately uses `'Biomarker'` resource type (`:370`).
-
-### 5. Data-Sync Correctness, IDOR & Authorization
-- [x] Sync scoped to own connection — controller `findFirst({id: connectionId, userId})` under RLS, 404s otherwise (`fhirController.ts:178-189`); `syncLabResults` independently re-loads by `userId_provider` (`labSyncService.ts:203-207`).
-- [x] Disconnect scoped to own connection — `findFirst({id: connectionId, userId})` under RLS, throws "Connection not found" otherwise (`labSyncService.ts:443-450`).
-- [x] Connection-id params UUID-validated before handler — `validate(schemas.connectionIdParam,'params')` (`fhirRoutes.ts:56`) and `validate(schemas.uuidParam,'params')` (`fhirRoutes.ts:67`); both `z.object({...: uuid})` (`validation.ts:332-339`).
-- [x] RLS confines `lab_connections` to owner/admin for all verbs — policies at `migration.sql:37-60`; every DB touch in the service uses `withRLSContext`/`withRLSTransaction` (`labSyncService.ts:154`, `:203`, `:212`, `:243`, `:267`, `:340`, `:384`, `:416`, `:443`, `:465`, `:481`) — no bare `prisma.*` inside any callback.
-- [x] Synced readings append into one time-series — every reading routes through `upsertBiomarkerReading(tx, userId, reading)` (`labSyncService.ts:341-353`), the same series-merge primitive as manual/upload (`biomarkerSeries.ts:81`).
-- [x] Synced values encrypted via same per-user pipeline — `encryption.encrypt(String(row.value), salt)` → `valueEncrypted` into `upsertBiomarkerReading` (`labSyncService.ts:332`, `:345`).
-- [x] Imported biomarkers carry provenance — `sourceType: 'API_IMPORT'` (`labSyncService.ts:350`; enum at `schema.prisma:591`), `normalRangeSource: '<PROVIDER> FHIR'` (`:348`), `sourceFile: 'fhir:<provider>:<obsId>'` (`:351`).
-- [x] Idempotency primarily on stable external id — `existingSourceFiles` holds `fhir:{provider}:{obs.id}`; already-imported non-amendment is a no-op (`labSyncService.ts:316-321`); amended/corrected let through (`:317`); `name|YYYY-MM-DD|value` dedupeKey is secondary (`:326-330`, `:568-573`); undecryptable rows err toward import (`:289-294`). (Note the `obs.id` edge case in F-1.)
-- [x] FHIR free-text sanitized before persistence — `sanitizeFhirText(name,100)`/`(unit,20)` strip control chars, collapse whitespace, trim, cap (`labSyncService.ts:526`, `:528`, `:559-566`).
-- [x] Unmapped LOINC codes not silently dropped/misattributed — fallback to sanitized display name + category `'Other'`, recorded in `unmappedCodes` (`labSyncService.ts:323-325`, `:526-527`, `:549`); `findLOINCMapping` matches only `system === LOINC_SYSTEM` (`loincMapper.ts:153`); LOINC_MAP is laboratory-only post-2026-06-14, vitals removed (`loincMapper.ts:133-142`).
-- [x] Non-numeric observations skipped, not coerced — `mapObservation` returns null without `valueQuantity.value`, increments `skipped` (`labSyncService.ts:515`, `:305-308`). (Type-validity hardening = F-1.)
-- [x] Pagination bounded — `collectAllPages` stops at 20 pages (`fhirClient.ts:107`); 30s `AbortController` timeout per request (`fhirClient.ts:45-46`).
-- [x] Per-observation failures isolated — throw inside import loop caught, capped, counted (`labSyncService.ts:359-362`).
-
-### 6. PHI / Secret Logging, Mock Server & Feature Gating
-- [x] No observation values logged — only unmapped-code list (codes, not values) at `labSyncService.ts:406-409`; full-dir logger grep confirms no value/token lines.
-- [x] No tokens/`client_secret` in any log — connect/sync/disconnect loggers carry userId/connectionId/capped error only (`fhirController.ts:64-66`, `:110-112`, `:198-200`, `:222-224`; `smartAuth.ts:318-352`; `labSyncService.ts:407-409`, `:460-462`, `:488-490`).
-- [x] Mock server dev-only + unreachable in prod — mounted only when `config.isDevelopment`, lazy-imported (`app.ts:275-281`); `mountMockFhirServer` early-returns on `NODE_ENV === 'production'` (`mockFhirServer.ts:195-198`).
-- [x] Mock issues only fake tokens / fake data — `mock_access_*`/`mock_refresh_*` (`mockFhirServer.ts:142-148`), fixed `MOCK_OBSERVATIONS` (`:31-44`), reaches no real provider.
-- [x] Feature disabled unless `QUEST_FHIR_CLIENT_ID` set — `initiateQuestConnect` 503 when `isFeatureConfigured()` false (`fhirController.ts:45-55`, `:32-34`); `questSMARTConfig` throws if clientId missing (`labSyncService.ts:56-58`).
-- [x] Plan + demo gating on entry points — `requirePlanFeature('questFhirIntegration')` (FREE=false `plans.ts:61`; PRO/TEAM=true `:80`/`:99`) + `blockDemoAI` on `/connect/quest` and `/sync/:connectionId` (`fhirRoutes.ts:30-62`); plan read fresh from DB under RLS, not JWT, failing closed to FREE (`planGating.ts:60-88`).
-- [x] `client_secret` only via Basic auth to host-validated endpoints; public-client path omits header — `if (smartConfig.clientSecret) { headers.Authorization = 'Basic ...' }` at `smartAuth.ts:216-219`, `:256-259`, `:333-336`.
+- [x] **Every chunk opens its own RLS context.** Both write paths call
+  `withRLSTransaction(userId, …)` — the batched one at `:583-590` and the per-row retry at `:601-603`.
+  Neither falls back to a bare `prisma.*` client, so neither can write outside
+  `SET LOCAL app.current_user_id`.
+- [x] **The per-row retry cannot double-write.** The chunk transaction is atomic, so a chunk that
+  throws committed nothing, and the retry re-attempts the full chunk from a clean state. It is
+  additionally safe because `upsertBiomarkerReading` is a **merge**, not an insert. This is load-bearing
+  and undocumented at the call site: any future change that makes the write non-idempotent converts
+  this fallback into a duplicate-row generator.
+- [x] **`importedNames` and `importedOutOfRange` cannot double-count.** They are appended in the
+  chunk-success branch (`:592-595`) and the per-row-success branch (`:605-606`), which are mutually
+  exclusive — the `catch` at `:596` runs only if the `try` threw before `:591`.
+- [x] **The BATCH audit count equals rows actually written.** `imported` advances only after a
+  transaction has resolved — `imported += chunk.length` at `:591`, after the `await` at `:583`; and
+  `imported++` at `:604`, after the `await` at `:601`. That same tally is what the fail-closed M17
+  `logCreate('Biomarker','BATCH', { count: imported, … })` records (`:296-308`). No path increments
+  without a commit, and none commits without incrementing.
+- [x] **The import path cannot trigger the OF-26 RLS class.** `upsertBiomarkerReading` writes history
+  only with `tx.biomarkerHistory.create(...)` (`backend/src/services/biomarkerSeries.ts:128,160`) and
+  updates `tx.biomarker.update(...)` (`:135,177`). `biomarker_history` lacks an UPDATE policy, but
+  nothing on this path issues an UPDATE against it; `biomarkers` has one. See
+  [01-database-schema-review](./01-database-schema-review.md) for the full matrix.
+- [x] **Audit rows exist for every token-affecting operation.** `CONNECT_INITIATED` (`:106-110`),
+  `CONNECT` (`:183-187`), `SYNC` (`:336-344`), `SYNC_FAILED` (`:362-367`), `DISCONNECT` (`:409-410`),
+  plus the fail-closed `logCreate('Biomarker','BATCH', …)` for the PHI write itself (`:296-308`).
+- [x] **Audit metadata carries no observation values.** `auditMeta` is `operation`, `provider`,
+  `imported`, `skipped`, `unmappedCount` (`:336-343`); the BATCH row adds `count`, `provider`,
+  `sourceType`, `source` and the first 50 biomarker **names** (`:304`) — names, not values.
+- [x] **Primary idempotency is keyed on the stable external id.** `obsIdentity =
+  fhir:{provider}:{obs.id}` with an `existingSourceFiles` set short-circuiting non-amendments
+  (`:516-521`); the value-based `dedupeKey` (`:687-692`) is the secondary check, seeded at `:497` and
+  applied at `:526`. A re-sync is a true no-op and cannot clobber a later user edit.
+- [x] **Unmapped LOINC codes are logged without PHI** — codes only, no values
+  (`:347-350`).
 
 ## Unverifiable
-- Whether production `QUEST_FHIR_BASE_URL`, `QUEST_FHIR_REDIRECT_URI`,
-  `QUEST_FHIR_SUCCESS_REDIRECT`, and `QUEST_FHIR_AUTH_HOSTS` are all https and on
-  the real Quest host(s) — these are runtime env values, not in-repo. Defaults in
-  `config/index.ts:268-275` are https on `api.questdiagnostics.com` / `api.ownmyhealth.io`,
-  but the live deploy's values cannot be confirmed from code. (Prompt Q4.)
-- Whether `--max-instances=1` is actually set on the Cloud Run service (the L-39
-  correctness dependency, F-2) — deploy-time config not in this review's scope.
-- Whether `QUEST_FHIR_CLIENT_SECRET` is sourced only from the secret manager
-  (never committed/logged) — no secret value is in the repo (only `process.env`
-  reads at `config/index.ts:267`), but secret-manager wiring is infra. (Prompt Q7.)
-- The LOINC-map review cadence / how unmapped codes get promoted (Prompt Q6) — a
-  process question, not a code property.
 
-## Out of scope
-- Survey-level external-API and AI-integration checks (owned by `09-external-apis`
-  and `27-ai-integration` per the prompt's scope note).
-- `CostAnalysis.claudeResponseEncrypted` encryption (PHI-inventory verification item
-  4 references `expenseController.ts`, outside the FHIR domain).
-- L-13 (no dedicated outbound-spend circuit breaker on sync) — documented in
-  `fhirRoutes.ts:43-53` as a known limitation; rate-limiting/cost-budget depth is
-  owned by `08-rate-limiting` / the AI-cost prompt.
-- The encryption service internals (`02-encryption`) and audit-log internals
-  (`05-audit-logging`) beyond confirming the FHIR call sites use them correctly.
+- **Whether a chunk transaction actually times out at 50 upserts.** The 30s window at `:589` against
+  `IMPORT_CHUNK_SIZE = 50` (`:442`) looks comfortable, but each `upsertBiomarkerReading` performs a
+  find plus an insert-or-update plus a history insert, and the real cost depends on database latency.
+  Establishing the safe chunk size needs a timed run against a populated database, which the sandbox
+  cannot provide. Recorded rather than guessed.
+- **Real-provider behavior.** `QUEST_FHIR_CLIENT_ID` is unset, so no end-to-end sync can be executed
+  here; all findings are read from code.
 
-## Prompt drift
-None material. The prompt's line citations were spot-checked and are accurate
-against HEAD (e.g. `CHALLENGE_TTL_MS` at `smartAuth.ts:367`, `assertAllowedFhirUrl`
-at `urlSafety.ts:64`, `LabConnection` at `schema.prisma:755`, plan flags at
-`plans.ts:61/80/99`). The prompt's checklist already anticipates F-2/F-3/F-4 as
-the L-39/L-40/audit-attribution open questions; this review confirms they remain
-the residual items and adds F-1 (untrusted value/id validation) as a not-previously-
-enumerated hardening gap.
+## Not applicable under current posture
+
+- Multi-instance concerns for the PKCE challenge store (OF-05) — single process, no deployment target.
+  Re-check on reactivation.

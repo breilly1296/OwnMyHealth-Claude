@@ -9,11 +9,11 @@
 
 | Field | Value |
 |---|---|
-| **Last updated** | 2026-08-01 (OF-24–OF-27 from the prompt-library refresh; OF-28–OF-31 from the first runs of prompts 47/48/49) |
+| **Last updated** | 2026-09-01 (OF-32–OF-36 from a targeted re-run of prompts 01/41/42; OF-37 back-filled from the 2026-06-16 prompt-41 review) |
 | **Posture** | **Sandbox — no GCP** (see §Posture) |
-| **Code state** | master `12b45ae` (PR #230 merged). Working tree carries the 2026-08-01 prompt-library refresh + `New Project Documents/` regeneration, uncommitted |
-| **Sources reconciled** | This ledger @ `2656a82`; founder posture decision (2026-07-14 session); repo re-verification 2026-07-14 (OF-01 blob presence via `git cat-file -e`, commits `8ec3989`/`0456c50`, migrations through `20260712`, PR #227 state). **2026-08-01**: full RLS policy inventory across all 34 migrations, `prompts/_drift-audit-2026-08-01.md`, and `security-reviews/44-token-revocation-review.md` |
-| **Open counts** | **Live: 0 Critical · 1 High · 0 Medium · 18 Low** (19 items; 7 Lows Accepted-with-trigger) **· Dormant (launch checklist): 7** · OF-20 merged into OF-08 · OF-11 & OF-23 closed 2026-07-14 · **OF-24–OF-31 added 2026-08-01** |
+| **Code state** | `docs/prompt-library-and-doc-refresh-2026-08-01` @ `478b98b`. Last commit touching application code is `5e067db` (2026-07-14); everything since is docs/CI |
+| **Sources reconciled** | This ledger @ `2656a82`; founder posture decision (2026-07-14 session); repo re-verification 2026-07-14 (OF-01 blob presence via `git cat-file -e`, commits `8ec3989`/`0456c50`, migrations through `20260712`, PR #227 state). **2026-08-01**: full RLS policy inventory across all 34 migrations, `prompts/_drift-audit-2026-08-01.md`, and `security-reviews/44-token-revocation-review.md` **2026-09-01**: full policy × command matrix (all four commands, DROP-aware) across all 34 migrations, and the first review of `importObservations`; see `security-reviews/01-database-schema-review.md`, `41-fhir-lab-integration-review.md`, `42-ai-cost-control-review.md`. |
+| **Open counts** | **Live: 0 Critical · 1 High · 1 Medium · 23 Low** (25 items; 7 Lows Accepted-with-trigger) **· Dormant (launch checklist): 7** · OF-20 merged into OF-08 · OF-11 & OF-23 closed 2026-07-14 · OF-24–OF-31 added 2026-08-01 · **OF-32–OF-37 added 2026-09-01** |
 
 ---
 
@@ -66,7 +66,17 @@ Status values: **Open** · **In progress** (fix drafted/uncommitted) · **Accept
 
 ## Medium
 
-*(none open — OF-23 closed 2026-07-14, see Closed findings)*
+*(OF-23 closed 2026-07-14, see Closed findings. OF-37 back-filled 2026-09-01 — raised 2026-06-16, never swept in.)*
+
+
+### OF-37 — Untrusted FHIR Observation `value` / `id` are not type-validated before persistence
+- **Class**: data integrity / input validation · **Status**: Open · **Found**: 2026-06-16 (F-1 of the first prompt-41 review) · **Entered this ledger**: 2026-09-01 · **Full detail**: [`security-reviews/41-fhir-lab-integration-review.md`](./security-reviews/41-fhir-lab-integration-review.md)
+- **Fact (re-verified at HEAD 2026-09-01)**: `mapObservation` admits a value with a falsy/zero guard only — `if (!obs.valueQuantity?.value && obs.valueQuantity?.value !== 0) return null;` (`backend/src/services/fhir/labSyncService.ts:634`) — then reads it through unchecked at `:648`. `FHIRObservation` declares `value: number`, but the object is parsed from an external HTTP response, so the TypeScript type is not a runtime guarantee. A string `"abc"` and `Infinity` are both truthy and pass (`NaN` is falsy and is correctly rejected). `obs.id` is unguarded at `:516`. `refRange.low/high.value` are read with an `!== undefined` test and no type check (`:651-654`).
+- **Impact (two defects)**: (1) a non-numeric value reaches `encryption.encrypt(String(row.value), salt)` (`:532`) and is stored as `Biomarker.valueEncrypted`, decrypting to something trend math and in-range classification read as `NaN` — a wrong verdict on a health record rather than a visible failure; this compounds **OF-30**. (2) a missing `obs.id` makes `obsIdentity = "fhir:quest:undefined"` (`:516`), collapsing every id-less observation onto one idempotency key — the first imports, the rest are silently dropped as already-imported.
+- **Why Medium**: per-observation failures are isolated (`:562-565`), so it corrupts or drops individual readings rather than aborting a sync; and Quest FHIR is unconfigured, so nothing is reachable today. It ranks above OF-33/34/35 because it can put a *wrong value* into a health record, where those affect failure handling only.
+- **Done when**: `mapObservation` rejects unless `typeof obs.valueQuantity.value === 'number' && Number.isFinite(...)` and `obs.id` is a non-empty string, with the same check applied to the reference-range bounds. All are `return null`, which the existing skip accounting already handles.
+- **Re-eval trigger**: **High** on enabling Quest FHIR against a real provider — at that point wrong values enter a patient record from a source the user trusts.
+- **Why it took until 2026-09-01 to be ledgered**: it was raised on 2026-06-16, three weeks before this ledger was created (2026-07-11) to close scrutiny finding P0-6. The 2026-07-11 reconciliation swept `SECURITY_STATUS.md` and `KNOWN_ISSUES.md`; the per-prompt security reviews were not swept. See §Revision 2026-09-01.
 
 ---
 
@@ -196,6 +206,48 @@ Status values: **Open** · **In progress** (fix drafted/uncommitted) · **Accept
 - **Re-eval trigger**: any non-founder user; any marketing claim about extraction accuracy.
 - **Related, not separately ledgered**: `comparePlans` silently drops unowned/stale plan ids then 404s with "At least 2 valid plans required", which reads as a broken feature (`insuranceController.ts:802-812`) — note the per-id silence is deliberate and correct, since naming the id would confirm another user's plan exists. And `planIdNumber` is unvalidated plaintext `VarChar(100)` sitting next to the encrypted `memberId`; a user transcribing from their card can put a member ID in it, outside `PHI_FIELDS` and every guarantee `PHI_TAXONOMY.md` makes. Cheap to encrypt now, expensive after there are rows.
 
+
+### OF-32 — `user_encryption_keys` has no RLS DELETE policy (latent; blocks the OF-16 key-rotation work)
+- **Class**: correctness / latent data-loss · **Status**: Open (**structural fact confirmed; not currently exercised**) · **Found**: 2026-09-01 (widened run of prompt 01) · **Same class as**: OF-22 (closed), OF-25, OF-26 · **Full detail**: [`security-reviews/01-database-schema-review.md`](./security-reviews/01-database-schema-review.md)
+- **Fact (confirmed)**: the table is FORCE RLS and defines exactly `_select_own`, `_insert_own`, `_update_own` (`backend/prisma/migrations/20260107_add_rls_policies/migration.sql:134,138,142`). There is **no DELETE policy**, and on an RLS-enabled table a command with no matching policy is denied outright.
+- **Why it is not a current defect**: nothing deletes from it. `userEncryptionKey` across `backend/src` yields only `findFirst` and `create` (`backend/src/services/userEncryption.ts:55,76,99,129`). The sole removal path is the FK cascade from `users` (`schema.prisma:124`, `onDelete: Cascade`), and PostgreSQL performs referential actions with system privileges, bypassing RLS.
+- **Why it is still worth an id**: the table's own columns — `version`, `isActive`, `rotatedAt` (`schema.prisma:120-123`) — exist for key rotation and retirement, which is precisely what **OF-16** schedules. The first implementation that retires a superseded key with an explicit delete under a user context will be denied by the engine, and — per OF-22's precedent — invisibly in dev, which connects as BYPASSRLS.
+- **Why Low**: no code path exercises it, no deployment target.
+- **Done when**: a decision is recorded *before* OF-16's rotation work lands — either add `user_encryption_keys_delete_own`, or record the absence as deliberate the way `audit_logs` is (key rows may be intended as append-only, retired via `isActive`/`rotatedAt`). Do not add the policy reflexively.
+- **Re-eval trigger**: **High** on any implementation of key rotation/retirement (OF-16), or any explicit delete added against this table.
+- **Note on why the 2026-08-01 inventory missed it**: that pass was scoped to UPDATE gaps ("four live tables with SELECT/INSERT/DELETE policies and no UPDATE policy"). A missing **DELETE** policy was outside what it looked for. The 2026-09-01 matrix covers all four commands.
+
+### OF-33 — FHIR import's per-row fallback amplifies a systemic failure into N transactions and discards the cause
+- **Class**: availability / observability · **Status**: Open · **Found**: 2026-09-01 (first review of `importObservations`) · **Full detail**: [`security-reviews/41-fhir-lab-integration-review.md`](./security-reviews/41-fhir-lab-integration-review.md)
+- **Fact**: when a chunked write transaction fails, the handler assumes the cause is one bad row and retries every reading in the chunk in its own transaction (`backend/src/services/fhir/labSyncService.ts:596-611`). That assumption is never tested. For a systemic cause — the 30s transaction timeout (`:589`), pool exhaustion, a lost connection, an RLS denial of the OF-25/OF-26 class — all 50 retries also fail, turning one failed transaction into 51. The chunk error is additionally swallowed by a bare `} catch {` at `:596`, so the first and most informative failure is never logged.
+- **Why Low**: Quest FHIR is unconfigured (`QUEST_FHIR_CLIENT_ID` empty; `questSMARTConfig` throws at `labSyncService.ts:57-59`), and there is no deployment target. Same gating basis as OF-18/OF-19.
+- **Done when**: the chunk error is bound and logged once, and the fallback stops after K consecutive per-row failures — at which point the one-bad-row hypothesis is disproven.
+- **Re-eval trigger**: **Medium** on enabling Quest FHIR against a real provider, or any deploy. Coupled to OF-18: raising the 20-page `collectAllPages` cap raises this finding's worst case with it.
+
+### OF-34 — A fully-failed FHIR import is recorded as a clean sync
+- **Class**: observability / data integrity · **Status**: Open · **Found**: 2026-09-01 · **Full detail**: [`security-reviews/41-fhir-lab-integration-review.md`](./security-reviews/41-fhir-lab-integration-review.md)
+- **Fact**: on the success path the connection row is written with `syncStatus: 'idle'`, **`syncError: null`** and a fresh `lastSyncAt` (`backend/src/services/fhir/labSyncService.ts:326-331`) whenever the outer sync did not throw — including when every reading was skipped by the fallback. The `SYNC` audit row carries only `imported`, `skipped` and `unmappedCount` (`:336-343`); the `errors` array is not included, and the fail-closed BATCH `logCreate` is gated on `imported > 0` (`:296`), so a totally failed import writes no CREATE row either. A sync where all N readings failed is server-side indistinguishable from one that legitimately had nothing to import, and `syncError: null` asserts the opposite of what happened.
+- **Why Low**: feature unconfigured; no deployment target; no alerting exists to mislead yet.
+- **Done when**: `syncError` carries a capped summary when `errors.length > 0`, and `errorCount` is added to the `SYNC` audit metadata. Counts only — no PHI in audit metadata.
+- **Re-eval trigger**: **Medium** on enabling Quest FHIR, or any deploy. Sits directly beneath **OF-12** (no breach-detection alerting or error-tracking SDK) — OF-12 is the control that would otherwise catch this.
+
+### OF-35 — Raw database error strings are returned to the client on the FHIR partial-failure path
+- **Class**: information disclosure · **Status**: Open · **Found**: 2026-09-01 · **Full detail**: [`security-reviews/41-fhir-lab-integration-review.md`](./security-reviews/41-fhir-lab-integration-review.md)
+- **Fact**: per-row failures are captured as unfiltered `err.message.slice(0, 200)` (`backend/src/services/fhir/labSyncService.ts:608`), returned as `SyncResult.errors` (`:44-49`) and serialized into the 200 response by `triggerSync` (`backend/src/controllers/fhirController.ts:192-193`). These can carry constraint names, column names and SQL fragments.
+- **Why this is a defect and not a trade-off**: the same function's catch block is deliberately careful about exactly this, logging full detail server-side and throwing a generic `ExternalServiceError` with the comment *"Keep full detail server-side; never leak downstream OAuth/host detail to the client"* (`fhirController.ts:195-201`). The hard-failure path is sanitized; the partial-failure path is not.
+- **Why Low**: exposure is bounded to the requesting user's own sync at any scale — internal-detail disclosure, not cross-user leakage — and the feature is unconfigured.
+- **Done when**: row errors are mapped to enumerated reasons before leaving the service, with the raw message kept in the server log added by OF-33.
+- **Re-eval trigger**: any deploy, or any non-founder user.
+
+### OF-36 — The monthly upload quota is refundable by deleting the uploaded file
+- **Class**: cost control / plan enforcement · **Status**: Open · **Found**: 2026-09-01 (run of prompt 42) · **Full detail**: [`security-reviews/42-ai-cost-control-review.md`](./security-reviews/42-ai-cost-control-review.md)
+- **Fact**: `pdfUploadsPerMonth` is backed by `pdfUploadsThisMonth` (`backend/src/services/usageTracker.ts:144`), which counts **currently existing** rows — `tx.userFile.count({ where: { userId, createdAt: { gte: monthStart } } })` (`:108-110`) — not upload events. Deletion is a hard delete (`backend/src/controllers/fileController.ts:368`; `UserFile` has no soft-delete column), so removing a file frees the slot. The same transaction deliberately **unlinks rather than deletes** the extracted biomarkers (`fileController.ts:361-364`), so *upload → extract → delete → repeat* keeps every biomarker while restoring the quota: the expensive artifact of the paid Document AI / Claude extraction persists, and only the counted thing goes away.
+- **Why Low**: one user who can raise their own limit; and the real bound on this path is the **dollar** cap, not the count — `aiSpendGuard` fails closed with a 503 on budget breach. `pdfUploadsPerMonth` is advisory rather than enforced, which is a plan-tier product problem, not a spend problem.
+- **Distinct from OF-06 and OF-24**: OF-06 is concurrent requests overshooting a limit; OF-24 is failed requests consuming a limit. This is a third shape — a *successful* request un-consuming its limit afterwards.
+- **Done when**: the quota counts events rather than live rows (audit rows for the upload operation, subject to OF-24's `operation`-filter caveat, or a monotonic per-user/per-month counter). **Not** by refusing deletion — data deletion is a HIPAA-relevant obligation and outranks a plan limit.
+- **Re-eval trigger**: **Medium** on any paying non-founder user.
+- **Open question (product, not code)**: whether this limit is intended as cost control or as a storage cap. If storage, the row-count semantics are arguably correct and this reduces to a naming issue.
+
 ---
 
 ## Dormant — launch checklist (not current risks; reactivation severity in parentheses)
@@ -223,6 +275,62 @@ These items were open operational risks under the deployed-on-GCP posture. Under
 
 ### OF-15 (Low; product decision) — Upgrade button is a billing stub
 - **Aliases**: L-1 (KNOWN_ISSUES), scrutiny P0-5. `src/components/settings/PlanSection.tsx` toasts "not available yet"; no Stripe in deps. Harmful only when non-founder eyes see the app; the billing-or-remove-CTA decision (P0-5) can be made any time. Done when: live checkout + webhooks, **or** the CTA is removed.
+
+---
+
+## Revision 2026-09-01 — findings added from a targeted prompt re-run
+
+Six findings added (OF-32–OF-37). Five are new; **OF-37 is a back-fill** — a Medium raised on
+2026-06-16 that was never swept into this ledger and is still true at HEAD.
+application code is `5e067db` (2026-07-14). All five were surfaced by re-running three prompts whose
+*checks* changed on 2026-09-01, after a citation audit found the FHIR and `usageTracker` citation
+blocks pointing at code that had moved underneath them. Sources:
+`security-reviews/01-database-schema-review.md`, `41-fhir-lab-integration-review.md`,
+`42-ai-cost-control-review.md`, and `prompts/_drift-audit-2026-08-01.md` §Addendum.
+
+| ID | Title | Severity | Why it was invisible before |
+|---|---|---|---|
+| OF-32 | `user_encryption_keys` has no RLS DELETE policy | Low (**High** at OF-16) | The 2026-08-01 inventory was scoped to UPDATE gaps only |
+| OF-33 | FHIR per-row fallback amplifies systemic failures; chunk error discarded | Low (Medium if enabled) | `importObservations` was named in no prompt and no review |
+| OF-34 | A fully-failed FHIR import is recorded as a clean sync | Low (Medium if enabled) | Same |
+| OF-35 | Raw DB error strings returned on the FHIR partial-failure path | Low | Same |
+| OF-36 | Monthly upload quota is refundable by deleting the file | Low (Medium with a paying user) | Only visible when all six usage counters are enumerated together |
+| OF-37 | Untrusted FHIR Observation `value`/`id` not type-validated | **Medium** (High if enabled) | Raised 2026-06-16, never swept into this ledger — see below |
+
+**Theme worth naming — a stale citation is a coverage gap, not a cosmetic defect.** `c7c28e6`
+(2026-06-20) extracted `importObservations` out of `syncLabResults`, shifting `labSyncService.ts` by
+−60/+119 lines. The 2026-08-01 drift audit marked prompts 41 and 46 "clean". The consequence was not
+that a reader followed a wrong line number; it was that a chunked-transaction PHI write path with a
+per-row failure fallback existed for ten weeks without appearing in **any** prompt or **any** of the
+28 reviews. Three of the five findings above come from that one unreviewed function.
+
+`scripts/check-docs.mjs` gained a symbol-anchoring check on 2026-09-01 for exactly this reason: the
+prior guard verified that a cited line *existed*, never that it was the *right* line, so the drift
+was CI-green throughout.
+
+**A reconciliation gap worth checking, stated conservatively.** OF-37 was raised on 2026-06-16 as
+F-1 of the prompt-41 review, is still true at HEAD, and had never entered this ledger. The 2026-07-11
+reconciliation that created this file swept `SECURITY_STATUS.md` and `KNOWN_ISSUES.md` — the two docs
+that were contradicting each other in P0-6 — but there is no record of the **per-prompt security
+reviews** being swept alongside them.
+
+A spot-check found ~20 findings graded Medium or higher across the 28 review files. Several were
+verified as genuinely closed (prompt 09's untracked Document AI spend, closed by `1047506`; prompt
+13's `hono` advisory, tracked as OF-21) or tracked under different wording or a legacy alias, so a
+keyword scan **overstates** the gap and no count is asserted here. What is established is one
+concrete instance — OF-37 — found by reading the code rather than the docs.
+
+**Recommended, not performed:** a one-time reconciliation pass over the Medium-and-above findings in
+`security-reviews/` predating 2026-07-11, resolving each to closed / already-ledgered / newly-ledgered.
+That is a bounded piece of work (~20 items) and it is the only way to make this ledger's "single
+authoritative list" claim true for the pre-ledger period. Until it is done, treat pre-2026-07-11
+review findings as *possibly* unledgered rather than assuming absence means closed.
+
+**Closing note on OF-24's class.** The 2026-09-01 run of prompt 42 enumerated all six usage counters
+and confirmed OF-24 is the *complete* remaining instance, not a sample: only `aiChatsToday`
+(protected by L-35) and `aiGuidanceToday` (OF-24) count audit rows; the other four count domain rows
+that exist only on success. Fixing OF-24 closes the class. OF-36 is a different shape and is not
+closed by it.
 
 ---
 
