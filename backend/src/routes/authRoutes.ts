@@ -30,8 +30,20 @@ import { validate, schemas } from '../middleware/validation.js';
 
 const router = Router();
 
-// Apply rate limiting to all auth routes
-router.use(authLimiter);
+// Apply the auth limiter to credential-bearing routes only. Session-
+// maintenance traffic — /refresh on every full page load, /me right after it,
+// /logout on the idle timer — is not brute-forceable (each needs a valid
+// cookie or bearer token already) and must not share the 20-per-15-minute
+// budget with login / register / forgot-password. With the SPA calling
+// refresh + me on every full page load, ten reloads inside one window locked
+// the real user out of login entirely, and a rate-limited /logout left the
+// refresh cookie alive so "Sign out" silently failed (QA 2026-09-01 D-1, D-3;
+// OF-38). These routes remain behind the global standard limiter, and /me and
+// /logout-all behind `authenticate`.
+const AUTH_LIMITER_EXEMPT = new Set(['/refresh', '/me', '/logout', '/logout-all']);
+router.use((req, res, next) =>
+  AUTH_LIMITER_EXEMPT.has(req.path) ? next() : authLimiter(req, res, next)
+);
 
 // ============================================
 // Public Routes

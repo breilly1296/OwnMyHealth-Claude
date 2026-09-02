@@ -363,7 +363,7 @@ External services are all skippable locally. The app boots without any of them (
 | SendGrid email | yes | No `SENDGRID_API_KEY` → `config.email.enabled=false`; emails are **logged, never sent** (verification URL via `devBox`). Or `SENDGRID_SANDBOX_MODE=true`. | `backend/src/config/index.ts:209`; `emailService.ts:313,376` |
 | Redis (rate-limit store) | yes | `REDIS_URL` unset → in-memory `MemoryStore` fallback. | `backend/src/middleware/rateLimitStore.ts:41,77`; `config/index.ts:186` |
 | **File storage** | **not needed at all** | `STORAGE_BACKEND` defaults to `local` in development (OF-23): uploads are AES-256-GCM-sealed to `backend/.local-storage`, so upload/download/delete work end-to-end with **no GCP**. Set `STORAGE_BACKEND=gcs` only if you specifically want to exercise the bucket path. Requires `PHI_ENCRYPTION_KEY` — without it the app still boots and only storage calls fail, with a pointed message. | `backend/src/config/index.ts:251-256`; `services/storage/localBackend.ts:44-55`; dispatch `storageService.ts:33-44` |
-| Quest SMART-on-FHIR | yes | Unset creds → "Connect Quest" returns 503. Point `QUEST_FHIR_BASE_URL` at the **dev mock server** `http://localhost:3001/api/v1/mock-fhir/r4`. | `backend/.env.example:289`; mock mounted `app.ts:275-281` |
+| Quest SMART-on-FHIR | yes | Unset creds → "Connect Quest" returns 503. Point `QUEST_FHIR_BASE_URL` at the **dev mock server** `http://localhost:3001/api/v1/mock-fhir/r4`. | `backend/.env.example:289`; mock mounted `app.ts:294-300` |
 
 ### Email verification without SendGrid
 
@@ -388,7 +388,7 @@ Copy the printed `/verify-email?token=…` token and GET `http://localhost:3001/
 The dev-only mock FHIR server is mounted automatically when `config.isDevelopment`:
 
 ```ts
-// Source: backend/src/app.ts:275-281
+// Source: backend/src/app.ts:294-300
 if (config.isDevelopment) {
   // Lazy import so production builds don't carry the mock data.
   import('./services/fhir/mockFhirServer.js').then(({ mountMockFhirServer }) => {
@@ -496,7 +496,7 @@ Pre-commit hygiene is enforced by `husky` + `lint-staged` (`package.json:20,68-7
 
 **Q13. Is `REDIS_URL` required locally, and what happens to rate limiting when unset?** → Not required; unset → in-memory `MemoryStore` fallback (`rateLimitStore.ts:41,77`). [§8](#8-local-mocking)
 
-**Q14. How do you exercise the Quest FHIR / lab-connection flow without real Quest credentials?** → Point `QUEST_FHIR_BASE_URL` at the dev mock server `http://localhost:3001/api/v1/mock-fhir/r4` (auto-mounted in dev, `app.ts:275-281`). [§8](#8-local-mocking)
+**Q14. How do you exercise the Quest FHIR / lab-connection flow without real Quest credentials?** → Point `QUEST_FHIR_BASE_URL` at the dev mock server `http://localhost:3001/api/v1/mock-fhir/r4` (auto-mounted in dev, `app.ts:294-300`). [§8](#8-local-mocking)
 
 ---
 

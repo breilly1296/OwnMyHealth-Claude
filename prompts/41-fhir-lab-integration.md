@@ -41,7 +41,7 @@ updated: 2026-09-01
 - `backend/src/middleware/validation.ts` (`schemas.connectionIdParam` / `schemas.uuidParam` — both `z.object` of a UUID)
 - `backend/src/config/plans.ts` (`questFhirIntegration` feature flag — `false` on FREE (`plans.ts:61`), `true` on PRO/TEAM (`:80`/`:99`))
 - `backend/src/controllers/settingsController.ts` (`revokeAllUserConnections` called from the two account-deletion paths at `settingsController.ts:854` and `:975`)
-- `backend/src/app.ts` (`mountMockFhirServer` mounted only when `config.isDevelopment` at `app.ts:275-281`)
+- `backend/src/app.ts` (`mountMockFhirServer` mounted only when `config.isDevelopment` at `app.ts:294-300`)
 
 ## OwnMyHealth FHIR / Lab-Connection Architecture
 - **Provider & flow.** A standalone SMART-on-FHIR patient-launch OAuth 2.0
@@ -328,7 +328,7 @@ updated: 2026-09-01
   (`fhirController.ts:61-66`, `:101-106`, `:167-176`, `:194-203`;
   `labSyncService.ts:347-350`, `:428-432`). Cross-check [[31-logging-observability]]
 - [ ] The mock FHIR server is dev-only and unreachable in prod: mounted only when
-  `config.isDevelopment` (`app.ts:275-281`, lazy-imported), and
+  `config.isDevelopment` (`app.ts:294-300`, lazy-imported), and
   `mountMockFhirServer` itself early-returns when `NODE_ENV === 'production'`
   (`mockFhirServer.ts:194-198`) — belt and suspenders
 - [ ] The mock issues only fake tokens / fake patient data and reaches no real

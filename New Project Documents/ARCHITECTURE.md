@@ -161,7 +161,7 @@ The global stack is the literal `app.use(...)` sequence in `backend/src/app.ts`.
 | 10 | `app.use('/api', ... Cache-Control: no-store)` | `app.ts:259-262` | inline | Blanket `no-store, no-cache, private` on all `/api` responses (PHI safety). |
 | 11 | `app.use('/api/v1', routes)` | `app.ts:265` | `routes/index.ts` | Versioned API router (18 route files — see [§19 File structure](#20-file-structure)). |
 | 12 | `app.use('/api/v1/internal', internalRoutes)` | `app.ts:269` | `routes/internalRoutes.ts` | Cloud Scheduler maintenance (shared-secret, **CSRF-exempt**; 404s unless secret configured). |
-| 13 | dev-only mock FHIR server | `app.ts:275-281` | `fhir/mockFhirServer.ts` | Mounted only when `config.isDevelopment`; never in prod. |
+| 13 | dev-only mock FHIR server | `app.ts:294-300` | `fhir/mockFhirServer.ts` | Mounted only when `config.isDevelopment`; never in prod. |
 | 14 | `notFoundHandler` | `app.ts:327` | `middleware/errorHandler.ts:214` | 404 for unknown routes. |
 | 15 | `errorHandler` | `app.ts:330` | `middleware/errorHandler.ts` | Centralized error envelope (must be last). |
 

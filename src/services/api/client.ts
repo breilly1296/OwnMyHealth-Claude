@@ -192,12 +192,19 @@ export async function attemptTokenRefresh(): Promise<boolean> {
 }
 
 /**
- * 429 retry policy: respect Retry-After when the server provides it,
- * otherwise back off exponentially (1s, 2s, 4s) with ±25% jitter, up
- * to MAX_RETRY_429 attempts. Auth-management endpoints opt out — see
- * the call site in apiFetch.
+ * 429 retry policy: retry ONLY when the server says how long to wait
+ * (`Retry-After`) and that wait is short; otherwise surface the 429 at once.
+ *
+ * The previous blind exponential back-off (1s/2s/4s) could never succeed
+ * against the API's fixed 15-minute / 1-hour windows — it only held the UI
+ * on a spinner for ~13 s, blanked the registration form, and burned the
+ * remaining budget with attempts the server was always going to refuse
+ * (QA 2026-09-01 D-1, D-13, D-16; OF-38). Auth endpoints never retry: a 429
+ * there means the window is spent, and each retry is one more counted
+ * attempt against the very limiter that refused it.
  */
 const MAX_RETRY_429 = 3;
+const MAX_RETRY_AFTER_MS = 5_000;
 
 function parseRetryAfter(header: string | null): number | null {
   if (!header) return null;
@@ -211,13 +218,6 @@ function parseRetryAfter(header: string | null): number | null {
     return Math.max(0, epochMs - Date.now());
   }
   return null;
-}
-
-function backoffDelayMs(attempt: number): number {
-  // attempt: 1 → 1s, 2 → 2s, 3 → 4s. Jitter ±25%.
-  const base = 1000 * Math.pow(2, attempt - 1);
-  const jitter = base * 0.25 * (Math.random() * 2 - 1);
-  return Math.max(0, Math.round(base + jitter));
 }
 
 function sleep(ms: number): Promise<void> {
@@ -270,6 +270,9 @@ export async function apiFetch<T>(
     endpoint === '/auth/refresh' ||
     endpoint === '/auth/logout' ||
     endpoint === '/auth/logout-all';
+  // Every /auth/* route sits behind a fixed-window limiter; a 429 from any of
+  // them is never worth retrying (see the 429 policy above).
+  const isAuthEndpoint = endpoint.startsWith('/auth/');
 
   const { controller, timeoutId } = createTimeoutController(timeoutMs);
 
@@ -283,21 +286,21 @@ export async function apiFetch<T>(
 
     clearTimeout(timeoutId);
 
-    // 429 retry: back off and retry up to MAX_RETRY_429 times before
-    // surfacing the error. Auth-management endpoints are exempt — refresh
-    // failure is terminal and logout should not loop. The original `isRetry`
+    // 429 retry — only on a server-supplied, SHORT Retry-After (see the policy
+    // note above). Auth endpoints never retry. The original `isRetry`
     // (post-401-refresh retry) is also exempt to keep the existing one-shot
     // semantic on that path.
     if (
       response.status === 429 &&
-      !isAuthMgmtEndpoint &&
+      !isAuthEndpoint &&
       !isRetry &&
       retryCount429 < MAX_RETRY_429
     ) {
       const retryAfterMs = parseRetryAfter(response.headers.get('Retry-After'));
-      const delay = retryAfterMs ?? backoffDelayMs(retryCount429 + 1);
-      await sleep(delay);
-      return apiFetch<T>(endpoint, options, timeoutMs, isRetry, retryCount429 + 1);
+      if (retryAfterMs !== null && retryAfterMs <= MAX_RETRY_AFTER_MS) {
+        await sleep(retryAfterMs);
+        return apiFetch<T>(endpoint, options, timeoutMs, isRetry, retryCount429 + 1);
+      }
     }
 
     let data;

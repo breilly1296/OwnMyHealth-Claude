@@ -174,10 +174,21 @@ const corsOptions: cors.CorsOptions = {
   credentials: true, // Required for cross-domain cookies
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-CSRF-Token'],
-  // No exposedHeaders: the CSRF token is delivered via the csrf_token cookie
-  // (read by the frontend via document.cookie), never echoed in a response
-  // header. Listing 'X-CSRF-Token' in exposedHeaders advertised an interface
-  // the server doesn't implement and was removed in the F-19 fix.
+  // Expose the rate-limit headers. express-rate-limit (`standardHeaders: true`)
+  // emits RateLimit-* on every limited route and Retry-After on a 429, but a
+  // cross-origin page cannot read them unless they are listed here — so the
+  // SPA's Retry-After-aware back-off could never see the server's window and
+  // fell back to blind retries (QA 2026-09-01 D-1, I-9; OF-38). The CSRF token
+  // is still NOT exposed: it travels in the csrf_token cookie (read via
+  // document.cookie), never a response header — listing 'X-CSRF-Token' here
+  // advertised an interface the server doesn't implement (removed, F-19).
+  exposedHeaders: [
+    'Retry-After',
+    'RateLimit-Limit',
+    'RateLimit-Remaining',
+    'RateLimit-Reset',
+    'RateLimit-Policy',
+  ],
   // Ensure preflight requests are handled properly
   preflightContinue: false,
   optionsSuccessStatus: 204,
