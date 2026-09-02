@@ -113,11 +113,12 @@ const PRICING: Record<string, { input: number; output: number }> = {
 };
 ```
 
-Cost is computed per call and accrued into the rolling daily accumulator (`aiCostTracker.ts:302-313`):
+Cost is computed per call and accrued into the rolling daily accumulator (`aiCostTracker.ts:312-334`):
 
 ```ts
-// Source: backend/src/services/aiCostTracker.ts:L302-L307
+// Source: backend/src/services/aiCostTracker.ts:L312-L328
 export function trackAIUsage(record: AIUsageInput): void {
+  recordAIProviderSuccess();
   const pricing = PRICING[record.model] || PRICING['claude-sonnet-4-5-20250929'];
   const estimatedCostUsd = (record.inputTokens * pricing.input) + (record.outputTokens * pricing.output);
   void getStore()

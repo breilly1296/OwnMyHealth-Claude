@@ -38,6 +38,11 @@ import { trackAIUsage } from '../services/aiCostTracker.js';
 import { getAnthropicClient, isEnabled as isAnthropicEnabled } from '../services/anthropicClient.js';
 import { toNumber } from '../utils/numberConversion.js';
 import { config } from '../config/index.js';
+import {
+  AIProviderError,
+  classifyAIProviderError,
+  recordAIProviderFailure,
+} from '../services/aiProviderError.js';
 import { stripPHIFromText } from '../utils/phiRedaction.js';
 import { disclaimerToAppend } from '../utils/aiDisclaimer.js';
 import type { AuthenticatedRequest } from '../types/index.js';
@@ -243,7 +248,7 @@ IMPORTANT: This is for educational purposes only and does not constitute medical
     try {
       const client = getAnthropicClient();
       const response = await client.messages.create({
-        model: 'claude-haiku-4-5-20251001',
+        model: config.ai.models.guidance,
         max_tokens: 600,
         messages: [{ role: 'user', content: prompt }],
       });
@@ -285,7 +290,7 @@ IMPORTANT: This is for educational purposes only and does not constitute medical
         operation: 'PHI_ACCESS',
         externalApiCall: true,
         provider: 'anthropic',
-        model: 'claude-haiku-4-5-20251001',
+        model: config.ai.models.guidance,
         phiDisclosedFields: ['name', 'value', 'unit', 'normalRange', 'status', 'history'],
       });
 
@@ -294,23 +299,21 @@ IMPORTANT: This is for educational purposes only and does not constitute medical
         data: { guidance },
       });
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      if (error instanceof Error && (error.name === 'APIConnectionTimeoutError' || errorMessage.includes('timed out'))) {
-        logger.error('AI guidance request timed out');
-        return res.status(504).json({
-          success: false,
-          error: {
-            code: 'GATEWAY_TIMEOUT',
-            message: 'AI guidance request timed out. Please try again.',
-          },
-        });
-      }
-      logger.error('AI guidance request failed', { data: { error: errorMessage } });
-      return res.status(500).json({
+      // Legible provider failures (Tier 1 item 2): the upstream class becomes
+      // the error code (AI_PROVIDER_BILLING, _AUTH, _RATE_LIMITED, _TIMEOUT …)
+      // while the message stays generic — billing and auth are operator
+      // matters, not something to print on a patient's screen.
+      const providerClass = classifyAIProviderError(error);
+      recordAIProviderFailure(providerClass);
+      const failure = new AIProviderError(providerClass, error);
+      logger.error('AI guidance request failed', {
+        data: { providerClass, error: error instanceof Error ? error.message : String(error) },
+      });
+      return res.status(failure.statusCode).json({
         success: false,
         error: {
-          code: 'AI_GUIDANCE_FAILED',
-          message: 'Failed to generate AI guidance',
+          code: failure.code,
+          message: failure.message,
         },
       });
     }

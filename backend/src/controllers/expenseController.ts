@@ -33,6 +33,11 @@ import { sanitizeForPrompt } from '../middleware/validation.js';
 import { trackAIUsage } from '../services/aiCostTracker.js';
 import { getAnthropicClient } from '../services/anthropicClient.js';
 import { config } from '../config/index.js';
+import {
+  AIProviderError,
+  classifyAIProviderError,
+  recordAIProviderFailure,
+} from '../services/aiProviderError.js';
 import { stripPHIFromText } from '../utils/phiRedaction.js';
 import { disclaimerToAppend } from '../utils/aiDisclaimer.js';
 
@@ -770,7 +775,7 @@ export async function analyzeCosts(req: AuthenticatedRequest, res: Response): Pr
   let message;
   try {
     message = await anthropic.messages.create({
-      model: 'claude-sonnet-4-5-20250929',
+      model: config.ai.models.costAnalysis,
       max_tokens: 4000,
       messages: [
         {
@@ -780,13 +785,15 @@ export async function analyzeCosts(req: AuthenticatedRequest, res: Response): Pr
       ],
     });
   } catch (error) {
-    if (error instanceof Error && (error.name === 'APIConnectionTimeoutError' || error.message.includes('timed out'))) {
-      logger.error('Cost analysis timed out', { data: { error: error.message } });
-      throw new ServiceUnavailableError('Cost analysis timed out. Please try again.');
-    }
-    // Anything else (auth error, 5xx from Claude, parse error) — re-throw and
-    // let the centralized handler render a generic 500 with logging.
-    throw error;
+    // Classify the provider failure (billing / auth / rate / timeout / …) so
+    // the client gets a stable AI_PROVIDER_* code and /health learns about
+    // the outage; the user-facing message stays generic.
+    const providerClass = classifyAIProviderError(error);
+    recordAIProviderFailure(providerClass);
+    logger.error('Cost analysis provider call failed', {
+      data: { providerClass, error: error instanceof Error ? error.message : String(error) },
+    });
+    throw new AIProviderError(providerClass, error);
   }
 
     // Record the billed call FIRST — even if response parsing below were to

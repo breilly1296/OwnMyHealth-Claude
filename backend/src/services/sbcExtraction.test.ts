@@ -13,7 +13,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   messagesCreate: vi.fn(),
   extractTextFromPDF: vi.fn(),
-  config: { anthropic: { baaActive: true, apiKey: 'test-key' } },
+  config: { anthropic: { baaActive: true, apiKey: 'test-key' }, ai: { models: { chat: 'claude-haiku-4-5-20251001', guidance: 'claude-haiku-4-5-20251001', labExtraction: 'claude-haiku-4-5-20251001', sbcExtraction: 'claude-sonnet-4-5-20250929', costAnalysis: 'claude-sonnet-4-5-20250929' } } },
 }));
 
 vi.mock('@anthropic-ai/sdk', () => ({

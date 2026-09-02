@@ -8,13 +8,18 @@
  */
 
 import { logger } from '../utils/logger.js';
-import { InternalServerError, ValidationError } from '../middleware/errorHandler.js';
+import { AppError, InternalServerError, ValidationError } from '../middleware/errorHandler.js';
 import { delimitDocumentForPrompt } from '../middleware/validation.js';
 import { trackAIUsage } from './aiCostTracker.js';
 import { extractTextFromPDF } from './pdfTextExtraction.js';
 import { redactPHI, stripPHIFromText } from '../utils/phiRedaction.js';
 import { getAnthropicClient } from './anthropicClient.js';
 import { config } from '../config/index.js';
+import {
+  AIProviderError,
+  classifyAIProviderError,
+  recordAIProviderFailure,
+} from './aiProviderError.js';
 
 // Create extraction-specific logger
 const sbcLogger = logger.createServiceLogger('SBCExtraction');
@@ -802,11 +807,11 @@ export async function extractInsuranceFromSBC(
 
     // Stage C — call Claude Sonnet with redacted text. No document block.
     sbcLogger.info('Sending PHI-redacted SBC text to Claude Sonnet', {
-      model: 'claude-sonnet-4-5-20250929',
+      model: config.ai.models.sbcExtraction,
       redactedLength: redactedText.length,
     });
     const response = await client.messages.create({
-      model: 'claude-sonnet-4-5-20250929',
+      model: config.ai.models.sbcExtraction,
       max_tokens: 16384,
       messages: [
         {
@@ -994,36 +999,17 @@ export async function extractInsuranceFromSBC(
 
     return result;
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-
-    // Handle timeout errors
-    if (error instanceof Error && (error.name === 'APIConnectionTimeoutError' || errorMessage.includes('timed out'))) {
-      sbcLogger.error('Anthropic API request timed out', { errorMessage });
-      throw new InternalServerError('AI extraction service timed out. Please try again.');
-    }
-
-    // Handle specific Anthropic API errors
-    if (errorMessage.includes('401') || errorMessage.includes('authentication')) {
-      sbcLogger.error('Anthropic API authentication failed', { errorMessage });
-      throw new InternalServerError('AI extraction service not properly configured');
-    }
-
-    if (errorMessage.includes('rate_limit') || errorMessage.includes('429')) {
-      sbcLogger.error('Anthropic API rate limited', { errorMessage });
-      throw new InternalServerError(
-        'AI extraction service temporarily unavailable. Please try again.'
-      );
-    }
-
-    if (errorMessage.includes('overloaded') || errorMessage.includes('503')) {
-      sbcLogger.error('Anthropic API overloaded', { errorMessage });
-      throw new InternalServerError(
-        'AI extraction service busy. Please try again in a moment.'
-      );
-    }
-
-    sbcLogger.error('Claude SBC extraction failed', { errorMessage });
-    throw error;
+    // Our own typed errors (parse/validation failures above) pass through
+    // untouched; everything else came from the provider and is classified so
+    // the client sees a stable code and /health learns about the outage.
+    if (error instanceof AppError) throw error;
+    const providerClass = classifyAIProviderError(error);
+    recordAIProviderFailure(providerClass);
+    sbcLogger.error('Claude SBC extraction failed', {
+      providerClass,
+      errorMessage: error instanceof Error ? error.message : 'Unknown error',
+    });
+    throw new AIProviderError(providerClass, error);
   }
 }
 

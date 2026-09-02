@@ -53,6 +53,8 @@ import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { csrfProtection, csrfTokenHandler } from './middleware/csrf.js';
 import { requireJsonContentType } from './middleware/validation.js';
 import { initializeDatabase, disconnectDatabase, checkDatabaseHealth, getPrismaClient } from './services/database.js';
+import { getAIProviderStatus } from './services/aiProviderError.js';
+import { assertModelPricing } from './services/aiCostTracker.js';
 import { initializeDemoUser, startSessionCleanup, stopSessionCleanup } from './services/authService.js';
 import { startAuditCleanup, stopAuditCleanup } from './services/auditLog.js';
 import { startEmailScheduler, stopEmailScheduler } from './schedulers/emailScheduler.js';
@@ -319,6 +321,10 @@ app.get('/', (_req, res) => {
 // This endpoint does NOT require authentication
 app.get('/health', async (_req, res) => {
   const dbHealth = await checkDatabaseHealth();
+  // Remembered from the last provider call, never probed (a probe is a paid
+  // call). Degraded AI does not make the service unhealthy — the rest of the
+  // app works without it — but the operator can see it here.
+  const aiProvider = getAIProviderStatus();
   const isHealthy = dbHealth.connected;
 
   res.status(isHealthy ? 200 : 503).json({
@@ -326,7 +332,9 @@ app.get('/health', async (_req, res) => {
     timestamp: new Date().toISOString(),
     checks: {
       database: dbHealth.connected ? 'connected' : 'disconnected',
+      ai: aiProvider.status,
     },
+    ai: aiProvider,
   });
 });
 
@@ -366,6 +374,17 @@ async function startServer() {
     // Start engagement email scheduler (weekly summary + goal reminders on
     // Mondays 8am UTC, daily plan-expiring sweep).
     startEmailScheduler();
+
+    // Every configured model must have a pricing row, or its spend is costed
+    // at the fallback rate without a log line. Fatal in production; loud
+    // elsewhere.
+    const unpricedModels = assertModelPricing(Object.values(config.ai.models));
+    if (unpricedModels.length > 0) {
+      logger.error('Configured AI models have no pricing row', { data: { models: unpricedModels } });
+      if (config.nodeEnv === 'production') {
+        process.exit(1);
+      }
+    }
 
     const server = app.listen(config.port, () => {
       // Log cookie configuration for debugging cross-domain issues

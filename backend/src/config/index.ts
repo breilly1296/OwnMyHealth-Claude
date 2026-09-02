@@ -284,6 +284,18 @@ export const config = {
       0.0015,
       'DOCUMENT_AI_COST_PER_PAGE_USD'
     ),
+    // The one place a Claude model id is chosen. Nine call sites across five
+    // files had each pinned their own literal (Tier 1 item 2 of the 2026-09-02
+    // analysis); a model only has to be added — or mis-typed — once here.
+    // aiCostTracker asserts at boot that every entry has a pricing row, so a
+    // model can never be costed at the fallback rate silently.
+    models: {
+      chat: process.env.AI_MODEL_CHAT || 'claude-haiku-4-5-20251001',
+      guidance: process.env.AI_MODEL_GUIDANCE || 'claude-haiku-4-5-20251001',
+      labExtraction: process.env.AI_MODEL_LAB_EXTRACTION || 'claude-haiku-4-5-20251001',
+      sbcExtraction: process.env.AI_MODEL_SBC_EXTRACTION || 'claude-sonnet-4-5-20250929',
+      costAnalysis: process.env.AI_MODEL_COST_ANALYSIS || 'claude-sonnet-4-5-20250929',
+    },
   },
 
   // Quest Diagnostics SMART on FHIR integration.
