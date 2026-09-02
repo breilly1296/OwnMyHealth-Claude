@@ -375,5 +375,8 @@ Tier 1 shipped on `docs/prompt-library-and-doc-refresh-2026-08-01`, one commit p
 | 1 Request ids + default toast + no silent catch | `418f66d` | `X-Request-Id` end to end; `ToastProvider`; empty-catch lint in component code |
 | 5 Bounded list reads | `6d03842` | `LIST_CAPS`, summary via `groupBy`, paged relationship lists, `check-bounded-queries.mjs` (cursor pagination deferred — page/limit is the contract every consumer speaks) |
 | 6 Config schema + boot report | `b81e82a` | `config/envSchema.ts`, whole-list `ConfigurationError`, `check-env-schema.mjs` |
+| 5 follow-up: AI health context | `5239832` | counts from SQL, capped detail rows; 6 ledgered reads removed |
+| OF-42 server half + one toast per failure | `656b44a` | cookies cleared in `finally`; Dashboard on the shared toast |
+| Tier 2 · 7 TanStack Query, Goals first (F3) | — | `lib/queryClient.ts`, `hooks/queries/healthGoals.ts`; `GoalTrackerPanel` subscribes; `useApi.ts` deleted; closes OF-44. Dashboard next. |
 
 Correction to §3 (commit `bfa72bf`): the "unpriced sonnet-4 pin" claim was wrong; see the inline note.

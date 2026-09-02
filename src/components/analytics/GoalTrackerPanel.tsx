@@ -11,7 +11,7 @@
  * is kept as a fallback so the UI still works before the first fetch.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { daysUntilDateOnly, todayDateOnly, dateOnlyPlusDays } from '../../utils/format';
 import {
   Activity,
@@ -38,7 +38,15 @@ import {
 } from 'recharts';
 import type { Biomarker } from '../../types';
 import {
-  healthGoalsApi,
+  useCreateGoal,
+  useDeleteGoal,
+  useGoalSuggestions,
+  useGoalsSummary,
+  useHealthGoals,
+  useUpdateGoal,
+  useUpdateGoalProgress,
+} from '../../hooks/queries/healthGoals';
+import {
   type HealthGoalData,
   type CreateHealthGoalData,
   type GoalsSummary,
@@ -157,12 +165,31 @@ function clientSuggestionsFromBiomarkers(biomarkers: Biomarker[]): ClientSuggest
 // ---------- component ----------
 
 export default function GoalTrackerPanel({ biomarkers, onBiomarkerClick }: GoalTrackerPanelProps) {
-  const [goals, setGoals] = useState<HealthGoalWithHistory[]>([]);
-  const [summary, setSummary] = useState<GoalsSummary | null>(null);
-  const [serverSuggestions, setServerSuggestions] = useState<HealthGoalSuggestion[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isLoadingSuggestions, setIsLoadingSuggestions] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // Data comes from the query layer (F3): the list, summary and suggestions
+  // are cached under one `['goals']` subtree and every mutation below
+  // invalidates it, so the summary tiles can no longer drift from the list
+  // (OF-44). Loading and error state are the queries', not this component's.
+  const goalsQuery = useHealthGoals();
+  const summaryQuery = useGoalsSummary();
+  const suggestionsQuery = useGoalSuggestions();
+  const createGoal = useCreateGoal();
+  const updateGoal = useUpdateGoal();
+  const updateProgress = useUpdateGoalProgress();
+  const deleteGoal = useDeleteGoal();
+
+  const goals = useMemo(
+    () => (goalsQuery.data as HealthGoalWithHistory[] | undefined) ?? [],
+    [goalsQuery.data]
+  );
+  const summary: GoalsSummary | null = summaryQuery.data ?? null;
+  const serverSuggestions: HealthGoalSuggestion[] = suggestionsQuery.data ?? [];
+  const isLoading = goalsQuery.isPending;
+  const isLoadingSuggestions = suggestionsQuery.isPending;
+  // The API client already announces failures as toasts; the inline banner
+  // repeats the message here where the user is looking (deduplicated).
+  const [mutationError, setMutationError] = useState<string | null>(null);
+  const loadError = goalsQuery.isError ? extractErrorMessage(goalsQuery.error, 'Failed to load goals') : null;
+  const error = mutationError ?? loadError;
   const [mutatingId, setMutatingId] = useState<string | null>(null);
 
   const [selectedGoal, setSelectedGoal] = useState<HealthGoalWithHistory | null>(null);
@@ -175,42 +202,6 @@ export default function GoalTrackerPanel({ biomarkers, onBiomarkerClick }: GoalT
     for (const b of biomarkers) map.set(b.id, b);
     return map;
   }, [biomarkers]);
-
-  const load = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      const [goalsData, summaryData] = await Promise.all([
-        healthGoalsApi.getAll(),
-        healthGoalsApi.getSummary().catch(() => null),
-      ]);
-      setGoals((goalsData as HealthGoalWithHistory[]) || []);
-      if (summaryData) setSummary(summaryData);
-    } catch (err) {
-      setError(extractErrorMessage(err, 'Failed to load goals'));
-      setGoals([]);
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  const loadSuggestions = useCallback(async () => {
-    setIsLoadingSuggestions(true);
-    try {
-      const data = await healthGoalsApi.getSuggestions();
-      setServerSuggestions(data || []);
-    } catch {
-      // Silent — fall back to client-side suggestions.
-      setServerSuggestions([]);
-    } finally {
-      setIsLoadingSuggestions(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    load();
-    loadSuggestions();
-  }, [load, loadSuggestions]);
 
   // Refresh selected-goal reference when the goals list changes so the
   // detail modal always shows the latest progress.
@@ -251,11 +242,10 @@ export default function GoalTrackerPanel({ biomarkers, onBiomarkerClick }: GoalT
     if (!confirm('Delete this goal?')) return;
     setMutatingId(id);
     try {
-      await healthGoalsApi.delete(id);
-      setGoals((prev) => prev.filter((g) => g.id !== id));
+      await deleteGoal.mutateAsync(id);
       if (selectedGoal?.id === id) setSelectedGoal(null);
     } catch (err) {
-      setError(extractErrorMessage(err, 'Failed to delete goal'));
+      setMutationError(extractErrorMessage(err, 'Failed to delete goal'));
     } finally {
       setMutatingId(null);
     }
@@ -264,10 +254,9 @@ export default function GoalTrackerPanel({ biomarkers, onBiomarkerClick }: GoalT
   const handleStatusChange = async (id: string, status: GoalStatus) => {
     setMutatingId(id);
     try {
-      const updated = (await healthGoalsApi.update(id, { status })) as HealthGoalWithHistory;
-      setGoals((prev) => prev.map((g) => (g.id === id ? updated : g)));
+      await updateGoal.mutateAsync({ id, data: { status } });
     } catch (err) {
-      setError(extractErrorMessage(err, 'Failed to update status'));
+      setMutationError(extractErrorMessage(err, 'Failed to update status'));
     } finally {
       setMutatingId(null);
     }
@@ -276,10 +265,9 @@ export default function GoalTrackerPanel({ biomarkers, onBiomarkerClick }: GoalT
   const handleProgressUpdate = async (id: string, value: number, note?: string) => {
     setMutatingId(id);
     try {
-      const updated = (await healthGoalsApi.updateProgress(id, { value, note })) as HealthGoalWithHistory;
-      setGoals((prev) => prev.map((g) => (g.id === id ? updated : g)));
+      await updateProgress.mutateAsync({ id, data: { value, note } });
     } catch (err) {
-      setError(extractErrorMessage(err, 'Failed to update progress'));
+      setMutationError(extractErrorMessage(err, 'Failed to update progress'));
     } finally {
       setMutatingId(null);
     }
@@ -287,12 +275,11 @@ export default function GoalTrackerPanel({ biomarkers, onBiomarkerClick }: GoalT
 
   const handleCreate = async (data: CreateHealthGoalData) => {
     try {
-      const created = (await healthGoalsApi.create(data)) as HealthGoalWithHistory;
-      setGoals((prev) => [created, ...prev]);
+      await createGoal.mutateAsync(data);
       setShowCreateModal(false);
       setCreatePrefill(null);
     } catch (err) {
-      setError(extractErrorMessage(err, 'Failed to create goal'));
+      setMutationError(extractErrorMessage(err, 'Failed to create goal'));
       throw err;
     }
   };
@@ -372,7 +359,7 @@ export default function GoalTrackerPanel({ biomarkers, onBiomarkerClick }: GoalT
           <AlertCircle className="w-4 h-4 text-red-600 dark:text-red-400 flex-shrink-0 mt-0.5" />
           <p className="text-sm text-red-800 dark:text-red-200 flex-1">{error}</p>
           <button
-            onClick={() => setError(null)}
+            onClick={() => setMutationError(null)}
             className="text-red-600 dark:text-red-400"
             aria-label="Dismiss"
           >

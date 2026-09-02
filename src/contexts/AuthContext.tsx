@@ -34,6 +34,7 @@ import React, { createContext, useContext, useState, useCallback, useEffect, use
 import { authApi, clearAuthToken, setOnAuthFailure, type AuthResponse } from '../services/api';
 import { authLogger } from '../utils/logger';
 import { ignoreError } from '../utils/errorHelpers';
+import { queryClient } from '../lib/queryClient';
 
 // HIPAA §164.312(a)(2)(iii) — automatic logoff after a predetermined time
 // of inactivity. 15 minutes is the common healthcare baseline; the 2-minute
@@ -237,6 +238,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(null);
       clearAuthToken();
       setIdleWarningVisible(false);
+      // Cached query data is PHI; it must not outlive the session.
+      queryClient.clear();
     }
   }, []);
 

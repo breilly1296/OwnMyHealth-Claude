@@ -13,7 +13,7 @@
 | **Posture** | **Sandbox — no GCP** (see §Posture) |
 | **Code state** | `docs/prompt-library-and-doc-refresh-2026-08-01` @ `478b98b`. Last commit touching application code is `5e067db` (2026-07-14); everything since is docs/CI |
 | **Sources reconciled** | This ledger @ `2656a82`; founder posture decision (2026-07-14 session); repo re-verification 2026-07-14 (OF-01 blob presence via `git cat-file -e`, commits `8ec3989`/`0456c50`, migrations through `20260712`, PR #227 state). **2026-08-01**: full RLS policy inventory across all 34 migrations, `prompts/_drift-audit-2026-08-01.md`, and `security-reviews/44-token-revocation-review.md` **2026-09-01**: full policy × command matrix (all four commands, DROP-aware) across all 34 migrations, and the first review of `importObservations`; see `security-reviews/01-database-schema-review.md`, `41-fhir-lab-integration-review.md`, `42-ai-cost-control-review.md`. **2026-09-01 (b)**: `qa-reports/QA_REPORT_2026-09-01.md` (Claude-in-Chrome pass, 20 defects), each High+ claim re-verified against code and the backend log. |
-| **Open counts** | **Live: 0 Critical · 2 High · 4 Medium · 27 Low** (33 items; 7 Lows Accepted-with-trigger) **· Dormant (launch checklist): 7** · OF-20 merged into OF-08 · OF-11 & OF-23 closed 2026-07-14 · OF-24–OF-31 added 2026-08-01 · OF-32–OF-37 added 2026-09-01 · **OF-38–OF-46 added 2026-09-01 (QA pass)** · **OF-29, OF-30, OF-37, OF-38, OF-39, OF-40, OF-41 fixed on this branch 2026-09-01; OF-42 fixed 2026-09-02** (listed here until merge moves them to §Closed) |
+| **Open counts** | **Live: 0 Critical · 2 High · 4 Medium · 26 Low** (32 items; 7 Lows Accepted-with-trigger) **· Dormant (launch checklist): 7** · OF-20 merged into OF-08 · OF-11 & OF-23 closed 2026-07-14 · OF-24–OF-31 added 2026-08-01 · OF-32–OF-37 added 2026-09-01 · **OF-38–OF-46 added 2026-09-01 (QA pass)** · **OF-29, OF-30, OF-37, OF-38, OF-39, OF-40, OF-41 fixed on this branch 2026-09-01; OF-42, OF-44 fixed 2026-09-02** (listed here until merge moves them to §Closed) |
 
 ---
 
@@ -300,7 +300,7 @@ Status values: **Open** · **In progress** (fix drafted/uncommitted) · **Accept
 - **Done when**: search covers indexed benefits, and an empty result renders a "no results" state.
 
 ### OF-44 — Goals summary tiles are fetched once and never refreshed after a mutation
-- **Class**: product · **Status**: Open · **Found**: 2026-09-01 (QA browser pass, D-12) · **Full detail**: [`qa-reports/QA_REPORT_2026-09-01.md`](./qa-reports/QA_REPORT_2026-09-01.md) §D-12
+- **Class**: product · **Status**: Fixed 2026-09-02 (on this branch — move to §Closed on merge): the Goals page now reads through TanStack Query (`src/hooks/queries/healthGoals.ts`); every mutation invalidates the `['goals']` subtree, so the summary is refetched after each change (pinned by `healthGoalsQueries.test.tsx`) · **Found**: 2026-09-01 (QA browser pass, D-12) · **Full detail**: [`qa-reports/QA_REPORT_2026-09-01.md`](./qa-reports/QA_REPORT_2026-09-01.md) §D-12
 - **Fact (confirmed in code)**: `GoalTrackerPanel` loads `summary` once alongside the goals list and the tiles prefer `summary?.active` over the live list; nothing refetches the summary after create / progress / status changes, so the tiles contradict the list beneath them until reload.
 - **Done when**: the summary is refetched after each mutation, or the tiles are derived from the loaded list.
 
@@ -367,7 +367,7 @@ it entered this ledger; several were reclassified.
 | OF-41 | Dashboard "Add manually" opened with an empty biomarker list | Medium | Fixed on branch | D-4 |
 | OF-42 | Failed sign-out is silent; refresh cookie survives | Low (Medium at launch) | Fixed 2026-09-02 (on this branch — move to §Closed on merge) | D-3 |
 | OF-43 | Knowledge Base search matches names only; no empty state | Low | Open | D-7 (reclassified) |
-| OF-44 | Goals summary tiles never refetched | Low | Open | D-12 |
+| OF-44 | Goals summary tiles never refetched | Low | Fixed 2026-09-02 (on this branch — move to §Closed on merge) | D-12 |
 | OF-45 | Trend card: data-point count excludes current reading; no dark theme | Low | Open | D-11, D-18 |
 | OF-46 | Regex fallback lab parser is wrong at high self-scored confidence | Low (Medium at launch) | Open | D-8 |
 

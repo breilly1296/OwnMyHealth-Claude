@@ -30,9 +30,9 @@ It passes the five tests (question-answering, path-and-line, snippet, diagram, r
 | Distinct component directories | **14** | `admin, analytics, auth, biomarkers, common, dashboard, files, health, insurance, onboarding, provider, settings, trends, upload` |
 | React contexts | **2** | `src/contexts/AuthContext.tsx`, `src/contexts/ThemeContext.tsx` |
 | API service modules (`src/services/api/*.ts`) | **19** (17 domain `*Api` objects + `client.ts` + `pagination.ts`) | `Glob "src/services/api/*.ts"` |
-| Custom hooks (`src/hooks/*.ts`) | **9** | `useApi`, `useBiomarkerData`, `useBiomarkerStats`, `useBiomarkerTrends`, `useErrorNotification`, `useFocusTrap` **(new)**, `useModals`, `useRBAC`, `index` |
+| Custom hooks (`src/hooks/*.ts`) | **8** (+ `queries/healthGoals`) | `useBiomarkerData`, `useBiomarkerStats`, `useBiomarkerTrends`, `useErrorNotification`, `useFocusTrap`, `useModals`, `useRBAC`, `index`; `useApi` (276 lines, zero importers) deleted 2026-09-02 |
 | Routing library | **None (no react-router)** | conditional rendering — see [§3](#3-routing--url-map) |
-| State model | **React Context only (no Redux/Zustand/MobX)** | `AuthContext`, `ThemeContext`; data state lives in hooks (`useBiomarkerData`) |
+| State model | **React Context + TanStack Query (no Redux/Zustand/MobX)** | `AuthContext`, `ThemeContext`, `ToastContext`; server data is migrating page by page to TanStack Query (`src/lib/queryClient.ts`, `src/hooks/queries/` — Goals first, 2026-09-02); the rest still lives in hooks (`useBiomarkerData`) |
 | HTTP transport | **native `fetch`, NOT axios** | `apiFetch` (`src/services/api/client.ts:287`); CLAUDE.md's "axios + interceptors" is stale |
 
 ### Routing approach (three layers, no router)
@@ -480,11 +480,11 @@ All 17 domain `*Api` objects are re-exported from `src/services/api/index.ts` (+
 | API module | Key functions | Consumed by |
 |---|---|---|
 | `auth.ts` (`authApi`) | `login`, `logout`, `register`, `refreshToken`, `getCurrentUser`, `demoLogin`, `verifyEmail`, `resendVerification`, `forgotPassword`, `resetPassword`, `requestEmailChange`, `confirmEmailChange`, `logoutAll` | `AuthContext` (`AuthContext.tsx:154,168,192,208,230`), `App` (`App.tsx:216`), `VerifyEmailPage`, `ResetPasswordPage`, `ForgotPasswordPage`, `RegisterPage`, `ConfirmEmailChangePage`, `ChangeEmailModal`, `AccountSettingsPage` (`logoutAll`) |
-| `biomarkers.ts` (`biomarkersApi`) | `getAll`, `getById`, `getHistory`, `getSummary`, `getCategories`, `create`, `createBatch`, `update`, `delete`, `getGuidance` | `useBiomarkerData` (`useBiomarkerData.ts:50,62,336,398,452`), `useApi` (`useApi.ts:110-269`), `LabUploadModal` (`LabUploadModal.tsx:183-184`), `BiomarkerAIGuidance` (`getGuidance`, `BiomarkerAIGuidance.tsx:56`) |
+| `biomarkers.ts` (`biomarkersApi`) | `getAll`, `getById`, `getHistory`, `getSummary`, `getCategories`, `create`, `createBatch`, `update`, `delete`, `getGuidance` | `useBiomarkerData` (`useBiomarkerData.ts:50,62,336,398,452`), `LabUploadModal` (`LabUploadModal.tsx:183-184`), `BiomarkerAIGuidance` (`getGuidance`, `BiomarkerAIGuidance.tsx:56`) |
 | `insurance.ts` (`insuranceApi`) | `uploadSBC` (`insurance.ts:295`), plan CRUD/compare | `InsuranceSBCUpload`, `EnhancedInsuranceUpload`, `AddInsurancePlanModal`, `InsurancePlanDetail`, `InsurancePlanCompare`, `CostOptimization` |
 | `expenses.ts` (`expensesApi`) | `getProjections`, `createProjection`, `updateProjection`, `deleteProjection`, `getActuals`, `createActual`, `updateActual`, `deleteActual`, `analyzeCosts`, `getAnalyses`, `updateCurrentSpending` | `ExpenseProjectionModal`, `ExpenseActualModal`, `ExpenseActualsList`, `CostOptimization` |
-| `healthGoals.ts` (`healthGoalsApi`) | `getAll`, `getSummary`, `getSuggestions`, `create`, `update`, `updateProgress`, `delete` | `GoalTrackerPanel` (`GoalTrackerPanel.tsx:201-307`) |
-| `healthNeeds.ts` (`healthNeedsApi`) | `getAll`, `getById`, `create`, `updateStatus`, `delete`, `analyze` | `HealthNeedsPage` (`HealthNeedsPage.tsx:107-202`), `useApi` (`useApi.ts:189-304`) |
+| `healthGoals.ts` (`healthGoalsApi`) | `getAll`, `getSummary`, `getSuggestions`, `create`, `update`, `updateProgress`, `delete` | `GoalTrackerPanel` through the query layer (`src/hooks/queries/healthGoals.ts`) |
+| `healthNeeds.ts` (`healthNeedsApi`) | `getAll`, `getById`, `create`, `updateStatus`, `delete`, `analyze` | `HealthNeedsPage` (`HealthNeedsPage.tsx:107-202`) |
 | `settings.ts` (`settingsApi`) | `getProfile`, `updateProfile`, `getHealthProfile`, `updateHealthProfile`, `getNotificationPreferences`, `updateNotificationPreferences`, `changePassword`, `exportData`, `deleteAllData`, `deleteAccount` | `AccountSettingsPage`, `HealthProfileSection`, `NotificationSettingsSection`, `ChangePasswordModal`, `HealthGuidePage` (`getHealthProfile`), `ExportMenu` (`getProfile`) |
 | `files.ts` (`filesApi`) | list/view/download/delete | `FilesPage` |
 | `upload.ts` (`uploadApi`) | `uploadLabReport` (`upload.ts:8`) | **NONE** (no non-test consumer — see [§9](#9-drift-findings)) |
