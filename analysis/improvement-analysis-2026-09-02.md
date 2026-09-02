@@ -239,14 +239,19 @@ nor notifies. Closes the UX half of OF-42 and the app-side halves of D-2/D-6/D-1
   environment-conditional requirements fails at boot with the *whole list* of problems instead of the
   first. Separately, `ANTHROPIC_BAA_ACTIVE=true` sitting in a sandbox `.env` shows the gate is a boolean
   anyone can flip — worth deriving from a dated attestation rather than a flag.
-- **One place for AI models.** Three model ids are pinned across nine sites in five files. One of them —
-  `claude-sonnet-4-20250514` in `expenseController.ts:773` — is an older generation than the other two
-  and is **absent from the pricing table**, so its spend is costed at the sonnet-4-5 fallback rate
-  silently (`aiCostTracker.ts:303`). Put `config.ai.models.{chat, extraction, analysis}` in one place,
-  key the pricing table from the same constants, and assert at boot that every configured model has a
-  price. Then make provider failures *legible*: the credits outage was invisible until a user clicked —
-  map the upstream error class (billing / auth / rate) to a distinct error code so the UI can say
-  "AI is temporarily unavailable" truthfully, and add an `ai` check to `/health`.
+- **One place for AI models.** Two model ids are pinned across nine production sites in five files
+  (`claude-haiku-4-5-20251001` for chat, guidance and lab extraction; `claude-sonnet-4-5-20250929` for
+  SBC extraction and cost analysis). Both are priced today, but nothing *enforces* that:
+  `aiCostTracker.ts:324` silently costs any model it does not know at the sonnet-4-5 fallback rate,
+  so the next pin drift mis-costs the budget without a log line. Put
+  `config.ai.models.{chat, guidance, labExtraction, sbcExtraction, costAnalysis}` in one place, key the
+  pricing table from the same constants, and assert at boot that every configured model has a price.
+  Then make provider failures *legible*: the credits outage was invisible until a user clicked — map the
+  upstream error class (billing / auth / rate) to a distinct error code so the UI can say "AI is
+  temporarily unavailable" truthfully, and add an `ai` check to `/health`.
+  *Correction (2026-09-02): an earlier revision of this bullet claimed a third id,
+  `claude-sonnet-4-20250514`, was pinned in `expenseController.ts:773` and unpriced. That id appears
+  only in a test fixture (`sbcExtraction.test.ts:80`); production pins only the two models above.*
 - **Bound the lists.** 45 `findMany` calls in controllers and routes, **12** with `take`.
   `settingsController` 11/0 (the export path — legitimately whole-account), `biomarkerController` 4/0,
   `patientRoutes` 4/0, `healthNeedsController` 3/0. The frontend already pages (`pagination.ts`,
@@ -295,7 +300,7 @@ Ordered by leverage per unit of effort. Effort: S ≤ 1 day · M ≤ 1 week · L
 | # | Change | Effort | Closes / prevents |
 |---|---|---|---|
 | 1 | Request-id middleware + default error toast + no-silent-catch rule (F7) | S–M | OF-42 UX, D-2/6/13 app side; every future silent failure |
-| 2 | `config.ai.models` + pricing coverage assertion + legible provider-error codes | S | the mis-priced model; "AI unavailable" honesty; `/health` `ai` check |
+| 2 | `config.ai.models` + pricing coverage assertion + legible provider-error codes | S | unpriced-model drift; "AI unavailable" honesty; `/health` `ai` check |
 | 3 | ESLint date restrictions | S | recurrence of OF-29/39 |
 | 4 | `check-rls-matrix.mjs` in CI | S | recurrence of OF-22/25/26/32 |
 | 5 | Default `take` + cursor on list endpoints | S–M | unbounded queries at scale |
