@@ -476,7 +476,7 @@ Account deletion is audited with `logDelete('UserData', …)` before the cascade
    └──────────────────────────────────────────────────────────────┘
 ```
 
-- **Master key**: `PHI_ENCRYPTION_KEY` — 64 hex chars (32 bytes), validated for length/hex/placeholder at boot (`encryption.ts:182,206-216`; required in prod/staging via `config/index.ts:428`).
+- **Master key**: `PHI_ENCRYPTION_KEY` — 64 hex chars (32 bytes), validated for length/hex/placeholder at boot (`encryption.ts:182,206-216`; required in prod/staging via `config/envSchema.ts:224-233`).
 - **Per-user key derivation**: `deriveUserKey(userSalt) = crypto.pbkdf2Sync(masterKey, userSalt, iterations, 32, 'sha512')` (`encryption.ts:247-253`), with a bounded LRU key cache (`:236-266`). `decrypt` retries with `PBKDF2_ITERATIONS_LEGACY` for older rows (`encryption.ts:372-375`).
 - **Salt storage**: each user's salt lives in `UserEncryptionKey` (`schema.prisma:108`), **itself encrypted** with the master key via `encryptWithMasterKey` before storage (`userEncryption.ts:55,62`); read back with `decryptWithMasterKey` (`userEncryption.ts:49`).
 
@@ -555,7 +555,7 @@ at-rest PHI path with different properties:
 
 The documented rationale for the master key: `getFileStream(storageKey)` has no user context, and a
 600k-iteration derivation per file operation would be pure overhead for an at-rest guarantee
-(`backend/src/services/storage/localBackend.ts:15-19`). `config/index.ts:349` refuses
+(`backend/src/services/storage/localBackend.ts:15-19`). `config/envSchema.ts:236-245` refuses
 `STORAGE_BACKEND=local` in production/staging, so this path is sandbox-only by construction.
 
 **What this means for PHI accounting:** the *filename* is column PHI

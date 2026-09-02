@@ -90,7 +90,7 @@ Before returning the doc, Claude self-checks it against the five tests below. A 
 ## Evidence and citation rule
 
 - **Atomic citations**: `backend/src/services/database.ts:447` for a single line; `backend/src/services/database.ts:L447-L456` for a range.
-- **Multi-file claims**: cite all relevant files inline, e.g., "`authController.login` (`backend/src/controllers/authController.ts:257`) calls `authService.generateAccessToken` (`backend/src/services/authService.ts:237`), which signs with `config.jwt.accessSecret` loaded from `JWT_ACCESS_SECRET` at `backend/src/config/index.ts:61`."
+- **Multi-file claims**: cite all relevant files inline, e.g., "`authController.login` (`backend/src/controllers/authController.ts:257`) calls `authService.generateAccessToken` (`backend/src/services/authService.ts:237`), which signs with `config.jwt.accessSecret` loaded from `JWT_ACCESS_SECRET` at `backend/src/config/envSchema.ts:192-200`."
 - **Table rows**: every structural row (routes, env vars, PHI fields, components) carries a citation column or inline anchor.
 - **Snippets**: precede with a one-line source marker:
 

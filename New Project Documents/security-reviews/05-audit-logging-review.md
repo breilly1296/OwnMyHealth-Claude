@@ -88,7 +88,7 @@ The audit subsystem is in strong shape. The service is a single, well-documented
   ```
 
 ### F-6 — Single retention path correctness depends on env wiring, not code — **Info**
-- **Location:** `backend/src/services/auditLog.ts:669-700` (`startAuditCleanup`), `backend/src/routes/internalRoutes.ts:40-72`, `backend/src/config/index.ts:195-197`
+- **Location:** `backend/src/services/auditLog.ts:669-700` (`startAuditCleanup`), `backend/src/routes/internalRoutes.ts:40-72`, `backend/src/config/index.ts:170-171`
 - **Observation:** Exactly one retention path is active per environment: when `AUDIT_CLEANUP_TOKEN` is set, the in-process 24h `setInterval` is disabled (auditLog.ts:674-679) and retention runs via `POST /api/v1/internal/audit-cleanup`; when unset, the interval runs and the endpoint 404s. This is correct, but if **neither** is effectively active — e.g. `AUDIT_CLEANUP_TOKEN` is set (disabling the interval) but Cloud Scheduler is never provisioned, or a scale-to-zero Cloud Run instance is reaped before the 24h interval fires — retention never runs. Retention failing is fail-safe (logs are *kept*, not lost), and DB-side the `audit_logs_delete` policy independently blocks deletion of <7-year rows, so over-retention is the only outcome. No code defect; an ops-wiring observation the prompt already raises (Q3).
 - **Impact:** Possible silent over-retention (logs kept past 7 years) if the token is set without a scheduler. No PHI exposure; arguably safer than under-retention.
 - **Fix:** Add a startup assertion or health check that, in production, `AUDIT_CLEANUP_TOKEN` is set AND records the last successful cleanup time; alert if no cleanup has run in >48h. Ops/observability change.
@@ -168,7 +168,7 @@ The audit subsystem is in strong shape. The service is a single, well-documented
 
 - **Runtime: only one retention path actually fires in prod.** Whether `AUDIT_CLEANUP_TOKEN` is set in the prod Cloud Run env and a Cloud Scheduler job is provisioned cannot be confirmed from code (env-only). Code logic is correct; see F-6. Requires `gcloud run services describe` + Scheduler inspection.
 - **Runtime: DB policies are actually applied to the live database.** The migration SQL is present and correct, but static review cannot confirm the prod DB has these policies live (would need a live `pg_policies` query). The teardown notes a live-PG-validated RLS test job exists in CI, which is corroborating but out of this review's static scope.
-- **`AUDIT_LOG_SALT` is stored only as a secret and rotated.** Config reads it from env (`config/index.ts:113`) and length-validates (≥ `MIN_AUDIT_SALT_LENGTH`, `:358-365`); secret-manager storage and rotation cadence are deployment concerns not visible in code (prompt Q7).
+- **`AUDIT_LOG_SALT` is stored only as a secret and rotated.** Config reads it from env (`config/index.ts:87`) and length-validates (≥ `MIN_AUDIT_SALT_LENGTH`, `:358-365`); secret-manager storage and rotation cadence are deployment concerns not visible in code (prompt Q7).
 - **`AUDIT_CLEANUP_TOKEN` rotation / leak posture.** Same as above — secret hygiene is an ops control, not statically verifiable.
 
 ## Out of scope

@@ -62,7 +62,7 @@ updated: 2026-06-16
 - **BAA Status**: Anthropic BAA required for HIPAA compliance. Enforced at runtime
   via `config.anthropic.baaActive` (`ANTHROPIC_BAA_ACTIVE === 'true'`). Production
   boot HARD-EXITS if `ANTHROPIC_API_KEY` is set but the BAA flag is not (gate at
-  `config/index.ts:381-394` — prod errors, dev/staging warn); every Claude caller
+  `config/envSchema.ts:203-223` — prod errors, dev/staging warn); every Claude caller
   re-checks the flag and refuses with 503 if false. Google Document AI image OCR
   has its own gate, `GOOGLE_BAA_ACTIVE` (`config.gcp.documentAiBaaActive`).
 - **Cost / spend control**: per-UTC-day budgets enforced by `aiSpendGuard` before
@@ -228,7 +228,7 @@ updated: 2026-06-16
   `ANTHROPIC_BAA_ACTIVE=true` only when truly signed (the flag is the runtime gate,
   not just documentation)
 - [ ] Production refuses to boot with a key but no BAA flag — verify the hard-exit in
-  `config/index.ts:381-394` is intact and not downgraded to a warning in prod
+  `config/envSchema.ts:203-223` is intact and not downgraded to a warning in prod
 - [ ] Google Cloud BAA covers Document AI before `GOOGLE_BAA_ACTIVE=true` is set
 - [ ] Data processing agreement covers PHI handling
 - [ ] Anthropic's data retention policy reviewed (no training on PHI)

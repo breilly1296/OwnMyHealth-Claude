@@ -29,7 +29,7 @@ The rate-limiting subsystem is in good shape: all 8 limiters exist with unique s
   vs. the full chain at `aiRoutes.ts:29-37`: `aiLimiter, aiSpendGuard, blockDemoAI, requirePlanLimit('aiChatsPerDay'), ...`.
 
 ### F-2 — Default MemoryStore makes every limit N×limit on multi-instance Cloud Run — Medium
-- **Location:** `backend/src/middleware/rateLimitStore.ts:79-90` (returns `undefined` when `REDIS_URL` unset), `backend/src/config/index.ts:185-187` (`redis.url` defaults to `''`), and the AI spend accumulator at `backend/src/services/aiCostTracker.ts:257-274` (falls back to `InMemorySpendStore`).
+- **Location:** `backend/src/middleware/rateLimitStore.ts:79-90` (returns `undefined` when `REDIS_URL` unset), `backend/src/config/index.ts:159-162` (`redis.url` defaults to `''`), and the AI spend accumulator at `backend/src/services/aiCostTracker.ts:257-274` (falls back to `InMemorySpendStore`).
 - **Observation:** When `REDIS_URL` is unset — the current dev/staging/CI/prod default per the module header and `config.redis.url` default — `createRateLimitStore` returns `undefined`, so `express-rate-limit` uses its in-process `MemoryStore`. Counters are per-instance. The same applies to the dollar circuit breaker, which selects `InMemorySpendStore`. So with N instances, the login cap of 5 becomes 5N failed attempts/window, the AI count cap becomes 10N/hr, and the *dollar* cap becomes N×`AI_DAILY_BUDGET_USD` before any instance refuses.
 - **Impact:** The only thing bounding the worst case is the Cloud Run `--max-instances` pin (referenced as audit #37 / `--max-instances=3` in `rateLimitStore.ts:7`). Brute-force protection, AI cost control, and the billing breaker all degrade proportionally to instance count. This is a defense-in-depth weakening, not a direct exploit (the caps still apply per instance and `--max-instances` caps the multiplier), so Medium.
 - **Fix:** Provision Cloud Memorystore and set `REDIS_URL` before scaling `--max-instances` above 1. The code path is already built and shared between the limiters and the spend store (`getRedisClient()` is reused) — this is an infra/config action, not a code change. Until then, keep `--max-instances` low and document the N×limit posture in the runbook.
@@ -40,7 +40,7 @@ The rate-limiting subsystem is in good shape: all 8 limiters exist with unique s
   if (!c) return undefined;   // → express-rate-limit MemoryStore (per-instance)
   ```
   ```ts
-  // config/index.ts:186
+  // config/index.ts:160
   url: process.env.REDIS_URL || '',
   ```
 
@@ -60,7 +60,7 @@ The rate-limiting subsystem is in good shape: all 8 limiters exist with unique s
 - **Location:** `backend/src/middleware/rateLimiter.ts:118` (`skipSuccessfulRequests: true`), keyed by `email:IP` at `:119-126`.
 - **Observation:** Login is capped at 5 *failed* attempts per `email:IP` per 15 min. A successful login does not count. An attacker with a list of valid credential pairs (e.g. from a credential-stuffing dump) can authenticate unlimited times — only wrong guesses are throttled. Combined with the `email:IP` key, an attacker who rotates IPs (or sits behind a large NAT/IPv6 range, partially mitigated by the /64 normalization at `:124`) gets a fresh 5-attempt budget per IP/64.
 - **Impact:** Standard brute-force of a single account is well-bounded (5 wrong guesses/15min/email/IP). The residual is (a) no throttle on successful auth volume from a stuffing list, and (b) per-IP budget reset on IP rotation. This is the documented L-1/L-2 design (case/whitespace email normalization + IPv6 /64 keying both implemented), so the remaining gap is intentional and low.
-- **Fix:** If stuffing is a concern, add a complementary IP-only login counter (counting all attempts, success included) on top of the `email:IP` failed-only counter, or move to an account-lockout signal independent of IP. The account-lockout config already exists (`config.security.maxLoginAttempts`/`lockoutDuration`, `config/index.ts:157-158`) — confirm it is enforced in the login controller as the real per-account backstop (out of scope for this prompt; flag for the auth review).
+- **Fix:** If stuffing is a concern, add a complementary IP-only login counter (counting all attempts, success included) on top of the `email:IP` failed-only counter, or move to an account-lockout signal independent of IP. The account-lockout config already exists (`config.security.maxLoginAttempts`/`lockoutDuration`, `config/index.ts:131-132`) — confirm it is enforced in the login controller as the real per-account backstop (out of scope for this prompt; flag for the auth review).
 - **Evidence:**
   ```ts
   // rateLimiter.ts:118
@@ -108,7 +108,7 @@ The rate-limiting subsystem is in good shape: all 8 limiters exist with unique s
 ## Checks passed
 
 ### Limiter inventory (all 8 exist, unique prefixes)
-- [x] `standardLimiter` — `config.rateLimit.windowMs`/`maxRequests` (100/15min default), IP-keyed — `rateLimiter.ts:66-85`, defaults at `config/index.ts:176-179`.
+- [x] `standardLimiter` — `config.rateLimit.windowMs`/`maxRequests` (100/15min default), IP-keyed — `rateLimiter.ts:66-85`, defaults at `config/index.ts:150-153`.
 - [x] `authLimiter` — 20/15min — `rateLimiter.ts:88-102`.
 - [x] `strictAuthLimiter` — 5/15min, keyed `email:IP`, `skipSuccessfulRequests: true` — `rateLimiter.ts:105-131`.
 - [x] `uploadLimiter` — 20/hour — `rateLimiter.ts:134-148`.
@@ -156,11 +156,11 @@ The rate-limiting subsystem is in good shape: all 8 limiters exist with unique s
 - [x] `settle` registered on both `'finish'` and `'close'`; idempotent — `aiSpendGuard.ts:74-75`, idempotency guard `aiCostTracker.ts:139-148,218-231`.
 - [x] Reserve/settle model; the old `isAISpendExceeded` read is GONE — Grep for `isAISpendExceeded` across `backend/src` returns **no matches**.
 - [x] Pluggable store: `InMemorySpendStore` default, `RedisSpendStore` when `REDIS_URL` set, reusing the rate-limiter ioredis client — `aiCostTracker.ts:257-274,28`.
-- [x] Enforces global (`AI_DAILY_BUDGET_USD` default 50) and per-user (`AI_USER_DAILY_BUDGET_USD` default 5) budgets; global checked before user; `scope` reports which tripped — `aiCostTracker.ts:111-137,189-216`, defaults `config/index.ts:255-258`.
+- [x] Enforces global (`AI_DAILY_BUDGET_USD` default 50) and per-user (`AI_USER_DAILY_BUDGET_USD` default 5) budgets; global checked before user; `scope` reports which tripped — `aiCostTracker.ts:111-137,189-216`, defaults `config/index.ts:229-232`.
 - [x] Runs after `authenticate`, falls through when no user — `aiSpendGuard.ts:29-33`.
 - [x] Fails CLOSED with 503 SERVICE_UNAVAILABLE on budget reached AND on store error — `aiSpendGuard.ts:38-52,54-68`.
 - [x] `aiSpendGuard` is attached alongside `aiLimiter` on all 8 enumerated mount points (chat, biomarker guidance, expenses analyze, 2 insurance, 3 upload) — see Resource-intensive checks above. (The 2 exceptions in F-1 are the only AI routes missing it.)
-- [x] Spend-budget env parsing fails safe: NaN/negative falls back to default keeping the breaker ON; 0 is a valid explicit disable — `config/index.ts:66-76,256-257`.
+- [x] Spend-budget env parsing fails safe: NaN/negative falls back to default keeping the breaker ON; 0 is a valid explicit disable — `config/index.ts:81-81`.
 
 ### Store backing
 - [x] When `REDIS_URL` unset, `createRateLimitStore` returns `undefined` → MemoryStore (documented N×limit; see F-2) — `rateLimitStore.ts:79-81`.

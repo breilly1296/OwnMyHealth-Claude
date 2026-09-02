@@ -193,9 +193,9 @@ export function generateAccessToken(user: User): string {
 }
 ```
 
-- **Access JWT**: HS256, signed with `JWT_ACCESS_SECRET` (`config/index.ts:120`), default 900s (`JWT_ACCESS_EXPIRES_SECONDS`, `config/index.ts:121`). Payload `{id,email,role,plan,type:'access',jti}`.
-- **Refresh JWT**: signed with `JWT_REFRESH_SECRET` (`config/index.ts:124`), default 604800s (`config/index.ts:125`), `jti = sessionId`; every refresh has a `sessions` row keyed by its jti (`authService.ts:521-532`).
-- **Cookies**: `httpOnly`, `secure` (forced for prod/staging/SameSite=None/COOKIE_DOMAIN), `sameSite` resolved from `COOKIE_SAME_SITE`/`COOKIE_DOMAIN`/env tier (`config/index.ts:88-95,138-147`). `csrf_token` is `httpOnly:false` (JS-readable).
+- **Access JWT**: HS256, signed with `JWT_ACCESS_SECRET` (`config/index.ts:95`), default 900s (`JWT_ACCESS_EXPIRES_SECONDS`, `config/index.ts:95`). Payload `{id,email,role,plan,type:'access',jti}`.
+- **Refresh JWT**: signed with `JWT_REFRESH_SECRET` (`config/index.ts:99`), default 604800s (`config/index.ts:99`), `jti = sessionId`; every refresh has a `sessions` row keyed by its jti (`authService.ts:521-532`).
+- **Cookies**: `httpOnly`, `secure` (forced for prod/staging/SameSite=None/COOKIE_DOMAIN), `sameSite` resolved from `COOKIE_SAME_SITE`/`COOKIE_DOMAIN`/env tier (`config/index.ts:81-81`). `csrf_token` is `httpOnly:false` (JS-readable).
 
 ```mermaid
 sequenceDiagram
@@ -510,14 +510,14 @@ if (!admission.admitted) {
 }
 ```
 
-- `aiSpendGuard` (`middleware/aiSpendGuard.ts:28`) calls `admitAISpend(userId)` (`aiCostTracker.ts`) which reserves a fixed `RESERVATION_USD = $0.05` (`aiCostTracker.ts:67`) and admits/refuses against per-day **global** (`AI_DAILY_BUDGET_USD`, default 50, `config/index.ts:256`) and **per-user** (`AI_USER_DAILY_BUDGET_USD`, default 5, `config/index.ts:257`) caps. The reservation is backed out on response `finish`/`close` via idempotent `settle()` (`aiSpendGuard.ts:74-75`); the real cost is added post-call by `trackAIUsage()`. The old `isAISpendExceeded` was **deleted**.
-- **Pluggable store**: `InMemorySpendStore` (default) or `RedisSpendStore` (atomic, shared) when `REDIS_URL` is set (`config/index.ts:186`). In-memory means the effective ceiling under autoscale is N×budget (per instance).
+- `aiSpendGuard` (`middleware/aiSpendGuard.ts:28`) calls `admitAISpend(userId)` (`aiCostTracker.ts`) which reserves a fixed `RESERVATION_USD = $0.05` (`aiCostTracker.ts:67`) and admits/refuses against per-day **global** (`AI_DAILY_BUDGET_USD`, default 50, `config/index.ts:230`) and **per-user** (`AI_USER_DAILY_BUDGET_USD`, default 5, `config/index.ts:232`) caps. The reservation is backed out on response `finish`/`close` via idempotent `settle()` (`aiSpendGuard.ts:74-75`); the real cost is added post-call by `trackAIUsage()`. The old `isAISpendExceeded` was **deleted**.
+- **Pluggable store**: `InMemorySpendStore` (default) or `RedisSpendStore` (atomic, shared) when `REDIS_URL` is set (`config/index.ts:160`). In-memory means the effective ceiling under autoscale is N×budget (per instance).
 - **Fails CLOSED with 503** on both budget-reached and Redis-store error (`aiSpendGuard.ts:42-51,60-67`). Falls through (`next()`) if there is no authenticated user — must run AFTER `authenticate` (`aiSpendGuard.ts:29-33`).
 - **8 mount points across 5 route files**: `aiRoutes.ts:32`, `biomarkerRoutes.ts:136`, `expenseRoutes.ts:114`, `insuranceRoutes.ts:125,138`, `uploadRoutes.ts:82,104,135`.
 
 **Layer 2 — plan-tier usage quotas** (counts, not dollars): `usageTracker.checkPlanLimit` + `requirePlanLimit` middleware ([§18 RBAC](#18-role-based-access-control)).
 
-**BAA posture**: `ANTHROPIC_BAA_ACTIVE` (prod hard-fails if `ANTHROPIC_API_KEY` set + flag unset, `config/index.ts:381-394`) and `GOOGLE_BAA_ACTIVE` (`config/index.ts:401-414`). Per-user cost estimate is TBD (external: billing console — see [`FINANCIAL_TRACKER.md`](./FINANCIAL_TRACKER.md)). All vars in [`ENV_VARS.md`](./ENV_VARS.md).
+**BAA posture**: `ANTHROPIC_BAA_ACTIVE` (prod hard-fails if `ANTHROPIC_API_KEY` set + flag unset, `config/envSchema.ts:203-223`) and `GOOGLE_BAA_ACTIVE` (`config/envSchema.ts:203-223`). Per-user cost estimate is TBD (external: billing console — see [`FINANCIAL_TRACKER.md`](./FINANCIAL_TRACKER.md)). All vars in [`ENV_VARS.md`](./ENV_VARS.md).
 
 ---
 
@@ -551,7 +551,7 @@ sequenceDiagram
 
 - **Token storage**: `LabConnection.accessTokenEncrypted` (required) / `refreshTokenEncrypted` (nullable), encrypted with the per-user key in `persistConnection` (`labSyncService.ts:144-187`, `schema.prisma:755-779`).
 - **SSRF guard**: `services/fhir/urlSafety.ts` `assertAllowedFhirUrl` (`urlSafety.ts:64-99`) — must be http(s), **host must equal the FHIR base host or be in `extraAllowedHosts`**, public hosts must use https, and `isPrivateOrLoopbackHost` blocks private/loopback/link-local incl. cloud metadata `169.254.169.254` (`urlSafety.ts:28-43`). Enforced on discovery, pagination `next` links (`fhirClient.ts:31-42`), token exchange/refresh, and revoke.
-- **Env**: `QUEST_FHIR_CLIENT_ID/SECRET/BASE_URL/REDIRECT_URI/SUCCESS_REDIRECT/AUTH_HOSTS` (`config/index.ts:266-280`); `QUEST_FHIR_AUTH_HOSTS` is the SSRF allowlist. Feature disabled unless `QUEST_FHIR_CLIENT_ID` is set.
+- **Env**: `QUEST_FHIR_CLIENT_ID/SECRET/BASE_URL/REDIRECT_URI/SUCCESS_REDIRECT/AUTH_HOSTS` (`config/index.ts:241-254`); `QUEST_FHIR_AUTH_HOSTS` is the SSRF allowlist. Feature disabled unless `QUEST_FHIR_CLIENT_ID` is set.
 - **Idempotency (post-06-01)**: imports dedupe on the stable `sourceFile = fhir:{provider}:{obs.id}` so re-sync never clobbers user edits; biomarker writes flow through `upsertBiomarkerReading` ([§13](#13-file-upload--ocr-pipeline--biomarker-time-series-merge)).
 
 ---
@@ -610,7 +610,7 @@ Four properties worth knowing:
    so a corrupted DB key cannot escape the root (`localBackend.ts:65-74,97-103`). See
    [`PHI_TAXONOMY.md#80`](./PHI_TAXONOMY.md) for how this differs from column PHI.
 4. **`local` is refused in production and staging** — Cloud Run disks are ephemeral and must never
-   hold PHI files (`config/index.ts:349-355`).
+   hold PHI files (`config/envSchema.ts:236-245`).
 
 Note the `storageKey` (`{userId}/{fileId}.{ext}`) carries **no backend discriminator**, so a row
 written under one backend resolves to nothing under the other. That is fine while the choice is
@@ -750,7 +750,7 @@ flowchart LR
 | Env | Frontend | Backend | DB | Notes |
 |---|---|---|---|---|
 | **Local (the only live environment today)** | Vite dev (`:5173`) | `tsx watch src/app.ts` (`:3001`) | local Postgres | `STORAGE_BACKEND=local` is the **default** (§13.0) — uploads work with zero GCP credentials, needing only `PHI_ENCRYPTION_KEY`. `DISABLE_CSRF=true` optional; mock FHIR mounted (`app.ts:275`); migrations applied manually. |
-| Staging *(suspended)* | GCS | Cloud Run | Cloud SQL | `deploy-staging.yml`; SendGrid sandbox forced; BAA gates warn. `STORAGE_BACKEND=local` is **refused at boot** here (`config/index.ts:349`). |
+| Staging *(suspended)* | GCS | Cloud Run | Cloud SQL | `deploy-staging.yml`; SendGrid sandbox forced; BAA gates warn. `STORAGE_BACKEND=local` is **refused at boot** here (`config/envSchema.ts:236-245`). |
 | Prod *(suspended)* | GCS bucket (SPA) | Cloud Run `ownmyhealth-backend` (Node 22) | Cloud SQL | `NODE_ENV=production` + `OMH_DEPLOY_ENFORCE_PROD=true` baked into image (`Dockerfile:53-54`); BAA gates hard-fail; FORCE-RLS boot assertion active. |
 
 Cost model and per-user economics: [`FINANCIAL_TRACKER.md`](./FINANCIAL_TRACKER.md). Operations: [`RUNBOOK.md`](./RUNBOOK.md). Local setup: [`LOCAL_DEV.md`](./LOCAL_DEV.md).
@@ -795,7 +795,7 @@ Two layered authorization axes: **RBAC** (role) and **plan gating** (billing tie
 
 ### Demo protection (`middleware/demoProtection.ts`)
 
-`demoProtection` / `blockDemoAI` block the demo account from creating real PHI or hitting AI endpoints; applied per-route on mutation and AI routes (e.g. FHIR `blockDemoAI`, `fhirRoutes.ts:30-72`). The demo account is blocked entirely in production (`config/index.ts:489`).
+`demoProtection` / `blockDemoAI` block the demo account from creating real PHI or hitting AI endpoints; applied per-route on mutation and AI routes (e.g. FHIR `blockDemoAI`, `fhirRoutes.ts:30-72`). The demo account is blocked entirely in production (`config/envSchema.ts:294-296`).
 
 ---
 
@@ -891,7 +891,7 @@ Full ER, all 19 models, RLS policies, and cascade behavior in [`DATA_MODEL.md`](
 10. **Cloud Run vs Cloud SQL vs GCS?** Cloud Run = Express API; Cloud SQL = Postgres; GCS = SPA static + uploaded files ([§16](#16-deployment-topology)).
 11. **`POST /api/v1/biomarkers` path?** global stack → `authenticate` → csrf → validate → `requirePlanLimit(maxBiomarkers)` → controller → `withRLSTransaction` → `upsertBiomarkerReading` → audit → JSON ([§3](#3-request-lifecycle), [§13](#13-file-upload--ocr-pipeline--biomarker-time-series-merge)).
 12. **Frontend refresh of expired access token?** `apiFetch` catches 401 → `attemptTokenRefresh()` POSTs `/auth/refresh` with `x-csrf-token`, one-shot retry (`src/services/api/client.ts:141-192,308-334`) ([§5](#5-authentication-architecture)).
-13. **Env vars gating Anthropic BAA?** `ANTHROPIC_BAA_ACTIVE` (+ `ANTHROPIC_API_KEY` trigger), `config/index.ts:381-394` → [`ENV_VARS.md`](./ENV_VARS.md) ([§11](#11-ai-cost-control-architecture)).
+13. **Env vars gating Anthropic BAA?** `ANTHROPIC_BAA_ACTIVE` (+ `ANTHROPIC_API_KEY` trigger), `config/envSchema.ts:203-223` → [`ENV_VARS.md`](./ENV_VARS.md) ([§11](#11-ai-cost-control-architecture)).
 14. **User deletion cascades?** FK `onDelete: Cascade` removes sessions, revoked tokens, lab connections, biomarkers, etc. — full list in [`DATA_MODEL.md`](./DATA_MODEL.md).
 15. **SBC upload PDF→records?** Multer → `processDocument` (pdf/OCR) → `sbcExtraction` (Claude) → `sanitizeExtractedSbc` → `InsurancePlan` rows ([§13](#13-file-upload--ocr-pipeline--biomarker-time-series-merge)).
 16. **Demo-block middleware + where?** `demoProtection`/`blockDemoAI` on mutation + AI routes ([§18](#18-role-based-access-control)).

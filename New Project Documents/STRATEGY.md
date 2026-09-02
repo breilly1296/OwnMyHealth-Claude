@@ -103,7 +103,7 @@ A *committed, prioritized* persona ranking is `TBD (external: owner — solo pat
 | Audit logging (DB-enforced 7-yr retention) | `backend/src/services/auditLog.ts`; `AuditLog` (`schema.prisma:515`); retention policy in migration `20260613_force_rls_and_audit_retention` | Shipped |
 | Email verification + password reset + verified email change | `backend/src/services/authService.ts`, `backend/src/services/emailService.ts`, `backend/src/services/emailTemplates.ts`; migration `20260601_add_email_change` (`users.pending_email`/`email_change_token`) | Shipped |
 | Notification preferences + engagement scheduler | `backend/src/services/notificationService.ts`; migration `20260417_add_notification_preferences`; `backend/src/schedulers/emailScheduler.ts` (per-goal `reminderFrequency` cadence at `:316,:323`) | Shipped |
-| Demo mode (blocked in prod) | `backend/src/middleware/demoProtection.ts`; prod-block `backend/src/config/index.ts:489` | Shipped |
+| Demo mode (blocked in prod) | `backend/src/middleware/demoProtection.ts`; prod-block `backend/src/config/envSchema.ts:294-296` | Shipped |
 
 ### 4b. Removed features
 
@@ -147,8 +147,8 @@ Two independent Business Associate Agreement flags hard-fail prod boot when thei
 
 | Vendor | Flag | Trigger | Gate (file:line) |
 |---|---|---|---|
-| Anthropic (Claude) | `ANTHROPIC_BAA_ACTIVE` | `ANTHROPIC_API_KEY` set in prod | `backend/src/config/index.ts:381-394` |
-| Google (Document AI OCR) | `GOOGLE_BAA_ACTIVE` | `GCP_PROCESSOR_ID` set in prod | `backend/src/config/index.ts:401-414` |
+| Anthropic (Claude) | `ANTHROPIC_BAA_ACTIVE` | `ANTHROPIC_API_KEY` set in prod | `backend/src/config/envSchema.ts:203-223` |
+| Google (Document AI OCR) | `GOOGLE_BAA_ACTIVE` | `GCP_PROCESSOR_ID` set in prod | `backend/src/config/envSchema.ts:203-223` |
 
 Dev/staging only *warn*; prod *hard-exits*. Current production BAA *status* (signed/active) is operational state, not code: `TBD (external: GCP/Anthropic account contracts; resolve via owner + the deployed Cloud Run env vars)`. Project memory records the Anthropic BAA env gate as shipped (the `ANTHROPIC_BAA_ACTIVE` flip postmortem is logged in `ownmyhealth-project.md`).
 
@@ -177,7 +177,7 @@ Dev/staging only *warn*; prod *hard-exits*. Current production BAA *status* (sig
                 Claude call ──▶ trackAIUsage (real per-call cost added after)
 ```
 
-- **Layer 1 — dollar cap** (`backend/src/middleware/aiSpendGuard.ts`, `backend/src/services/aiCostTracker.ts`): `admitAISpend(userId)` reserves a fixed `RESERVATION_USD = 0.05` (`aiCostTracker.ts:67`) before the call, settles it after (`aiSpendGuard.ts:74-75`); real cost added by `trackAIUsage` (`aiCostTracker.ts:302-323`). Fails **closed** with 503 on budget reached or shared-store error (`aiSpendGuard.ts:42-67`). Budgets: `AI_DAILY_BUDGET_USD` default 50 (`config/index.ts:256`), `AI_USER_DAILY_BUDGET_USD` default 5 (`config/index.ts:257`). Storage is pluggable: `InMemorySpendStore` default, `RedisSpendStore` when `REDIS_URL` set (`aiCostTracker.ts:95,172`). `aiSpendGuard` covers **8 mount points across 5 route files** (`aiRoutes.ts:32`, `biomarkerRoutes.ts:136`, `expenseRoutes.ts:114`, `insuranceRoutes.ts:125,138`, `uploadRoutes.ts:82,104,135`).
+- **Layer 1 — dollar cap** (`backend/src/middleware/aiSpendGuard.ts`, `backend/src/services/aiCostTracker.ts`): `admitAISpend(userId)` reserves a fixed `RESERVATION_USD = 0.05` (`aiCostTracker.ts:67`) before the call, settles it after (`aiSpendGuard.ts:74-75`); real cost added by `trackAIUsage` (`aiCostTracker.ts:302-323`). Fails **closed** with 503 on budget reached or shared-store error (`aiSpendGuard.ts:42-67`). Budgets: `AI_DAILY_BUDGET_USD` default 50 (`config/index.ts:230`), `AI_USER_DAILY_BUDGET_USD` default 5 (`config/index.ts:232`). Storage is pluggable: `InMemorySpendStore` default, `RedisSpendStore` when `REDIS_URL` set (`aiCostTracker.ts:95,172`). `aiSpendGuard` covers **8 mount points across 5 route files** (`aiRoutes.ts:32`, `biomarkerRoutes.ts:136`, `expenseRoutes.ts:114`, `insuranceRoutes.ts:125,138`, `uploadRoutes.ts:82,104,135`).
 - **Layer 2 — plan-tier count quota** (`backend/src/services/usageTracker.ts`, `backend/src/middleware/planGating.ts`): counts (not dollars), with a documented TOCTOU race (`usageTracker.ts:179-198`).
 - Rate limiting: `aiLimiter` is one of **8 named rate limiters** (`backend/src/middleware/rateLimiter.ts`).
 
@@ -292,7 +292,7 @@ Patient (PRO/TEAM)                Backend (services/fhir/)            Quest FHIR
 - **Services** (`backend/src/services/fhir/`, 7 files): `smartAuth.ts` (OAuth/PKCE), `labSyncService.ts` (connect/sync/disconnect), `loincMapper.ts` (LOINC→biomarker), `fhirClient.ts` (data client), `urlSafety.ts` (SSRF allowlist — blocks the cloud metadata endpoint `169.254.169.254`, `urlSafety.ts:39`), `types.ts`, `mockFhirServer.ts`.
 - **Encrypted token storage** (`LabConnection`, `schema.prisma:755`): `accessTokenEncrypted` (required), `refreshTokenEncrypted?` — both in `PHI_FIELDS` (`encryption.ts:558-560`), encrypted with the per-user key (`labSyncService.ts:144-187`).
 - **Idempotency**: imports dedupe on the stable external id `fhir:{provider}:{obs.id}` stored in `Biomarker.sourceFile` (plaintext by design so dedupe needs no decryption); re-sync of an already-imported observation is a no-op, so it never clobbers user edits.
-- **Env vars** (`backend/src/config/index.ts:266-280`): `QUEST_FHIR_CLIENT_ID`, `QUEST_FHIR_CLIENT_SECRET`, `QUEST_FHIR_BASE_URL` (default `https://api.questdiagnostics.com/fhir/r4`), `QUEST_FHIR_REDIRECT_URI`, `QUEST_FHIR_SUCCESS_REDIRECT`, `QUEST_FHIR_AUTH_HOSTS` (SSRF allowlist). Feature is disabled unless `QUEST_FHIR_CLIENT_ID` is set.
+- **Env vars** (`backend/src/config/index.ts:241-254`): `QUEST_FHIR_CLIENT_ID`, `QUEST_FHIR_CLIENT_SECRET`, `QUEST_FHIR_BASE_URL` (default `https://api.questdiagnostics.com/fhir/r4`), `QUEST_FHIR_REDIRECT_URI`, `QUEST_FHIR_SUCCESS_REDIRECT`, `QUEST_FHIR_AUTH_HOSTS` (SSRF allowlist). Feature is disabled unless `QUEST_FHIR_CLIENT_ID` is set.
 - **Tier gate**: `requirePlanFeature('questFhirIntegration')` on connect + sync (`fhirRoutes.ts:34,59`); `false` on FREE, `true` on PRO/TEAM (`plans.ts:61,80,99`).
 
 > Cross-references: [`ENV_VARS.md`](./ENV_VARS.md), [`API_REFERENCE.md`](./API_REFERENCE.md).
@@ -451,7 +451,7 @@ Top strategic risks, derived from security/known-issues posture and business gap
 | R2 | **Multi-instance correctness seams** — in-memory caches/maps (in-process AI spend store, PKCE verifier map, access-token blacklist) require `--max-instances=1` or Redis to be correct under autoscale | Medium | `aiCostTracker.ts:95` (InMemory default); `smartAuth.ts:374-386` (L-39); `authService.ts:142-154`; Redis path exists (`REDIS_URL`) but not mandatory |
 | R3 | **Quota TOCTOU race** — count-then-allow plan limits can overshoot under concurrency; accepted, backstopped by the dollar cap | Medium (accepted) | `usageTracker.ts:179-198`; backstop `aiSpendGuard` |
 | R4 | **No billing wired** — placeholder prices, manual plan assignment; revenue cannot be collected until Stripe is added | Business | `plans.ts:4-6` → [`FINANCIAL_TRACKER.md`](./FINANCIAL_TRACKER.md) |
-| R5 | **Vendor BAA dependency** — Claude + Document AI both require active BAAs; prod boot hard-fails if a service is configured without its BAA flag, but the *signed contract* is external state | Business / compliance | gates `config/index.ts:381-394,401-414`; status `TBD (external: vendor contracts)` |
+| R5 | **Vendor BAA dependency** — Claude + Document AI both require active BAAs; prod boot hard-fails if a service is configured without its BAA flag, but the *signed contract* is external state | Business / compliance | gates `config/envSchema.ts:203-223`; status `TBD (external: vendor contracts)` |
 
 > Business risks beyond R4/R5 (market, funding, competition): `TBD (external: owner)`.
 
@@ -493,7 +493,7 @@ Top strategic risks, derived from security/known-issues posture and business gap
 2. **Live feature pillars?** §4a: biomarkers (+trends/AI guidance), insurance/SBC, expenses (+AI cost analysis), health goals + needs, provider sharing (with UI), AI Health Guide chat, Quest FHIR lab sync, onboarding, admin, audit, email/notifications, demo mode.
 3. **Removed Jan 2025 + what replaced it; dropped 2026-04?** §4b: Health Scoring (0-100) removed Jan 2025, replaced by "Biomarkers in Range %"; CMS Marketplace + Provider Directory also removed Jan 2025. DNA/Genetics fully dropped 2026-04-23 (migration `20260423_drop_dna_genetics`).
 4. **Fully removed vs deprecated-but-present?** §4b/§4c: DNA/Genetics fully dropped (migration `20260423_drop_dna_genetics`); **no** models are deprecated-but-present (all 19 are live; `reminderFrequency` and `Biomarker.sourceFile` are wired/by-design, not dead).
-5. **Anthropic vs Google Document AI BAA status?** §5b: both gated by env flags (`ANTHROPIC_BAA_ACTIVE` `config/index.ts:381-394`; `GOOGLE_BAA_ACTIVE` `:401-414`), prod hard-fails if service configured without flag. Signed-contract status = Q4 TBD (external).
+5. **Anthropic vs Google Document AI BAA status?** §5b: both gated by env flags (`ANTHROPIC_BAA_ACTIVE` `config/envSchema.ts:203-223`; `GOOGLE_BAA_ACTIVE` `:401-414`), prod hard-fails if service configured without flag. Signed-contract status = Q4 TBD (external).
 6. **Provider access flow?** §6: provider requests (`providerRoutes.ts:171`) → patient approves with permission flags + duration (`patientRoutes.ts:180`) → scoped reads via `resolveProviderAccess` + RLS + audit → patient revoke (`patientRoutes.ts:422`) or expiry.
 7. **Top 3 strategic risks?** §13: R1 plaintext filename PHI residue (backfill pending); R2 multi-instance correctness seams (in-memory stores); R3 quota TOCTOU race (accepted, backstopped).
 8. **Next on the roadmap?** §7: highest-priority in-flight is the **L24 re-encrypt backfill in prod** (ops); then billing/Stripe and shared-store removal of the `--max-instances=1` pin.

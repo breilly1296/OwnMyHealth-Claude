@@ -23,7 +23,7 @@ updated: 2026-09-01
 - `backend/src/services/storage/gcsBackend.ts` (Google Cloud Storage implementation — dormant under the sandbox posture)
 - `backend/src/services/storage/localBackend.ts` (AES-256-GCM-encrypted local disk — the development default)
 - `backend/src/services/storage/keys.ts` (`buildStorageKey` / `isValidStorageKey` — the shared key grammar both backends validate against)
-- `backend/src/config/index.ts` (`config.storage.backend` / `config.storage.localDir`; the `STORAGE_BACKEND` validation and the production/staging refusal at `config/index.ts:338-352`)
+- `backend/src/config/index.ts` (`config.storage.backend` / `config.storage.localDir`; the `STORAGE_BACKEND` validation and the production/staging refusal at `config/envSchema.ts:236-245`)
 - `backend/src/services/ocrService.ts` (Google Document AI)
 - `backend/src/services/pdfParser.ts` (regex SBC parser; routes pdf-parse through `securePdfParsing`)
 - `backend/src/services/pdfTextExtraction.ts` (local PDF text extraction before AI — minimum-necessary)
@@ -86,8 +86,8 @@ updated: 2026-09-01
 - [ ] Every caller goes through `storageService.ts`, never a backend module directly — `Grep` for
       `gcsBackend`/`localBackend` imports outside `storageService.ts` and `storage/` (expect zero)
 - [ ] `config.storage.backend` accepts **only** `'gcs'` or `'local'`; anything else hard-fails at
-      boot in every environment (`config/index.ts:343`)
-- [ ] `STORAGE_BACKEND=local` is **refused in production and staging** (`config/index.ts:349`) —
+      boot in every environment (`config/envSchema.ts:236-245`)
+- [ ] `STORAGE_BACKEND=local` is **refused in production and staging** (`config/envSchema.ts:236-245`) —
       Cloud Run disks are ephemeral and must never hold PHI files. Confirm the check covers staging,
       not just production
 - [ ] Backend selection is logged exactly once at first use, and the log line carries no secret

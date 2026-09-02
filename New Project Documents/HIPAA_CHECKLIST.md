@@ -28,11 +28,11 @@ Every vendor that touches ePHI must have a signed BAA before production PHI flow
 
 | Vendor | Service | BAA status | Date (ISO) | Source / gate |
 |---|---|---|---|---|
-| Anthropic | Claude API — biomarker guidance, SBC/lab extraction, cost analysis, AI chat | ✅ Signed | 2026-04-16 | Project memory; runtime gate `ANTHROPIC_BAA_ACTIVE` — prod boot **throws** if `ANTHROPIC_API_KEY` set and flag unset (`backend/src/config/index.ts:381-394`) |
-| Google Cloud | Document AI OCR (scanned lab/SBC images) | ⏳ TBD (external: confirm GCP BAA covers Document AI in GCP Console) — **runtime-gated** | TBD | `GOOGLE_BAA_ACTIVE` / `documentAiBaaActive` gate — prod boot **throws** if `GCP_PROCESSOR_ID` set and flag unset (`backend/src/config/index.ts:401-414`) |
+| Anthropic | Claude API — biomarker guidance, SBC/lab extraction, cost analysis, AI chat | ✅ Signed | 2026-04-16 | Project memory; runtime gate `ANTHROPIC_BAA_ACTIVE` — prod boot **throws** if `ANTHROPIC_API_KEY` set and flag unset (`backend/src/config/envSchema.ts:203-223`) |
+| Google Cloud | Document AI OCR (scanned lab/SBC images) | ⏳ TBD (external: confirm GCP BAA covers Document AI in GCP Console) — **runtime-gated** | TBD | `GOOGLE_BAA_ACTIVE` / `documentAiBaaActive` gate — prod boot **throws** if `GCP_PROCESSOR_ID` set and flag unset (`backend/src/config/envSchema.ts:203-223`) |
 | Google Cloud | Core infra — Cloud Run (compute), Cloud SQL (Postgres), Cloud Storage (lab/SBC files) | ⏳ TBD (external: confirm GCP BAA on file; resolve in GCP Console project `ownmyhealth-prod`, billing/legal contact) | TBD | Deploy target `backend/.github/workflows/deploy.yml` (`gcloud run deploy` at `.github/workflows/deploy.yml:183`; Cloud SQL `ownmyhealth-prod:us-central1:ownmyhealth-db` at `.github/workflows/deploy.yml:46`) |
-| Quest Diagnostics | SMART-on-FHIR lab connection (OAuth, lab-result sync) | ⏳ TBD (external) — OAuth tokens stored encrypted at rest | TBD | `backend/src/services/fhir/smartAuth.ts`; `QUEST_FHIR_*` env vars (`backend/src/config/index.ts:266-280`); tokens in `LabConnection.accessTokenEncrypted/refreshTokenEncrypted` (`backend/prisma/schema.prisma:763-764`) |
-| SendGrid | Transactional email (verification, password reset, notifications) | ⏳ TBD (external: confirm Twilio/SendGrid BAA; email content avoids PHI) | TBD | `SENDGRID_API_KEY` (`backend/src/config/index.ts:209-210`); `backend/src/services/emailService.ts` |
+| Quest Diagnostics | SMART-on-FHIR lab connection (OAuth, lab-result sync) | ⏳ TBD (external) — OAuth tokens stored encrypted at rest | TBD | `backend/src/services/fhir/smartAuth.ts`; `QUEST_FHIR_*` env vars (`backend/src/config/index.ts:241-254`); tokens in `LabConnection.accessTokenEncrypted/refreshTokenEncrypted` (`backend/prisma/schema.prisma:763-764`) |
+| SendGrid | Transactional email (verification, password reset, notifications) | ⏳ TBD (external: confirm Twilio/SendGrid BAA; email content avoids PHI) | TBD | `SENDGRID_API_KEY` (`backend/src/config/index.ts:183-184`); `backend/src/services/emailService.ts` |
 
 ### BAA runtime-gate flow
 
@@ -49,22 +49,35 @@ Every vendor that touches ePHI must have a signed BAA before production PHI flow
         ▼                                        ▼
   isProduction → throw (refuse boot)       isProduction → throw (refuse boot)
   dev/staging  → stderr warn               dev/staging  → stderr warn
-  (config/index.ts:381-394)                (config/index.ts:401-414)
+  (config/envSchema.ts:203-223)                (config/envSchema.ts:203-223)
 ```
 
 ```ts
-// Source: backend/src/config/index.ts:381-388
-if (config.anthropic.apiKey && !config.anthropic.baaActive) {
-  if (config.isProduction) {
-    throw new Error(
-      'ANTHROPIC_BAA_ACTIVE must be set to "true" in production when ANTHROPIC_API_KEY is configured. ' +
-      'This flag asserts that a signed Business Associate Agreement is in effect. ' +
-      'If no BAA is in place, unset ANTHROPIC_API_KEY to disable AI features.'
-    );
-  } else {
+// Source: backend/src/config/envSchema.ts:203-223
+  for (const key of ['JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET'] as const) {
+    const value = env[key];
+    if (!isSet(value)) {
+      error(
+        key,
+        `Missing required environment variable: ${key}. ` +
+          'This secret must be set in every environment (dev, staging, prod). ' +
+          'Generate with: openssl rand -base64 32'
+      );
+      continue;
+    }
+    if (BLOCKED_JWT_VALUES.has(value)) {
+      error(key, `${key} is set to a known-weak placeholder value. Generate a real secret with: openssl rand -base64 32`);
+    } else if (value.length < MIN_JWT_SECRET_LENGTH) {
+      error(
+        key,
+        `${key} must be at least ${MIN_JWT_SECRET_LENGTH} characters. Current length: ${value.length}. ` +
+          'Generate with: openssl rand -base64 32'
+      );
+    }
+  }
 ```
 
-BAA gate env vars are documented in [`ENV_VARS.md`](./ENV_VARS.md) (`ANTHROPIC_BAA_ACTIVE` at `backend/src/config/index.ts:245`, `GOOGLE_BAA_ACTIVE` at `backend/src/config/index.ts:236`).
+BAA gate env vars are documented in [`ENV_VARS.md`](./ENV_VARS.md) (`ANTHROPIC_BAA_ACTIVE` at `backend/src/config/index.ts:220`, `GOOGLE_BAA_ACTIVE` at `backend/src/config/index.ts:210`).
 
 ---
 
@@ -74,19 +87,19 @@ BAA gate env vars are documented in [`ENV_VARS.md`](./ENV_VARS.md) (`ANTHROPIC_B
 |---|---|---|---|---|
 | Unique user identification | §164.312(a)(2)(i) | ✅ | `User.id` is a DB-generated UUID: `@id @default(dbgenerated("gen_random_uuid()")) @db.Uuid` (`backend/prisma/schema.prisma:11`) | Was cuid; switched to DB-generated UUID in migration `20260424_align_uuid_defaults_and_rename_claude_response` |
 | Emergency access procedure | §164.312(a)(2)(ii) | ⏳ | Admin context (`withRLSContext(null, …)`, `is_admin_session()`) can read user data for support, gated by `ADMIN` role (`backend/src/middleware/rbac.ts`) | No documented break-glass SOP — TBD (external: emergency-access policy, draft in `docs/`) |
-| Automatic logoff | §164.312(a)(2)(iii) | ✅ | Access JWT lifetime **900s (15 min)**: `accessExpiresIn: parseInt(process.env.JWT_ACCESS_EXPIRES_SECONDS \|\| '900', 10)` (`backend/src/config/index.ts:121`); enforced by `jwt.verify` on every protected request (`backend/src/middleware/auth.ts:95`) | 15-min access + 7-day refresh rotation (`backend/src/config/index.ts:125`); frontend idle-logoff also clears tokens (memory-only, no localStorage) |
+| Automatic logoff | §164.312(a)(2)(iii) | ✅ | Access JWT lifetime **900s (15 min)**: `accessExpiresIn: parseInt(process.env.JWT_ACCESS_EXPIRES_SECONDS \|\| '900', 10)` (`backend/src/config/index.ts:95`); enforced by `jwt.verify` on every protected request (`backend/src/middleware/auth.ts:95`) | 15-min access + 7-day refresh rotation (`backend/src/config/index.ts:99`); frontend idle-logoff also clears tokens (memory-only, no localStorage) |
 | Encryption / decryption at rest | §164.312(a)(2)(iv) | ✅ | AES-256-GCM (`ALGORITHM = 'aes-256-gcm'`, `backend/src/services/encryption.ts:57`; `createCipheriv` at `:284`, `getAuthTag` at `:289`); per-user key via PBKDF2-SHA512 at `deriveUserKey` (`backend/src/services/encryption.ts:236`, `crypto.pbkdf2Sync(..., 'sha512')` at `:247-253`), **600 000 iterations** (`PBKDF2_ITERATIONS = 600000`, `:85`) | Covers **14 models / 39 fields** (`PHI_FIELDS`, `backend/src/services/encryption.ts:476-562`). See [`PHI_TAXONOMY.md`](./PHI_TAXONOMY.md) for the per-field matrix |
 | OAuth token encryption (lab connections) | §164.312(a)(2)(iv) | ✅ | `PHI_FIELDS.LabConnection = ['accessTokenEncrypted', 'refreshTokenEncrypted']` (`backend/src/services/encryption.ts:558-561`); columns at `backend/prisma/schema.prisma:763-764` | Quest SMART-on-FHIR tokens — a stolen token reaches **live** PHI at the lab. Encrypted with the per-user key before write (`backend/src/services/fhir/labSyncService.ts:144-187`); migration `20260418_add_lab_connections` |
 | Audit controls | §164.312(b) | ✅ | `RETENTION_DAYS = 2555` (~7y) (`backend/src/services/auditLog.ts:10`); scheduler `startAuditCleanup` (`:669`); audit PHI snapshots encrypted: `PHI_FIELDS.AuditLog = ['previousValueEncrypted', 'newValueEncrypted', 'metadataEncrypted']` (`backend/src/services/encryption.ts:527-531`) | Retention is also **DB-enforced**: the `audit_logs_delete` RLS policy only permits deletes of rows older than 7 years (`backend/prisma/migrations/20260613_force_rls_and_audit_retention/migration.sql:42-44`). Legacy plaintext `audit_logs.metadata` IRREVERSIBLY dropped in `20260615_drop_legacy_audit_metadata` (M6) |
 | Integrity (ePHI authentication) | §164.312(c)(1) | 🟡 | AES-256-GCM provides an AEAD authentication tag per ciphertext (`getAuthTag` at `backend/src/services/encryption.ts:289`; verified on decrypt with `authTagLength: 16` at `:312`) | Tamper detection on each PHI field; no higher-level chain-of-custody / signed-record integrity |
-| Person / entity authentication | §164.312(d) | ✅ | JWT verify (`backend/src/middleware/auth.ts:95`); password hashing via bcrypt (`bcrypt.hash(password, config.security.bcryptRounds)`, `backend/src/services/authService.ts:404`) at cost **13** (`bcryptRounds: parseInt(process.env.BCRYPT_ROUNDS \|\| '13', 10)`, `backend/src/config/index.ts:160`) | Account lockout: 5 attempts / 30 min (`backend/src/config/index.ts:157-158`). MFA TBD (external: roadmap) |
+| Person / entity authentication | §164.312(d) | ✅ | JWT verify (`backend/src/middleware/auth.ts:95`); password hashing via bcrypt (`bcrypt.hash(password, config.security.bcryptRounds)`, `backend/src/services/authService.ts:404`) at cost **13** (`bcryptRounds: parseInt(process.env.BCRYPT_ROUNDS \|\| '13', 10)`, `backend/src/config/index.ts:134`) | Account lockout: 5 attempts / 30 min (`backend/src/config/index.ts:131-132`). MFA TBD (external: roadmap) |
 | Transmission security | §164.312(e)(2)(ii) | ✅ | TLS enforced by Cloud Run (HTTPS-only at the edge); deployed via `gcloud run deploy` (`.github/workflows/deploy.yml:183`); DB over Cloud SQL connector (`--set-cloudsql-instances ownmyhealth-prod:us-central1:ownmyhealth-db`, `.github/workflows/deploy.yml:143`) | `railway.toml` is legacy; Cloud Run is the live target. AES-256-GCM AEAD adds integrity in transit between app and external FHIR/AI APIs |
 | Access control (RLS) | §164.312(a)(1) | ✅ prod / 🟡 dev-staging | RLS policies (`backend/prisma/migrations/20260107_add_rls_policies/migration.sql`, patched by `20260529_fix_has_provider_access`, `20260530_add_users_select_provider`) + **FORCE ROW LEVEL SECURITY on all 19 RLS tables** (`backend/prisma/migrations/20260613_force_rls_and_audit_retention/migration.sql:14-31` + `revoked_access_tokens` in `20260613_revoked_access_tokens`); helpers `withRLSContext`/`withRLSTransaction` (`backend/src/services/database.ts`); boot guards `assertNoBypassRLS()` (`:217`) + `assertRLSForced()` (`:270`), both called at `:192-193` | **C-8 closed in production**: both guards `process.exit(1)` in prod (`backend/src/services/database.ts:253` and `:305`); dev/staging only `logger.warn` and continue (`:256`, `:308`). See [`SECURITY_STATUS.md`](./SECURITY_STATUS.md) |
 | Minimum necessary (log redaction) | §164.502(b) | 🟡 | `SENSITIVE_FIELDS` (`backend/src/utils/logger.ts:30`) + `backend/src/utils/phiRedaction.ts` redact PHI/secrets from application logs | Read-audit coverage is partial; redaction-list drift tracked in [`PHI_TAXONOMY.md`](./PHI_TAXONOMY.md). `pdfRedaction.ts` was DELETED in dead-code cleanup (`redactPatientBanner` / `pdf-lib` gone) — do not cite it |
 | Defense in depth — CSRF | §164.312(a)(1) | ✅ | Stateless double-submit cookie, constant-time compare (`backend/src/middleware/csrf.ts`); strict `===` exemption allowlist; `/auth/refresh` and upload routes are **not** exempt | Supports access control; CSRF token cleared on logout |
-| Defense in depth — rate limiting | §164.312(a)(1) | ✅ | **8 named rate limiters** via `backend/src/middleware/rateLimiter.ts` + shared store `backend/src/middleware/rateLimitStore.ts` | In-memory per-instance by default; `REDIS_URL` enables a shared store (`backend/src/config/index.ts:186`). Deploy caps `--max-instances=3` to bound dilution (`.github/workflows/deploy.yml:189`) |
+| Defense in depth — rate limiting | §164.312(a)(1) | ✅ | **8 named rate limiters** via `backend/src/middleware/rateLimiter.ts` + shared store `backend/src/middleware/rateLimitStore.ts` | In-memory per-instance by default; `REDIS_URL` enables a shared store (`backend/src/config/index.ts:160`). Deploy caps `--max-instances=3` to bound dilution (`.github/workflows/deploy.yml:189`) |
 | Defense in depth — input validation | §164.312(a)(1) | ✅ | Zod validation at API boundaries (`backend/src/middleware/validation.ts`) | "Validate all input" per [`CLAUDE.md`](../CLAUDE.md) critical rules |
-| AI spend circuit breaker | §164.312(a)(1) (availability) | ✅ | `aiSpendGuard` on **8 mount points across 5 route files**; `admitAISpend()` reserve/settle, **503 fail-closed** on budget or shared-store error (`backend/src/middleware/aiSpendGuard.ts`) | Bounds runaway AI cost; defaults `AI_DAILY_BUDGET_USD=50`, `AI_USER_DAILY_BUDGET_USD=5` (`backend/src/config/index.ts:256-257`) |
+| AI spend circuit breaker | §164.312(a)(1) (availability) | ✅ | `aiSpendGuard` on **8 mount points across 5 route files**; `admitAISpend()` reserve/settle, **503 fail-closed** on budget or shared-store error (`backend/src/middleware/aiSpendGuard.ts`) | Bounds runaway AI cost; defaults `AI_DAILY_BUDGET_USD=50`, `AI_USER_DAILY_BUDGET_USD=5` (`backend/src/config/index.ts:230-232`) |
 
 ### Encryption-at-rest write path (PHI field → DB)
 
@@ -114,7 +127,7 @@ const derived = crypto.pbkdf2Sync(
 );
 ```
 
-Per-user **salt** management (gets/creates the per-user salt in `UserEncryptionKey`, itself master-key-encrypted) lives in `backend/src/services/userEncryption.ts`; the **derivation** itself is `deriveUserKey` in `encryption.ts`. The master key is loaded from `PHI_ENCRYPTION_KEY` (64 hex chars, `backend/src/services/encryption.ts:182`; format-validated at `backend/src/config/index.ts:436-459`).
+Per-user **salt** management (gets/creates the per-user salt in `UserEncryptionKey`, itself master-key-encrypted) lives in `backend/src/services/userEncryption.ts`; the **derivation** itself is `deriveUserKey` in `encryption.ts`. The master key is loaded from `PHI_ENCRYPTION_KEY` (64 hex chars, `backend/src/services/encryption.ts:182`; format-validated at `backend/src/config/envSchema.ts:271-280`).
 
 ### RLS access-control flow + boot guards
 
@@ -173,7 +186,7 @@ Two mutually-exclusive paths run the 7-year retention cleanup; the choice is dri
 
 The Cloud Scheduler endpoint is shared-secret authenticated (constant-time compare of `X-Cleanup-Token`), returns **404** when `AUDIT_CLEANUP_TOKEN` is unset (hides the endpoint) and **401** on a bad token (`backend/src/routes/internalRoutes.ts:45-62`). The cutoff is `now() − RETENTION_DAYS` (`backend/src/services/auditLog.ts:619-620`). Database-level, the `audit_logs_delete` policy independently forbids deleting rows newer than 7 years even from an admin context (`backend/prisma/migrations/20260613_force_rls_and_audit_retention/migration.sql:42-44`).
 
-`AUDIT_CLEANUP_TOKEN` is documented in [`ENV_VARS.md`](./ENV_VARS.md) (`backend/src/config/index.ts:196`).
+`AUDIT_CLEANUP_TOKEN` is documented in [`ENV_VARS.md`](./ENV_VARS.md) (`backend/src/config/index.ts:170`).
 
 ---
 
@@ -261,7 +274,7 @@ Tracking is **in-repo** (no external issue tracker referenced in code); items ma
 
 ### Phase A — close the highest-leverage compliance gaps (now)
 - ⚠️ **Breach detection alerting** — wire Cloud Logging alert policies to audit anomalies + RLS boot-guard FATALs (`backend/src/services/database.ts:253,305`). §164.404 enabler.
-- ⏳ **Confirm Google + Quest + SendGrid BAAs** — resolve §1 TBDs in GCP Console / vendor portals; gates already enforce in prod (`backend/src/config/index.ts:401-414`).
+- ⏳ **Confirm Google + Quest + SendGrid BAAs** — resolve §1 TBDs in GCP Console / vendor portals; gates already enforce in prod (`backend/src/config/envSchema.ts:203-223`).
 - ⏳ **Name a Security Officer** (§164.308(a)(2)) — record in [`RUNBOOK.md`](./RUNBOOK.md).
 
 ### Phase B — administrative policy set (beta gate)
@@ -270,7 +283,7 @@ Tracking is **in-repo** (no external issue tracker referenced in code); items ma
 
 ### Phase C — technical hardening (post-beta)
 - 🟡 MFA (strengthens §164.312(d)).
-- 🟡 Shared rate-limit / spend store via `REDIS_URL` to remove per-instance dilution (`backend/src/config/index.ts:186`).
+- 🟡 Shared rate-limit / spend store via `REDIS_URL` to remove per-instance dilution (`backend/src/config/index.ts:160`).
 - 🟡 Break-glass emergency-access SOP (§164.312(a)(2)(ii)).
 - 🟡 Resolve the dev/staging RLS-runtime caveat (provision a `NOBYPASSRLS` app role in those tiers) — see [`SECURITY_STATUS.md`](./SECURITY_STATUS.md).
 
@@ -280,7 +293,7 @@ Tracking is **in-repo** (no external issue tracker referenced in code); items ma
 
 **Q1. Which vendors have signed BAAs, and when?** Anthropic — ✅ signed **2026-04-16** (§1). Google Cloud (infra + Document AI), Quest, SendGrid — ⏳ TBD (external), with runtime gates enforcing in production (§1).
 
-**Q2. What code evidence satisfies §164.312(a) auto-logoff, and what's the timeout?** Access JWT lifetime **900s / 15 min** (`backend/src/config/index.ts:121`), enforced by `jwt.verify` on every request (`backend/src/middleware/auth.ts:95`) — §2 row "Automatic logoff."
+**Q2. What code evidence satisfies §164.312(a) auto-logoff, and what's the timeout?** Access JWT lifetime **900s / 15 min** (`backend/src/config/index.ts:95`), enforced by `jwt.verify` on every request (`backend/src/middleware/auth.ts:95`) — §2 row "Automatic logoff."
 
 **Q3. Where is ePHI encryption implemented and which PHI fields are covered?** AES-256-GCM + PBKDF2-SHA512 (600k) in `backend/src/services/encryption.ts:236,247-253,284`; `PHI_FIELDS` covers **14 models / 39 fields** (`:476-562`). Per-field matrix in [`PHI_TAXONOMY.md`](./PHI_TAXONOMY.md) (§2, §8).
 
@@ -290,7 +303,7 @@ Tracking is **in-repo** (no external issue tracker referenced in code); items ma
 
 **Q6. Which standards are ✅ vs 🟡 vs ⏳?** ✅: unique ID, auto-logoff, encryption at rest, OAuth-token encryption, audit controls, authentication, transmission security, RLS (prod), CSRF, rate limiting, input validation, AI spend breaker. 🟡: integrity, log redaction, RLS (dev/staging), most §164.308 administrative items. ⏳: emergency access, security officer, training, incident/breach SOPs — §2, §4, §6.
 
-**Q7. Is the Anthropic BAA active, and how does code gate on it? Same for Google Document AI?** Anthropic ✅; prod boot throws if `ANTHROPIC_API_KEY` set + `ANTHROPIC_BAA_ACTIVE` unset (`backend/src/config/index.ts:381-394`). Google Document AI gated identically by `GOOGLE_BAA_ACTIVE`/`documentAiBaaActive` (`backend/src/config/index.ts:401-414`); BAA status ⏳ TBD (external) — §1.
+**Q7. Is the Anthropic BAA active, and how does code gate on it? Same for Google Document AI?** Anthropic ✅; prod boot throws if `ANTHROPIC_API_KEY` set + `ANTHROPIC_BAA_ACTIVE` unset (`backend/src/config/envSchema.ts:203-223`). Google Document AI gated identically by `GOOGLE_BAA_ACTIVE`/`documentAiBaaActive` (`backend/src/config/envSchema.ts:203-223`); BAA status ⏳ TBD (external) — §1.
 
 **Q8. Most urgent breach-notification gap?** Automated **detection alerting** (⚠️) — the audit/log substrate exists but nothing notifies a human; the §164.404 clock can't reliably start (§6).
 
@@ -298,7 +311,7 @@ Tracking is **in-repo** (no external issue tracker referenced in code); items ma
 
 **Q10. RLS C-8 status, where is `assertNoBypassRLS()` enforced, residual dev/staging gap?** C-8 **closed in production**; `assertNoBypassRLS()` at `backend/src/services/database.ts:217`, called `:192`, `process.exit(1)` in prod `:253`. Residual: dev/staging only warn (`:256`) — RLS structurally present but not runtime-active until a `NOBYPASSRLS` role is provisioned there (§2, [`SECURITY_STATUS.md`](./SECURITY_STATUS.md)).
 
-**Q11. How does password hashing satisfy §164.312(d), at what bcrypt cost?** `bcrypt.hash(password, config.security.bcryptRounds)` (`backend/src/services/authService.ts:404`), cost **13** (`backend/src/config/index.ts:160`) — §2 row "Person/entity authentication."
+**Q11. How does password hashing satisfy §164.312(d), at what bcrypt cost?** `bcrypt.hash(password, config.security.bcryptRounds)` (`backend/src/services/authService.ts:404`), cost **13** (`backend/src/config/index.ts:134`) — §2 row "Person/entity authentication."
 
 **Q12. Is TLS enforced at the load balancer, and what cites it?** Yes — Cloud Run is HTTPS-only at the edge; deploy step `gcloud run deploy` (`.github/workflows/deploy.yml:183`); DB over Cloud SQL connector (`.github/workflows/deploy.yml:143`) — §2 row "Transmission security."
 

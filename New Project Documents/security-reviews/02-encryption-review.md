@@ -15,13 +15,13 @@ Overall: the PHI encryption surface is implemented correctly and defensively. AE
 ## Findings
 
 ### F-1 — Two divergent `PHI_ENCRYPTION_KEY` length validators (≥64 vs ==64) — **Low**
-- **Location:** `backend/src/config/index.ts:439` vs `backend/src/services/encryption.ts:118`
+- **Location:** `backend/src/config/envSchema.ts:271-280` vs `backend/src/services/encryption.ts:118`
 - **Observation:** The config boot gate accepts a key of length **≥ 64** hex chars (`if (phiKey.length < 64)`), and its error text says "must be **at least** 64 hex characters." The authoritative `EncryptionService` gate requires **exactly** 64 (`if (key.length !== KEY_HEX_LENGTH)`), because `Buffer.from(key, 'hex')` would silently truncate an over-long key to its first 32 bytes. A 65–128-char hex key therefore PASSES `config/index.ts` but THROWS in the `EncryptionService` constructor.
 - **Impact:** No confidentiality impact — the service fails closed. `getEncryptionService()` is invoked at boot (`backend/src/services/database.ts:174`, the "encryption service initialization" init step), so an over-long key aborts startup before any PHI is processed; a truncated/weak key can never be constructed. The only effect is a confusing two-stage failure and a misleading "at least 64" message that implies longer keys are valid.
-- **Fix:** In `config/index.ts:439`, change the check to `phiKey.length !== 64` and update the message to "exactly 64 hex characters," matching `KEY_HEX_LENGTH` in `encryption.ts`. Better still, have `config/index.ts` call the exported `validateEncryptionKey()` from `encryption.ts` so there is a single source of truth.
+- **Fix:** In `config/envSchema.ts:271-280`, change the check to `phiKey.length !== 64` and update the message to "exactly 64 hex characters," matching `KEY_HEX_LENGTH` in `encryption.ts`. Better still, have `config/index.ts` call the exported `validateEncryptionKey()` from `encryption.ts` so there is a single source of truth.
 - **Evidence:**
   ```ts
-  // config/index.ts:439
+  // config/envSchema.ts:271-280
   if (phiKey.length < 64) {
     throw new Error(`PHI_ENCRYPTION_KEY must be at least 64 hex characters ...`);
   ```
@@ -63,7 +63,7 @@ Overall: the PHI encryption surface is implemented correctly and defensively. AE
 - [x] No ECB mode anywhere — only GCM is referenced; no `createCipheriv('aes-...-ecb'` hits in `backend/src`.
 
 ### 2. Key Management
-- [x] Master key from env `PHI_ENCRYPTION_KEY` — `process.env.PHI_ENCRYPTION_KEY` at `encryption.ts:182`; required env in prod/staging gate at `config/index.ts:427`.
+- [x] Master key from env `PHI_ENCRYPTION_KEY` — `process.env.PHI_ENCRYPTION_KEY` at `encryption.ts:182`; required env in prod/staging gate at `config/envSchema.ts:224-233`.
 - [x] Key not hardcoded — no literal 64-hex master key in source; the only literals are the three rejected `INSECURE_KEYS` placeholders (`encryption.ts:95-99`).
 - [x] Key not logged / not in error messages — error strings reference only the validation *reason* and decoded *byte length* (`encryption.ts:121,216`), never the key value; no `logger.*`/`console.*` emits the key, master key, or a salt (verified by targeted grep across `backend/src`).
 - [x] Proper KDF — PBKDF2-SHA512 via `crypto.pbkdf2Sync(masterKey, userSalt, iterations, KEY_LENGTH, 'sha512')` (`encryption.ts:247-253`).

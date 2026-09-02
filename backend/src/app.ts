@@ -45,7 +45,7 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import cookieParser from 'cookie-parser';
 import compression from 'compression';
-import { config } from './config/index.js';
+import { config, getConfigReport } from './config/index.js';
 import routes from './routes/index.js';
 import internalRoutes from './routes/internalRoutes.js';
 import { standardLimiter } from './middleware/rateLimiter.js';
@@ -334,6 +334,7 @@ app.get('/health', async (_req, res) => {
   // call). Degraded AI does not make the service unhealthy — the rest of the
   // app works without it — but the operator can see it here.
   const aiProvider = getAIProviderStatus();
+  const configReport = getConfigReport();
   const isHealthy = dbHealth.connected;
 
   res.status(isHealthy ? 200 : 503).json({
@@ -344,6 +345,9 @@ app.get('/health', async (_req, res) => {
       ai: aiProvider.status,
     },
     ai: aiProvider,
+    // Boot-time configuration report (Tier 1, item 6): tier and the KEYS
+    // that produced warnings — never values.
+    config: { tier: configReport.tier, warnings: configReport.warnings.map((w) => w.key) },
   });
 });
 

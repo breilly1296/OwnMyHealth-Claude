@@ -70,7 +70,7 @@ not exploitable disclosure or auth-bypass paths.
 ## Checks passed
 
 ### 1. API Key Security
-- [x] `ANTHROPIC_API_KEY` loaded from env, not hardcoded — `config/index.ts:241` (`process.env.ANTHROPIC_API_KEY`), `anthropicClient.ts:49`.
+- [x] `ANTHROPIC_API_KEY` loaded from env, not hardcoded — `config/index.ts:215` (`process.env.ANTHROPIC_API_KEY`), `anthropicClient.ts:49`.
 - [x] Key not empty-checked into a usable client; missing key throws rather than silently constructing — `anthropicClient.ts:49-52` (`if (!apiKey) throw InternalServerError`).
 - [x] Key never logged / never in error messages — the throw at `anthropicClient.ts:51` emits only the variable NAME, not the value; no `apiKey` interpolation in any logger call (verified across all callers).
 - [x] Lazy single-client init; all callers go through `getAnthropicClient()` — the only `new Anthropic(...)` in the tree is `anthropicClient.ts:54` (grep confirmed); callers: `aiChatController.ts:231`, `expenseController.ts:748`, `biomarkerRoutes.ts:244`, `claudeExtraction.ts:115`, `sbcExtraction.ts:776`.
@@ -149,9 +149,9 @@ not exploitable disclosure or auth-bypass paths.
 - [x] Cost per request tracked — `trackAIUsage` emits `estimatedCostUsd` (`aiCostTracker.ts:320`).
 
 ### 9. HIPAA Compliance
-- [x] BAA is a runtime gate, not just docs — `config.anthropic.baaActive` from `ANTHROPIC_BAA_ACTIVE==='true'` (`config/index.ts:245`); re-checked at every Claude caller (chat `:146`, guidance `:150`, cost `:680`, lab `:107`, SBC `:768`).
-- [x] Production hard-exits with a key but no BAA flag — `config/index.ts:381-394` (`throw` in prod, warn in dev/staging); intact, not downgraded.
-- [x] Document AI image OCR has the parallel `GOOGLE_BAA_ACTIVE` prod hard-exit — `config/index.ts:401-414`.
+- [x] BAA is a runtime gate, not just docs — `config.anthropic.baaActive` from `ANTHROPIC_BAA_ACTIVE==='true'` (`config/index.ts:220`); re-checked at every Claude caller (chat `:146`, guidance `:150`, cost `:680`, lab `:107`, SBC `:768`).
+- [x] Production hard-exits with a key but no BAA flag — `config/envSchema.ts:203-223` (`throw` in prod, warn in dev/staging); intact, not downgraded.
+- [x] Document AI image OCR has the parallel `GOOGLE_BAA_ACTIVE` prod hard-exit — `config/envSchema.ts:203-223`.
 
 ## Unverifiable
 - Whether the signed Anthropic BAA and the Google Cloud BAA covering Document AI actually exist (org/legal fact) — the code only enforces the `ANTHROPIC_BAA_ACTIVE` / `GOOGLE_BAA_ACTIVE` runtime assertions; it cannot confirm a real agreement is in place.

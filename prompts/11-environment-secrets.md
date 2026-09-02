@@ -41,7 +41,7 @@ updated: 2026-08-01
 - **Storage backend secrets (OF-23, new)**: `STORAGE_BACKEND` (`gcs` | `local`, default `local` in
   development) and `LOCAL_STORAGE_DIR` (default `backend/.local-storage`). Neither is a secret, but
   `STORAGE_BACKEND=local` makes `PHI_ENCRYPTION_KEY` the at-rest key for **files** as well as
-  columns — see prompt [28](./28-file-storage.md) §2b. `config/index.ts:349` refuses `local` in
+  columns — see prompt [28](./28-file-storage.md) §2b. `config/envSchema.ts:236-245` refuses `local` in
   production/staging
 
 ## Checklist
@@ -74,7 +74,7 @@ Verify these secrets exist and are used:
 - [ ] `EMAIL_FROM_NAME` - Sender display name (default `OwnMyHealth`)
 - [ ] `SENDGRID_SANDBOX_MODE` - validates but never delivers; forced on in staging; hard-fail if `true` in prod
 - [ ] `REDIS_URL` - shared rate-limit store (Cloud Memorystore); unset ⇒ per-instance in-memory store (audit #37)
-- [ ] `STORAGE_BACKEND` - **new (OF-23)** `gcs` | `local`; anything else hard-fails at boot in every env (`config/index.ts:343`); `local` is **refused** in production/staging (`config/index.ts:349`)
+- [ ] `STORAGE_BACKEND` - **new (OF-23)** `gcs` | `local`; anything else hard-fails at boot in every env (`config/envSchema.ts:236-245`); `local` is **refused** in production/staging (`config/envSchema.ts:236-245`)
 - [ ] `LOCAL_STORAGE_DIR` - **new (OF-23)** root for the local encrypted-disk backend, default `backend/.local-storage`. Verify it is git-ignored (`backend/.gitignore:49`) and not reachable from any static mount
 
 **BAA Gates (HIPAA — PHI disclosure to third parties):**
@@ -137,7 +137,7 @@ grep -rn "client_secret\|clientSecret\|QUEST_FHIR\|AIza\|-----BEGIN" backend/src
       last refresh appears in `.env.example`; the one var read by code but historically missed
       is `DATABASE_POOL_SIZE` (`backend/.env.example:32-34`, default 10) — now documented.
 - [ ] **Stale defaults**: none currently — `BCRYPT_ROUNDS` is `13` in both code
-      (`config/index.ts:160`) and `backend/.env.example:113`. (Re-check on each refresh.)
+      (`config/index.ts:134`) and `backend/.env.example:113`. (Re-check on each refresh.)
 - [ ] No removed-integration cruft: `CMS_API_KEY` / `OPENAI_API_KEY` (CMS Marketplace / OpenAI)
       do NOT appear in `backend/.env.example` or the frontend `.env.example` — there is no
       "external APIs" block listing dead integrations (the frontend "External Services" block at
@@ -201,7 +201,7 @@ These are the load-bearing boot-time guards — confirm each still fires:
 - [ ] `AUDIT_LOG_SALT` missing or < 16 chars → throw (every env)
 - [ ] prod/staging only: `DATABASE_URL`, `PHI_ENCRYPTION_KEY` required; PHI key must be 64+ hex, not an insecure placeholder
 - [ ] prod: `GCS_BUCKET_NAME` required (F-28); `DEMO_ACCOUNT_ENABLED=true` forbidden; `SENDGRID_SANDBOX_MODE=true` forbidden
-- [ ] every env: `STORAGE_BACKEND` must be `gcs` or `local` → throw otherwise (`config/index.ts:343`); prod/staging: `STORAGE_BACKEND=local` → throw (`config/index.ts:349`, ephemeral Cloud Run disks must never hold PHI files)
+- [ ] every env: `STORAGE_BACKEND` must be `gcs` or `local` → throw otherwise (`config/envSchema.ts:236-245`); prod/staging: `STORAGE_BACKEND=local` → throw (`config/envSchema.ts:236-245`, ephemeral Cloud Run disks must never hold PHI files)
 - [ ] BAA gates: prod throws if `ANTHROPIC_API_KEY` set without `ANTHROPIC_BAA_ACTIVE`, or `GCP_PROCESSOR_ID` set without `GOOGLE_BAA_ACTIVE`; dev/staging warn (runtime gates in `claudeExtraction`/`sbcExtraction`/`ocrService` are the real backstop)
 - [ ] prod/staging warn (non-fatal) when `ANTHROPIC_API_KEY` / `SENDGRID_API_KEY` / `GCP_PROJECT_ID` unset
 

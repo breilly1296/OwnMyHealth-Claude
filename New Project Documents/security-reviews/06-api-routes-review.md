@@ -128,7 +128,7 @@ No Critical/High/Medium findings. The API surface is uniformly authenticated, RL
 - [x] Blanket `Cache-Control: no-store` on `/api` (app.ts:259-262).
 
 ## Unverifiable
-- **Cross-instance behavior of the in-memory PKCE state cache, AI-spend accumulator, and MemoryStore rate limiters under real multi-instance autoscale.** These are documented per-process unless `REDIS_URL` is set (smartAuth.ts:374-386 L-39; config/index.ts:248-258; rateLimiter.ts:56-63). Static review confirms the code and the documented limitation; the actual multi-instance failure/ceiling behavior is runtime/infra and not statically verifiable here.
+- **Cross-instance behavior of the in-memory PKCE state cache, AI-spend accumulator, and MemoryStore rate limiters under real multi-instance autoscale.** These are documented per-process unless `REDIS_URL` is set (smartAuth.ts:374-386 L-39; config/index.ts:222-232; rateLimiter.ts:56-63). Static review confirms the code and the documented limitation; the actual multi-instance failure/ceiling behavior is runtime/infra and not statically verifiable here.
 - **`X-Cleanup-Token` value strength and Cloud Scheduler wiring.** Code path is correct (404 when unset, constant-time compare); whether the secret is provisioned and strong in prod is an ops fact outside the repo.
 
 ## Out of scope

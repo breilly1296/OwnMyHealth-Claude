@@ -171,6 +171,12 @@ jobs:
       - name: Bounded list queries
         run: node scripts/check-bounded-queries.mjs --print
 
+      # check-env-schema: every process.env read in backend/src is described
+      # by config/envSchema.ts (type, tier rule, boot report) — no silent
+      # defaults outside the schema.
+      - name: Environment schema completeness
+        run: node scripts/check-env-schema.mjs --print
+
       # Gate on High/Critical. (Was =moderate per M-17, but that made the gate
       # un-satisfiable: the only remaining moderates are transitive advisories
       # with no non-breaking fix — uuid/teeny-request/retry-request inside

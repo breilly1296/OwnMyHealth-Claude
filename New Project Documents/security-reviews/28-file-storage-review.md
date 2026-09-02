@@ -116,8 +116,8 @@ Overall the file-storage surface is in good shape: the signed-read-URL egress ve
 - [x] Upload rejected before processing on validation failure — `validateUploadFile` throws `ValidationError` (`shared.ts:138-148`) before `processDocument`/`extractSBCData`.
 
 ### 2. Google Cloud Storage Security
-- [x] `GCS_BUCKET_NAME` from env via `config` — `storageService.ts:25` reads `config.gcp.bucketName` (`config/index.ts:228`), with a production hard-fail if unset (`config/index.ts:480-486`).
-- [x] `GOOGLE_APPLICATION_CREDENTIALS` not in code — read from env in `ocrService.ts:91-107` and `config/index.ts:231`; storage client uses ADC (`storageService.ts:16-18`).
+- [x] `GCS_BUCKET_NAME` from env via `config` — `storageService.ts:25` reads `config.gcp.bucketName` (`config/index.ts:202`), with a production hard-fail if unset (`config/envSchema.ts:294-296`).
+- [x] `GOOGLE_APPLICATION_CREDENTIALS` not in code — read from env in `ocrService.ts:91-107` and `config/index.ts:205`; storage client uses ADC (`storageService.ts:16-18`).
 
 ### 3. Download Egress Security (stream proxy)
 - [x] No signed `read` URLs anywhere — Grep for `getSignedUrl` / `action: 'read'` in `backend/src` returns only the explanatory deletion comments (`storageService.ts:97`, `fileController.ts:132`); no live mint site.
@@ -137,7 +137,7 @@ Overall the file-storage surface is in good shape: the signed-read-URL egress ve
 - [x] PDF content not logged — extractors log only sizes/page counts/timings/fired-pattern-names; raw values explicitly omitted (`pdfParser.ts:51-57,147-154,1590`; `ocrService.ts:224-229`).
 - [x] PHI redacted before AI on the text path — `extractTextFromPDF` → `redactPHI` then `delimitDocumentForPrompt` before send, `stripPHIFromText` on the response (`claudeExtraction.ts:118-185`; same for SBC `sbcExtraction.ts:779-839`). No Claude Vision fallback — scanned PDFs are rejected to OCR (`claudeExtraction.ts:124-133`).
 - [x] `pdfRedaction.ts` / `redactPatientBanner` fully removed — Grep across the repo finds no `backend/src` hits (only docs/prompts noting the deletion); `claudeExtraction.ts:14` imports only `redactPHI` / `stripPHIFromText`.
-- [x] BAA gating enforced — Claude text calls hard-throw unless `config.anthropic.baaActive` (`claudeExtraction.ts:107-112`, `sbcExtraction.ts:768-773`); Document AI image OCR hard-throws unless `config.gcp.documentAiBaaActive` (`ocrService.ts:276-282`); prod config hard-fails if a key/processor is set without the matching BAA flag (`config/index.ts:381-411`).
+- [x] BAA gating enforced — Claude text calls hard-throw unless `config.anthropic.baaActive` (`claudeExtraction.ts:107-112`, `sbcExtraction.ts:768-773`); Document AI image OCR hard-throws unless `config.gcp.documentAiBaaActive` (`ocrService.ts:276-282`); prod config hard-fails if a key/processor is set without the matching BAA flag (`config/envSchema.ts:203-223`).
 - [x] Extraction errors don't expose file content — categorized generic messages in `secureParsePdf` (`securePdfParsing.ts:259-303`), `claudeExtraction.ts:246-272`, `ocrService.ts:451-484`.
 - [x] Malformed PDFs handled gracefully — `BadRequestError` vs `InternalServerError` categorization (`securePdfParsing.ts:259-302`); text path degrades to "no usable text" instead of 5xx (`pdfTextExtraction.ts:73-88`).
 - [x] Processing timeouts present — 30s PDF parse (`securePdfParsing.ts:18`), 60s Document AI (`ocrService.ts:300`), Anthropic client timeout handling (`claudeExtraction.ts:249-251`).

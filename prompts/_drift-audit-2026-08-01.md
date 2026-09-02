@@ -60,7 +60,7 @@ by tweaking numbers:
 | Thing | Was (prompt) | Now (verified) | Evidence |
 |---|---|---|---|
 | **Deployment posture** | deployed on GCP (Cloud Run + Cloud SQL + GCS) | **sandbox, no GCP, billing disabled ~2026-07-12** | `OPEN_FINDINGS.md` §Posture |
-| **Storage backend** | GCS only | **pluggable: `gcs` \| `local`; `local` is the dev default** | `backend/src/services/storageService.ts:20-44`; `config/index.ts:246-255` |
+| **Storage backend** | GCS only | **pluggable: `gcs` \| `local`; `local` is the dev default** | `backend/src/services/storageService.ts:20-44`; `config/index.ts:220-229` |
 | Storage service files | `storageService.ts` (single file) | `storageService.ts` façade + `services/storage/` (`gcsBackend`, `localBackend`, `keys`, `types`) | `backend/src/services/storage/` |
 | Findings ledger | none (SECURITY_STATUS vs KNOWN_ISSUES contradicted) | **`OPEN_FINDINGS.md` is authoritative; other docs must not restate severities** | `New Project Documents/OPEN_FINDINGS.md:1-8` |
 | GitHub workflows | 4 | **5** (+`secret-history-scan.yml` — nightly full-history gitleaks) | `.github/workflows/` |
@@ -114,7 +114,7 @@ configs still select GCS). `localBackend` seals every blob with AES-256-GCM unde
 — in an envelope `[ 'OMHL' | 0x01 | iv(16) | authTag(16) | ciphertext ]`
 (`localBackend.ts:38-42,86-103`), writes tmp+rename at mode `0600`, and resolves every key through
 `isValidStorageKey` + a `path.resolve` containment check so a corrupted DB key cannot escape the
-root (`localBackend.ts:65-74`). `config/index.ts:349` refuses `STORAGE_BACKEND=local` in
+root (`localBackend.ts:65-74`). `config/envSchema.ts:236-245` refuses `STORAGE_BACKEND=local` in
 production/staging.
 
 Prompt 28 was 100% GCS-framed — its §2 ("Google Cloud Storage Security") was the entire storage

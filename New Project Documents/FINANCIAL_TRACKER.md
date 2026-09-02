@@ -38,7 +38,7 @@ Every third-party service the app pays for, its metered unit, the code entry poi
 | SendGrid | emails sent | `emailService.ts:59-61` (lazy `@sendgrid/mail` import + `sgMail.send`) | none (no email-specific rate limiter) | TBD (external: SendGrid plan tier) |
 | Cloud Run | vCPU-seconds + requests | `.github/workflows/deploy.yml:189` (`--max-instances=3`; no `--cpu`/`--memory` → Cloud Run defaults 1 vCPU / 512 MiB) | `--max-instances=3` ceiling | TBD (external: GCP Cloud Run pricing) |
 | Cloud SQL | instance-hour + storage | `database.ts:58` (`DATABASE_URL`); instance class in GCP Console | none in code | TBD (external: GCP Cloud SQL, project `ownmyhealth-prod`) |
-| Redis / Cloud Memorystore | instance-hour (only when `REDIS_URL` set) | `rateLimitStore.ts` (deps `ioredis`, `rate-limit-redis` — `backend/package.json:37,44`); `config/index.ts:186` (`REDIS_URL` default `''`) | none in code | TBD (external: GCP Memorystore; billed only when enabled) |
+| Redis / Cloud Memorystore | instance-hour (only when `REDIS_URL` set) | `rateLimitStore.ts` (deps `ioredis`, `rate-limit-redis` — `backend/package.json:37,44`); `config/index.ts:160` (`REDIS_URL` default `''`) | none in code | TBD (external: GCP Memorystore; billed only when enabled) |
 
 **Paid-SDK evidence** (`backend/package.json:22-46`):
 
@@ -90,9 +90,9 @@ Recurring infrastructure independent of per-call usage. The *count* of instances
 | Cloud Run baseline | TBD (external) | `deploy.yml:189` — `--max-instances=3`, no `--cpu`/`--memory` → defaults 1 vCPU / 512 MiB; min-instances not set → scales to 0 when idle | GCP billing, project `ownmyhealth-prod`, service `ownmyhealth-backend` |
 | Cloud Run migrate job | TBD (external, negligible) | `deploy.yml:139-150` — `ownmyhealth-migrate` job, `--memory 512Mi`, `--task-timeout 10m`, runs once per deploy | GCP billing (per-execution, minutes/month) |
 | Cloud SQL (PostgreSQL) | TBD (external) | `database.ts:58` reads `DATABASE_URL`; instance `ownmyhealth-prod:us-central1:ownmyhealth-db` (`deploy.yml:46`) | GCP billing — instance class set in Console, not repo |
-| Redis / Cloud Memorystore | TBD (external, $0 unless enabled) | `config/index.ts:186` (`REDIS_URL` default `''`); deps `ioredis`/`rate-limit-redis` | GCP billing — only billed if `REDIS_URL` is set (currently optional) |
-| GCS bucket (frontend + user files) | TBD (external) | `config/index.ts:228` (`ownmyhealth-user-files`); `deploy.yml:42` (`ownmyhealth-frontend`) | GCP billing — storage + egress |
-| Domain (`ownmyhealth.io`) | TBD (external) | referenced `deploy.yml:279` (`api.ownmyhealth.io`), `config/index.ts:271` | Registrar invoice |
+| Redis / Cloud Memorystore | TBD (external, $0 unless enabled) | `config/index.ts:160` (`REDIS_URL` default `''`); deps `ioredis`/`rate-limit-redis` | GCP billing — only billed if `REDIS_URL` is set (currently optional) |
+| GCS bucket (frontend + user files) | TBD (external) | `config/index.ts:202` (`ownmyhealth-user-files`); `deploy.yml:42` (`ownmyhealth-frontend`) | GCP billing — storage + egress |
+| Domain (`ownmyhealth.io`) | TBD (external) | referenced `deploy.yml:279` (`api.ownmyhealth.io`), `config/index.ts:245` | Registrar invoice |
 | Monitoring / security subscriptions | $0 in code | no observability SDK in any `package.json` (Grep confirmed) | n/a — if one is added later, add it here |
 
 > Cloud Run scales to **zero** when idle (no `--min-instances` flag in `deploy.yml`), so the "fixed" Cloud Run cost is closer to per-request than a flat reservation. The only hard floor is Cloud SQL (always-on instance) and the GCS storage at rest.
@@ -157,7 +157,7 @@ sgMail = sendgrid.default;
 sgMail.setApiKey(config.email.sendgridApiKey);
 ```
 
-- **Metered**: per email sent. Enabled only when `SENDGRID_API_KEY` is set (`config/index.ts:209`). Staging forces sandbox mode (no real delivery, `config/index.ts:218`).
+- **Metered**: per email sent. Enabled only when `SENDGRID_API_KEY` is set (`config/index.ts:183`). Staging forces sandbox mode (no real delivery, `config/index.ts:192`).
 - **No rate limiter** is applied to email-sending paths in code — email cost is bounded only by the SendGrid plan's monthly allotment and by which app flows send mail (verification, password reset, weekly summary, plan-expiring). Cost: TBD (external: SendGrid plan tier).
 
 ### 3d. GCS operation
@@ -168,7 +168,7 @@ sgMail.setApiKey(config.email.sendgridApiKey);
 
 ## 4. AI dollar-budget circuit breaker
 
-The tightest cost ceiling in the system — and the only one denominated in **dollars**. It bounds worst-case **Claude** spend (token cost), not request counts. Defaults: **$50/day global, $5/day per user** (`config/index.ts:255-258`):
+The tightest cost ceiling in the system — and the only one denominated in **dollars**. It bounds worst-case **Claude** spend (token cost), not request counts. Defaults: **$50/day global, $5/day per user** (`config/index.ts:229-232`):
 
 ```ts
 // Source: backend/src/config/index.ts:L255-L258
@@ -368,7 +368,7 @@ Intentionally external — the repo holds none of these. Slots + resolution path
 | Business bank account | TBD (external) | Owner / accounting |
 | GCP billing account | TBD (external) | GCP Console → Billing, project `ownmyhealth-prod` (`deploy.yml:38`) |
 | SendGrid account / plan | TBD (external) | SendGrid dashboard (account behind `SENDGRID_API_KEY`) |
-| Anthropic account / billing | TBD (external) | Anthropic Console (account behind `ANTHROPIC_API_KEY`); requires active BAA — `ANTHROPIC_BAA_ACTIVE` gate, `config/index.ts:245` |
+| Anthropic account / billing | TBD (external) | Anthropic Console (account behind `ANTHROPIC_API_KEY`); requires active BAA — `ANTHROPIC_BAA_ACTIVE` gate, `config/index.ts:220` |
 
 ---
 
@@ -394,7 +394,7 @@ Enforcement is via `planGating` middleware (`requirePlanLimit(...)` mounted on e
 |---|---|---|
 | Legal entity (LLC / C-corp) | TBD (external) | Owner / formation docs |
 | Tax treatment / state | TBD (external) | Accountant |
-| BAA coverage (Anthropic, Google) | enforced in code — `ANTHROPIC_BAA_ACTIVE` (`config/index.ts:245`), `GOOGLE_BAA_ACTIVE` (`config/index.ts:236`); prod hard-fails if a key/processor is set without its BAA flag | Signed BAA agreements (legal); flags set in GCP env |
+| BAA coverage (Anthropic, Google) | enforced in code — `ANTHROPIC_BAA_ACTIVE` (`config/index.ts:220`), `GOOGLE_BAA_ACTIVE` (`config/index.ts:210`); prod hard-fails if a key/processor is set without its BAA flag | Signed BAA agreements (legal); flags set in GCP env |
 
 ---
 
@@ -416,7 +416,7 @@ Enforcement is via `planGating` middleware (`requirePlanLimit(...)` mounted on e
 
 **Q8. On-paper max cost/user if rate limits exploited continuously, vs dollar-capped max?** → Count bound: ~7,200 AI calls/mo (10/hr × 720) which at Sonnet ~$0.054 ≈ $389/mo; dollar-capped max: per-user `$5/day = ~$150/mo` (or ≤ `3 × $5 = $15/day = ~$450/mo` with the **default in-memory** store across 3 instances; exact $150/mo with Redis) — [§4](#4-ai-dollar-budget-circuit-breaker) & [§7](#7-rate-limit-cost-ceilings).
 
-**Q9. Which fixed costs derive from repo vs need GCP console?** → Repo gives the *count/presence*: `--max-instances=3` + defaults (`deploy.yml:189`), Cloud SQL instance name (`deploy.yml:46`), Redis optionality (`config/index.ts:186`). Dollar amounts need the GCP console. Instance sizing is in the deploy workflows, **not** `railway.toml`.
+**Q9. Which fixed costs derive from repo vs need GCP console?** → Repo gives the *count/presence*: `--max-instances=3` + defaults (`deploy.yml:189`), Cloud SQL instance name (`deploy.yml:46`), Redis optionality (`config/index.ts:160`). Dollar amounts need the GCP console. Instance sizing is in the deploy workflows, **not** `railway.toml`.
 
 **Q10. Which service has no in-repo rate limit (no cost ceiling in code)?** → **SendGrid email** — no email-specific limiter in `rateLimiter.ts` ([§1](#1-cost-structure-derived-from-code), [§3c](#3c-sendgrid-email)). (Document AI *does* have a count ceiling via `uploadLimiter` but no *dollar* ceiling.)
 

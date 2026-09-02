@@ -70,10 +70,10 @@ cp .env.example .env
 
 | Var | Generator | Boot validation | Source |
 |---|---|---|---|
-| `JWT_ACCESS_SECRET` | `openssl rand -base64 32` | `requireEnv` (no fallback ever); blocklist + min 32 chars | `backend/src/config/index.ts:120`, `:324`, `:338` |
-| `JWT_REFRESH_SECRET` | `openssl rand -base64 32` | `requireEnv` (no fallback ever); blocklist + min 32 chars | `backend/src/config/index.ts:124`, `:330`, `:345` |
-| `PHI_ENCRYPTION_KEY` | `openssl rand -hex 32` | 64 hex chars, hex-only, non-placeholder (prod/staging hard-fail; dev format-checked in `encryption.ts`) | `backend/src/config/index.ts:436-464` |
-| `AUDIT_LOG_SALT` | `openssl rand -hex 32` | hard-fail if unset or `< 16` chars — in **every** env | `backend/src/config/index.ts:113`, `:358-367` |
+| `JWT_ACCESS_SECRET` | `openssl rand -base64 32` | `requireEnv` (no fallback ever); blocklist + min 32 chars | `backend/src/config/index.ts:95`, `:324`, `:338` |
+| `JWT_REFRESH_SECRET` | `openssl rand -base64 32` | `requireEnv` (no fallback ever); blocklist + min 32 chars | `backend/src/config/index.ts:99`, `:330`, `:345` |
+| `PHI_ENCRYPTION_KEY` | `openssl rand -hex 32` | 64 hex chars, hex-only, non-placeholder (prod/staging hard-fail; dev format-checked in `encryption.ts`) | `backend/src/config/envSchema.ts:271-280` |
+| `AUDIT_LOG_SALT` | `openssl rand -hex 32` | hard-fail if unset or `< 16` chars — in **every** env | `backend/src/config/index.ts:87`, `:358-367` |
 
 ```bash
 openssl rand -base64 32   # → JWT_ACCESS_SECRET   (min 32 chars, no fallback)
@@ -85,7 +85,7 @@ openssl rand -hex 32      # → AUDIT_LOG_SALT      (>= 16 chars; hard-fail if u
 
 > Source marker — JWT secrets go through `requireEnv` with **no fallback** in any environment:
 > ```ts
-> // Source: backend/src/config/index.ts:118-125
+> // Source: backend/src/config/index.ts:92-99
 > jwt: {
 >   accessSecret: requireEnv('JWT_ACCESS_SECRET'),
 >   accessExpiresIn: parseInt(process.env.JWT_ACCESS_EXPIRES_SECONDS || '900', 10),
@@ -105,7 +105,7 @@ Set `DATABASE_URL` in `backend/.env`. The `.env.example` default points at a loc
 DATABASE_URL="postgresql://postgres:dev@localhost:5432/ownmyhealth_dev"
 ```
 
-Postgres defaults to port **5432** in this string. `DATABASE_URL` is read directly in `backend/src/services/database.ts:58` (throws if unset, any env) and is in the prod/staging required-list at `backend/src/config/index.ts:427`.
+Postgres defaults to port **5432** in this string. `DATABASE_URL` is read directly in `backend/src/services/database.ts:58` (throws if unset, any env) and is in the prod/staging required-list at `backend/src/config/envSchema.ts:224-233`.
 
 ### Frontend env
 
@@ -202,8 +202,8 @@ git clone ──▶ npm install (root + backend)
 npm run dev
 ```
 
-- **Backend port 3001**: default in `backend/src/config/index.ts:100` (`parseInt(process.env.PORT || '3001', 10)`); dev script `backend/package.json:7`.
-- **Frontend port 5173**: Vite default (`package.json:7` → `vite`); CORS dev allowlist includes `http://localhost:5173` (`backend/src/config/index.ts:165-171`).
+- **Backend port 3001**: default in `backend/src/config/index.ts:81` (`parseInt(process.env.PORT || '3001', 10)`); dev script `backend/package.json:7`.
+- **Frontend port 5173**: Vite default (`package.json:7` → `vite`); CORS dev allowlist includes `http://localhost:5173` (`backend/src/config/index.ts:139-145`).
 
 ### Verify each is up
 
@@ -358,11 +358,11 @@ External services are all skippable locally. The app boots without any of them (
 
 | Service | Skip locally? | Behavior when unset/disabled | Source |
 |---|---|---|---|
-| Anthropic Claude | yes | `ANTHROPIC_API_KEY` unset → boots; AI routes return data-less. With key set but `ANTHROPIC_BAA_ACTIVE != true`, dev **warns** at boot and the runtime gate blocks Claude calls (prod hard-fails). | `backend/src/config/index.ts:241,245`; gate `:381-394` |
-| Google Document AI OCR | yes | `GCP_PROCESSOR_ID` set without `GOOGLE_BAA_ACTIVE=true` → dev warns; runtime gate blocks image OCR (prod hard-fails). | `backend/src/config/index.ts:236`; gate `:401-414` |
-| SendGrid email | yes | No `SENDGRID_API_KEY` → `config.email.enabled=false`; emails are **logged, never sent** (verification URL via `devBox`). Or `SENDGRID_SANDBOX_MODE=true`. | `backend/src/config/index.ts:209`; `emailService.ts:313,376` |
-| Redis (rate-limit store) | yes | `REDIS_URL` unset → in-memory `MemoryStore` fallback. | `backend/src/middleware/rateLimitStore.ts:41,77`; `config/index.ts:186` |
-| **File storage** | **not needed at all** | `STORAGE_BACKEND` defaults to `local` in development (OF-23): uploads are AES-256-GCM-sealed to `backend/.local-storage`, so upload/download/delete work end-to-end with **no GCP**. Set `STORAGE_BACKEND=gcs` only if you specifically want to exercise the bucket path. Requires `PHI_ENCRYPTION_KEY` — without it the app still boots and only storage calls fail, with a pointed message. | `backend/src/config/index.ts:251-256`; `services/storage/localBackend.ts:44-55`; dispatch `storageService.ts:33-44` |
+| Anthropic Claude | yes | `ANTHROPIC_API_KEY` unset → boots; AI routes return data-less. With key set but `ANTHROPIC_BAA_ACTIVE != true`, dev **warns** at boot and the runtime gate blocks Claude calls (prod hard-fails). | `backend/src/config/index.ts:215,220`; gate `:381-394` |
+| Google Document AI OCR | yes | `GCP_PROCESSOR_ID` set without `GOOGLE_BAA_ACTIVE=true` → dev warns; runtime gate blocks image OCR (prod hard-fails). | `backend/src/config/index.ts:210`; gate `:401-414` |
+| SendGrid email | yes | No `SENDGRID_API_KEY` → `config.email.enabled=false`; emails are **logged, never sent** (verification URL via `devBox`). Or `SENDGRID_SANDBOX_MODE=true`. | `backend/src/config/index.ts:183`; `emailService.ts:313,376` |
+| Redis (rate-limit store) | yes | `REDIS_URL` unset → in-memory `MemoryStore` fallback. | `backend/src/middleware/rateLimitStore.ts:41,77`; `config/index.ts:160` |
+| **File storage** | **not needed at all** | `STORAGE_BACKEND` defaults to `local` in development (OF-23): uploads are AES-256-GCM-sealed to `backend/.local-storage`, so upload/download/delete work end-to-end with **no GCP**. Set `STORAGE_BACKEND=gcs` only if you specifically want to exercise the bucket path. Requires `PHI_ENCRYPTION_KEY` — without it the app still boots and only storage calls fail, with a pointed message. | `backend/src/config/index.ts:225-230`; `services/storage/localBackend.ts:44-55`; dispatch `storageService.ts:33-44` |
 | Quest SMART-on-FHIR | yes | Unset creds → "Connect Quest" returns 503. Point `QUEST_FHIR_BASE_URL` at the **dev mock server** `http://localhost:3001/api/v1/mock-fhir/r4`. | `backend/.env.example:289`; mock mounted `app.ts:300-306` |
 
 ### Email verification without SendGrid
@@ -405,14 +405,14 @@ When testing AI features locally, a `503 SERVICE_UNAVAILABLE` on an AI route can
 
 | Var | Default | Source |
 |---|---|---|
-| `AI_DAILY_BUDGET_USD` | `50` (global/day across all users) | `backend/src/config/index.ts:256` |
-| `AI_USER_DAILY_BUDGET_USD` | `5` (per-user/day) | `backend/src/config/index.ts:257` |
+| `AI_DAILY_BUDGET_USD` | `50` (global/day across all users) | `backend/src/config/index.ts:230` |
+| `AI_USER_DAILY_BUDGET_USD` | `5` (per-user/day) | `backend/src/config/index.ts:232` |
 
 `aiSpendGuard` mounts on 8 points across 5 route files and fails closed with a 503 when the budget is exceeded. A NaN/negative value warns and falls back to the default (breaker stays ON) — it does not crash boot.
 
 ### Cross-origin cookies (post-2026-06-01)
 
-If the SPA and API run on different hosts/ports, `COOKIE_SAME_SITE` and `COOKIE_DOMAIN` (M7) change local cookie behavior (`backend/src/config/index.ts:147-148`). `OMH_DEPLOY_ENFORCE_PROD` (RT-H1) is baked into the prod image only (`backend/Dockerfile:54`) and is never set by local `npm run dev`.
+If the SPA and API run on different hosts/ports, `COOKIE_SAME_SITE` and `COOKIE_DOMAIN` (M7) change local cookie behavior (`backend/src/config/index.ts:121-122`). `OMH_DEPLOY_ENFORCE_PROD` (RT-H1) is baked into the prod image only (`backend/Dockerfile:54`) and is never set by local `npm run dev`.
 
 ---
 
@@ -440,15 +440,15 @@ npx prisma migrate reset --force
 | Symptom | Likely cause | Fix | Source |
 |---|---|---|---|
 | `PrismaClientInitializationError: Can't reach database server` | Postgres not running / wrong port / wrong password | `docker ps`; check `DATABASE_URL` (port 5432) | `database.ts:58` |
-| `Missing required environment variable: JWT_ACCESS_SECRET` (or REFRESH) | secret missing/empty — `requireEnv` hard-fails at boot | `openssl rand -base64 32` → `backend/.env` | `config/index.ts:120,124` |
-| `PHI_ENCRYPTION_KEY must be at least 64 hex characters` | key missing / wrong format | `openssl rand -hex 32` | `config/index.ts:439-443` |
-| `AUDIT_LOG_SALT must be set and at least 16 characters` | salt missing | `openssl rand -hex 32` | `config/index.ts:358-367` |
-| `JWT_ACCESS_SECRET is set to a known-weak placeholder value` | using a blocklisted value | generate a real secret | `config/index.ts:315-328` |
+| `Missing required environment variable: JWT_ACCESS_SECRET` (or REFRESH) | secret missing/empty — `requireEnv` hard-fails at boot | `openssl rand -base64 32` → `backend/.env` | `config/index.ts:95,99` |
+| `PHI_ENCRYPTION_KEY must be at least 64 hex characters` | key missing / wrong format | `openssl rand -hex 32` | `config/envSchema.ts:271-280` |
+| `AUDIT_LOG_SALT must be set and at least 16 characters` | salt missing | `openssl rand -hex 32` | `config/envSchema.ts:248-251` |
+| `JWT_ACCESS_SECRET is set to a known-weak placeholder value` | using a blocklisted value | generate a real secret | `config/index.ts:285-298` |
 | `Refusing to start — add FORCE ROW LEVEL SECURITY` | RLS migrations not applied | `npx prisma migrate deploy` | `database.ts:303-305` |
 | `ECONNREFUSED 127.0.0.1:3001` from frontend | backend not started | start backend first | `app.ts:351` |
-| `401` on every request | `JWT_ACCESS_SECRET` differs between token issuance and verification (e.g. edited `.env` mid-session) | restart backend after changing `.env`; re-login | `config/index.ts:120` |
+| `401` on every request | `JWT_ACCESS_SECRET` differs between token issuance and verification (e.g. edited `.env` mid-session) | restart backend after changing `.env`; re-login | `config/index.ts:95` |
 | `403` CSRF mismatch | not sending `X-CSRF-Token` matching the `csrf_token` cookie | re-read the cookie after login; or `DISABLE_CSRF=true` in dev | `app.ts:214-217`, `csrf.ts:159` |
-| `503` on an AI route | AI spend budget hit, not a bug | raise `AI_*_BUDGET_USD` or wait for UTC-day rollover | `config/index.ts:256-257` |
+| `503` on an AI route | AI spend budget hit, not a bug | raise `AI_*_BUDGET_USD` or wait for UTC-day rollover | `config/index.ts:230-232` |
 | Vite port `:5173` in use | port conflict | `npm run dev -- --port 5174` | `package.json:7` |
 | `npm install` fails on Windows ARM64 + Node 24 | native binary incompat | use Node 22 or apply the SWC patch | [`CLAUDE.md`](../CLAUDE.md) |
 
@@ -478,7 +478,7 @@ Pre-commit hygiene is enforced by `husky` + `lint-staged` (`package.json:20,68-7
 
 **Q4. How do you generate a valid `PHI_ENCRYPTION_KEY`?** → `openssl rand -hex 32` (64 hex chars / 256 bits). [§3](#3-environment-setup)
 
-**Q5. Default backend / frontend port?** → Backend 3001 (`config/index.ts:100`); frontend 5173 (Vite). [§5](#5-run)
+**Q5. Default backend / frontend port?** → Backend 3001 (`config/index.ts:81`); frontend 5173 (Vite). [§5](#5-run)
 
 **Q6. Smoke-test sequence for auth + biomarker CRUD?** → register → verify-email → login (capture cookies + CSRF) → POST biomarker → GET list → DELETE by id. [§6](#6-golden-path-smoke-test)
 

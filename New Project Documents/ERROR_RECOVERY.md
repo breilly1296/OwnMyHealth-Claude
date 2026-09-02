@@ -465,9 +465,9 @@ The auth-management exemption is exactly three endpoints — `/auth/refresh`, `/
 ### Playbook: user stuck in a `401` loop
 
 1. The wrapper is **one-shot by design** — `client.ts:308,327` guard on `!isRetry && !isAuthMgmtEndpoint`. A true loop means a caller re-issues the original request without the `isRetry` flag; inspect the caller.
-2. Check `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` rotation: a deploy that rotated secrets invalidates all sessions and `/auth/refresh` will 401 (`config/index.ts:120,124`; see [`ENV_VARS.md`](./ENV_VARS.md)).
+2. Check `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` rotation: a deploy that rotated secrets invalidates all sessions and `/auth/refresh` will 401 (`config/index.ts:95,99`; see [`ENV_VARS.md`](./ENV_VARS.md)).
 3. Check the cross-instance cutoff: `auth.ts:106` rejects any token issued before `users.tokens_valid_after`. A recent logout-all / password change / email change / admin deactivation stamps this — every active access token across all instances goes stale.
-4. Inspect TTLs: `JWT_ACCESS_EXPIRES_SECONDS` (default 900) / `JWT_REFRESH_EXPIRES_SECONDS` (default 604800) (`config/index.ts:121,125`).
+4. Inspect TTLs: `JWT_ACCESS_EXPIRES_SECONDS` (default 900) / `JWT_REFRESH_EXPIRES_SECONDS` (default 604800) (`config/index.ts:95,99`).
 5. Forced resolution: revoke sessions server-side (DB-backed `sessions` table) so the next refresh fails cleanly into hard-logout.
 
 ### Playbook: AI endpoint returning 500 / 503
@@ -567,7 +567,7 @@ A second pass found no additional thrown-but-undocumented codes: every `throw ne
 6. **AI spend budget → status/code/where?** **503 `SERVICE_UNAVAILABLE`** at `aiSpendGuard.ts:54-68` (`!admission.admitted`), not `:42` (store-error log) and not a 429 (§4, §7).
 7. **Which errors audited / where?** `LOGIN_FAILED` (`authController.ts:289,347,356`), `ACCOUNT_LOCKOUT` (`:310,334`), + the table in §8.
 8. **Auto-refresh on 401 / one-shot?** Yes — `client.ts:308,327`, guarded by `!isRetry && !isAuthMgmtEndpoint` (§5, §6).
-9. **`PHI_ENCRYPTION_KEY` rotation mid-session?** Decryption of existing rows fails → the wrapping operation throws → generic **500 `INTERNAL_ERROR`** (e.g., `CONTEXT_ASSEMBLY_FAILED` 500 for AI chat at `aiChatController.ts:177`); no dedicated code. Recovery: never rotate `PHI_ENCRYPTION_KEY` without a re-encryption migration (it derives per-user keys via PBKDF2 — `config/index.ts:428`, `encryption.ts:182`); roll back the key. See [`RUNBOOK.md`](./RUNBOOK.md) and [`SECURITY_STATUS.md`](./SECURITY_STATUS.md).
+9. **`PHI_ENCRYPTION_KEY` rotation mid-session?** Decryption of existing rows fails → the wrapping operation throws → generic **500 `INTERNAL_ERROR`** (e.g., `CONTEXT_ASSEMBLY_FAILED` 500 for AI chat at `aiChatController.ts:177`); no dedicated code. Recovery: never rotate `PHI_ENCRYPTION_KEY` without a re-encryption migration (it derives per-user keys via PBKDF2 — `config/envSchema.ts:224-233`, `encryption.ts:182`); roll back the key. See [`RUNBOOK.md`](./RUNBOOK.md) and [`SECURITY_STATUS.md`](./SECURITY_STATUS.md).
 10. **No/invalid auth on a protected endpoint?** **401 `UNAUTHORIZED`** at `auth.ts:83` (missing) / `:124,126` (expired/invalid).
 11. **Demo blocked mutation?** **403 `FORBIDDEN`** — `demoProtection.ts` → `ForbiddenError` (e.g., `:170` for AI, `:73` for admin) (§4).
 12. **Generic 403 vs plan-limit 403?** `isPlanLimitError()` checks `code === 'PLAN_LIMIT_EXCEEDED'` + presence of `planLimit` (`client.ts:55-62`) (§3(d), §4).

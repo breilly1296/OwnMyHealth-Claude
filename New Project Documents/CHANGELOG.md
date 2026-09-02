@@ -20,7 +20,7 @@ This document is a reference. Every non-trivial claim cites `file:line` or a PR.
 - **Project posture: sandbox, no GCP.** GCP billing on project `#1046989989964` was disabled ~2026-07-12 (verified: deploys fail at image push), suspending the Cloud Run backend, Cloud SQL prod DB, and GCS buckets. No deployment target, no real users; the declared assumption is founder/test data only. Recorded with hard reactivation triggers in [`OPEN_FINDINGS.md` §Posture](./OPEN_FINDINGS.md). Findings that only exist when deployed moved to **Dormant (launch checklist)**, each carrying the severity it re-acquires at launch (#228, `86d2b03`).
 
 ### Added
-- **Pluggable file-storage backend (OF-23)** — `storageService.ts` became a facade selecting `storage/gcsBackend.ts` or `storage/localBackend.ts` from `config.storage.backend` (`storageService.ts:33-44`). The new local backend seals every blob AES-256-GCM with the **master** `PHI_ENCRYPTION_KEY` in an `OMHL`-magic envelope, writes tmp-then-rename at mode `0600`, and validates key shape plus `path.resolve` containment so a corrupted DB key cannot escape the root (`localBackend.ts:38-42,65-74,97-103`). New env: `STORAGE_BACKEND` (`gcs`/`local`, default `local` in development) and `LOCAL_STORAGE_DIR`. `config/index.ts:349` refuses `local` in production/staging — Cloud Run disks are ephemeral and must not hold PHI files. **Effect: upload/download/delete now work with zero GCP credentials** (#229, `5e067db`).
+- **Pluggable file-storage backend (OF-23)** — `storageService.ts` became a facade selecting `storage/gcsBackend.ts` or `storage/localBackend.ts` from `config.storage.backend` (`storageService.ts:33-44`). The new local backend seals every blob AES-256-GCM with the **master** `PHI_ENCRYPTION_KEY` in an `OMHL`-magic envelope, writes tmp-then-rename at mode `0600`, and validates key shape plus `path.resolve` containment so a corrupted DB key cannot escape the root (`localBackend.ts:38-42,65-74,97-103`). New env: `STORAGE_BACKEND` (`gcs`/`local`, default `local` in development) and `LOCAL_STORAGE_DIR`. `config/envSchema.ts:236-245` refuses `local` in production/staging — Cloud Run disks are ephemeral and must not hold PHI files. **Effect: upload/download/delete now work with zero GCP credentials** (#229, `5e067db`).
 - `New Project Documents/OPEN_FINDINGS.md` reorganized as the single authoritative ledger; `Go-To-Market/` pack and `analysis/codebase-scrutiny-2026-07/` added (#230, `81a67d7`).
 
 ### Fixed
@@ -105,7 +105,7 @@ Nine PRs integrated via `release/security-ux-2026-06-15`, fast-forwarded to `mas
 
 ### Security
 
-- **Cross-instance & session-cookie hardening (#174, `b06756d`)** — `SameSite=None` now forces `Secure`; the `csrf_token` cookie is cleared on logout (previously survived) and its lifetime is tied to the refresh-token lifetime; dead `generateToken`/`verifyToken` helpers removed (M7/L26/L22). `secure`/`sameSite` are resolved together at `backend/src/config/index.ts:88-95,138-147`; `clearAuthCookies` clears `csrf_token` at `backend/src/controllers/authController.ts:143-153`.
+- **Cross-instance & session-cookie hardening (#174, `b06756d`)** — `SameSite=None` now forces `Secure`; the `csrf_token` cookie is cleared on logout (previously survived) and its lifetime is tied to the refresh-token lifetime; dead `generateToken`/`verifyToken` helpers removed (M7/L26/L22). `secure`/`sameSite` are resolved together at `backend/src/config/index.ts:81-81`; `clearAuthCookies` clears `csrf_token` at `backend/src/controllers/authController.ts:143-153`.
 - **RLS provider-consent immutability + audit-insert tightening (#175, `3880ee4`; migration `20260615_provider_consent_immutable_audit_insert_check`)** — a `BEFORE UPDATE` trigger `provider_patients_guard_consent()` restores the four consent columns (`can_view_biomarkers/insurance/health_needs`, `can_edit_data`) unless the writer is the patient or admin (L23); `audit_logs_insert` `WITH CHECK` changed from `(true)` to `(user_id = current_user_id() OR is_admin_session() OR current_user_id() IS NULL)` so audit rows cannot be forged to an arbitrary user (L40). Live-PG validated.
 
   ```sql
@@ -234,7 +234,7 @@ The 2026-06-13 16-dimension teardown (`PROJECT_TEARDOWN_2026-06-13.md`, regenera
 ### Added
 
 - **Verified email-change flow (#133 `ca0024b`, #134 `13db267`; migration `20260601_add_email_change`)** — request → confirm; adds `users.pending_email`, `email_change_token`, `email_change_expires` (`migration.sql:7-12`). #134 ensures the one-time confirmation fires exactly once. Stamps `tokens_valid_after` on success (cross-instance logout). See [Auth/session facts](#).
-- **Quest FHIR / SMART-on-FHIR lab connect (#115 `1ecd13a`, #119 `0584956`; migration `20260418_add_lab_connections`)** — SMART App Launch OAuth 2.0 + PKCE (S256) lab sync. Code: `backend/src/routes/fhirRoutes.ts`, `fhirController.ts`, `backend/src/services/fhir/` (`fhirClient`, `labSyncService`, `loincMapper`, `smartAuth`, `urlSafety`), Prisma `LabConnection` model. Env vars `QUEST_FHIR_CLIENT_ID/SECRET/BASE_URL/REDIRECT_URI/SUCCESS_REDIRECT/AUTH_HOSTS` (`backend/src/config/index.ts:266-280`). SSRF hardening landed earlier in #110 (closes finding #26). See [`ENV_VARS.md`](./ENV_VARS.md).
+- **Quest FHIR / SMART-on-FHIR lab connect (#115 `1ecd13a`, #119 `0584956`; migration `20260418_add_lab_connections`)** — SMART App Launch OAuth 2.0 + PKCE (S256) lab sync. Code: `backend/src/routes/fhirRoutes.ts`, `fhirController.ts`, `backend/src/services/fhir/` (`fhirClient`, `labSyncService`, `loincMapper`, `smartAuth`, `urlSafety`), Prisma `LabConnection` model. Env vars `QUEST_FHIR_CLIENT_ID/SECRET/BASE_URL/REDIRECT_URI/SUCCESS_REDIRECT/AUTH_HOSTS` (`backend/src/config/index.ts:241-254`). SSRF hardening landed earlier in #110 (closes finding #26). See [`ENV_VARS.md`](./ENV_VARS.md).
 - **Doctor data export (#114, `ec50502`)** — patient-driven export of health data for a provider.
 - **Provider/Admin UI + RLS coverage (#128 `fa7c50c`, #129 `24f4a29`, #130 `a65570e`, #132 `3d57540`)** — complete provider/admin UI wiring, provider-admin UI test coverage, an RLS provider-matrix test suite, and a PDF report-generator test.
 
@@ -250,7 +250,7 @@ The 2026-06-13 16-dimension teardown (`PROJECT_TEARDOWN_2026-06-13.md`, regenera
 ### Infrastructure
 
 - **Optional shared Redis rate-limit store (#125, `b602156`; PR squash `d72651c`)** — `backend/src/middleware/rateLimitStore.ts` (Redis via `REDIS_URL`, in-memory fallback); 8 named limiters in `rateLimiter.ts`. Audit finding #37.
-- **Cloud Scheduler-driven audit retention cleanup (#126 `b0..`, squash `d0939f3`)** — behind `AUDIT_CLEANUP_TOKEN` (`backend/src/config/index.ts:196`). Audit finding #38.
+- **Cloud Scheduler-driven audit retention cleanup (#126 `b0..`, squash `d0939f3`)** — behind `AUDIT_CLEANUP_TOKEN` (`backend/src/config/index.ts:170`). Audit finding #38.
 - **Provisioning runbook (#127 `8a0e616`, #37/#38 docs `ad536b2`)** — Redis rate-limiting + Cloud Scheduler retention provisioning. See [`RUNBOOK.md`](./RUNBOOK.md).
 - **Colocated backend tests in CI (#117, `6816b6a`)**, **CSV export hardening (#118, `ea5647c`)**, **scheduler plan-expiry dedup (#120, `da38e93`)**, **audit-log tx atomicity (#122, `4ed7f00`)**, **modal/dropdown a11y (#124, `654be60`)**, **insurance UI medium bugs (#121, `b6c7ad5`)**, **pdf-parse typing pin (#123, `afc95d2`)**.
 
@@ -272,15 +272,15 @@ The 2026-06-13 16-dimension teardown (`PROJECT_TEARDOWN_2026-06-13.md`, regenera
 - **C-1..C-8 critical security batch** — the early-2026 hardening line, all verifiable in code:
   - **C-1 RLS via transaction-scoped `SET LOCAL` (#30, `9727492`)** — `set_config` runs inside transactions so `SET LOCAL` scope survives connection reuse; `withRLSTransaction`/`withRLSContext` in `backend/src/services/database.ts`. **No user-visible UI change; PHI isolation hardened.** See [`SECURITY_STATUS.md`](./SECURITY_STATUS.md).
   - **C-2 encrypt audit-log system salt at rest (#32, `f6bdc9a`)**.
-  - **C-3 JWT secret fallbacks removed (#33, `2808b97`)** — `JWT_ACCESS_SECRET`/`JWT_REFRESH_SECRET` have no fallback, ever (`backend/src/config/index.ts:120,124`).
-  - **C-4 reject insecure PHI encryption key in all environments (#34, `ea67ccb`)** — `PHI_ENCRYPTION_KEY` format-checked (`config/index.ts:436-459`).
+  - **C-3 JWT secret fallbacks removed (#33, `2808b97`)** — `JWT_ACCESS_SECRET`/`JWT_REFRESH_SECRET` have no fallback, ever (`backend/src/config/index.ts:95,99`).
+  - **C-4 reject insecure PHI encryption key in all environments (#34, `ea67ccb`)** — `PHI_ENCRYPTION_KEY` format-checked (`config/envSchema.ts:271-280`).
   - **C-5 bump jspdf to close CVE-2026-31938 (#36, `4a08802`)**.
   - **C-6 delete GCS objects on account/data deletion (#37, `0f7970a`)**.
   - **C-7 PHI minimization before Claude API calls (#39, `8c19438`)**.
   - **C-8 RLS runtime context across pre-auth/admin/provider paths (#40 `65f9ffb`, #41 `a648eb8`, #42 `4fa6460`, #43 `74af20e`, #76 `ca8b2c0`)** — wraps `auditService.initialize`, cross-user `ProviderPatient` writes, `authService`/`userEncryption` pre-auth paths, and `adminRoutes`/`auditLog`/users-by-email in RLS context; prepares the audit salt in env for the RLS role cutover.
 - **FHIR SSRF + credential-exfiltration block (#110 `5d76cd0`, squash `4ead894`)** — `backend/src/services/fhir/urlSafety.ts` `assertAllowedFhirUrl` enforces host-allowlist + https-for-public + blocks `169.254.169.254` (closes finding #26).
-- **Document AI BAA gate (#111 `57a4736`, squash `b0ac61c`)** — Google Document AI OCR gated behind `GOOGLE_BAA_ACTIVE` (`config/index.ts:401-414`).
-- **Anthropic BAA activated (#35, `2bd7e36`, 2026-04-16)** — `ANTHROPIC_BAA_ACTIVE` toggled on; PHI-in-prompts flow compliant. Prod hard-fails if `ANTHROPIC_API_KEY` is set while the flag is unset (`config/index.ts:381-394`). See [`HIPAA_CHECKLIST.md`](./HIPAA_CHECKLIST.md).
+- **Document AI BAA gate (#111 `57a4736`, squash `b0ac61c`)** — Google Document AI OCR gated behind `GOOGLE_BAA_ACTIVE` (`config/envSchema.ts:203-223`).
+- **Anthropic BAA activated (#35, `2bd7e36`, 2026-04-16)** — `ANTHROPIC_BAA_ACTIVE` toggled on; PHI-in-prompts flow compliant. Prod hard-fails if `ANTHROPIC_API_KEY` is set while the flag is unset (`config/envSchema.ts:203-223`). See [`HIPAA_CHECKLIST.md`](./HIPAA_CHECKLIST.md).
 - **Auth/registration enumeration hardening (#18 `db4289b`/`067f2fd`, #113 `c9781bc`, #116 `a7ac84b`)** — equalized register timing on the existing-email path and stopped leaking account existence on login/registration.
 - **CI secret scanning (#112, `cd42dae`)** — gitleaks in CI.
 - **Audit fail-closed on value-encryption error (#28, `5c7023a`)** — no `[ENCRYPTION_FAILED]` sentinel.
@@ -503,7 +503,7 @@ A commit that fails any CI stage is never built, migrated, staged, or promoted.
 
 1. **Cutoff date of the previous changelog entry?** → None — this is the first generated CHANGELOG; cutoff is git-history start `1e4a167` (2025-11-26) / `0c6c022` "Initial production-ready release" (2025-12-03). See the header.
 2. **What shipped in PR #30, and its user-visible impact?** → C-1: RLS enforced via transaction-scoped `SET LOCAL` (`backend/src/services/database.ts`). **No user-visible UI change; PHI isolation hardened.** ([2026-05-29 entry](#deploy-2026-05-29--security-batch--fhir-ssrf--features-prs-103112-plus-mid-history-feature-prs), PR table).
-3. **When was the Anthropic BAA activated?** → **2026-04-16** (PR #35, `ANTHROPIC_BAA_ACTIVE` on; prod hard-fails if the API key is set while the flag is unset, `config/index.ts:381-394`).
+3. **When was the Anthropic BAA activated?** → **2026-04-16** (PR #35, `ANTHROPIC_BAA_ACTIVE` on; prod hard-fails if the API key is set while the flag is unset, `config/envSchema.ts:203-223`).
 4. **Which changes are breaking?** → #75/`20260423_drop_dna_genetics` (DNA/Genetics models dropped) and #179/`20260615_drop_legacy_audit_metadata` (plaintext audit-metadata column dropped, **irreversible**). Both flagged "yes" in the PR table.
 5. **How many PRs merged since the cutoff?** → ≈110 merged across the #1–#182 range (with documented unused/closed gaps); see [Statistics](#statistics).
 6. **Which migrations added/removed fields, and do users see a schema effect?** → See [Migrations → user-visible schema effects](#migrations--user-visible-schema-effects). Visible: email-change, lab-connections, onboarding/plan, notification prefs, DNA-removal, consent-immutability. Transparent: all `*_encrypted` additions, FORCE RLS, token tables.

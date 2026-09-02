@@ -133,7 +133,7 @@ The CI/CD pipeline is in strong shape: SHA-pinned actions, least-privilege `GITH
 - [x] `apk update && apk upgrade` patches base CVEs in the production stage — `Dockerfile:56` (reproducibility tradeoff noted as F-3).
 - [x] `HEALTHCHECK` defined (wget `/health`) — `Dockerfile:83-84`.
 - [x] Header names the correct target ("GCP Cloud Run deployment", no stale AWS ECS) — `Dockerfile:1-2`.
-- [x] RT-H1 security tier baked in — `ENV NODE_ENV=production` + `ENV OMH_DEPLOY_ENFORCE_PROD=true` (`Dockerfile:53-54`); the boot hard-fail is real at `backend/src/config/index.ts:53-60` (throws if `OMH_DEPLOY_ENFORCE_PROD=true` and NODE_ENV resolves to the dev tier); deploy also sets `NODE_ENV=production` via `--update-env-vars` (`deploy.yml:190`).
+- [x] RT-H1 security tier baked in — `ENV NODE_ENV=production` + `ENV OMH_DEPLOY_ENFORCE_PROD=true` (`Dockerfile:53-54`); the boot hard-fail is real at `backend/src/config/index.ts:81-81` (throws if `OMH_DEPLOY_ENFORCE_PROD=true` and NODE_ENV resolves to the dev tier); deploy also sets `NODE_ENV=production` via `--update-env-vars` (`deploy.yml:190`).
 
 ### .dockerignore Coverage (backend file is the one that applies to the image)
 - [x] `.env`, `.env.local`, `.env.*.local` excluded — `backend/.dockerignore:10-12` (and root `.dockerignore:10-12`).

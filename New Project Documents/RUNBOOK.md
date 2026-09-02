@@ -57,10 +57,10 @@ This doc passes the five `_doc-quality.md` tests (question-answering, path-and-l
 | Property | Local | Staging | Prod | Source |
 |---|---|---|---|---|
 | Branch | (any) | `staging` | `main` / `master` | `deploy-staging.yml:4`, `deploy.yml:17` |
-| `NODE_ENV` | `development` (default) | `staging` | `production` | `config/index.ts:34-36`, `docs/STAGING.md:53` |
+| `NODE_ENV` | `development` (default) | `staging` | `production` | `config/index.ts:80-80`, `docs/STAGING.md:53` |
 | Deploy trigger | manual (`npm run dev`) | push to `staging` → `deploy-staging.yml` | push to `main`/`master` → `deploy.yml` (canary → smoke → promote) | workflows |
-| Frontend URL | `http://localhost:5173` | `https://staging.ownmyhealth.io` | `https://ownmyhealth.io` / `https://app.ownmyhealth.io` | `config/index.ts:153`, `docs/STAGING.md:12`, `app.ts:65-68` |
-| Backend URL | `http://localhost:3001` | `https://api-staging.ownmyhealth.io` | `https://api.ownmyhealth.io` | `config/index.ts:41`, `deploy-staging.yml:73`, `deploy.yml:176` |
+| Frontend URL | `http://localhost:5173` | `https://staging.ownmyhealth.io` | `https://ownmyhealth.io` / `https://app.ownmyhealth.io` | `config/index.ts:127`, `docs/STAGING.md:12`, `app.ts:65-68` |
+| Backend URL | `http://localhost:3001` | `https://api-staging.ownmyhealth.io` | `https://api.ownmyhealth.io` | `config/index.ts:80`, `deploy-staging.yml:73`, `deploy.yml:176` |
 | GCP project | n/a | `ownmyhealth-prod` | `ownmyhealth-prod` | `deploy-staging.yml:15`, `deploy.yml:21` |
 | Cloud Run service | n/a | `ownmyhealth-backend-staging` | `ownmyhealth-backend` | workflows |
 | Frontend bucket | n/a | `ownmyhealth-frontend-staging` | `ownmyhealth-frontend` | workflows |
@@ -68,7 +68,7 @@ This doc passes the five `_doc-quality.md` tests (question-answering, path-and-l
 | Database name | `ownmyhealth_dev` (dev convention) | `ownmyhealth_staging` | `ownmyhealth` (per `docs/STAGING.md:16`) / `verifymyprovider` (per CLAUDE.md) — reconcile in GCP | `docs/STAGING.md:16,77`, CLAUDE.md |
 | Service account | n/a | uses `GCP_SA_KEY` secret | uses `GCP_SA_KEY` secret | `deploy.yml:43`, `deploy-staging.yml:31` |
 
-**Staging carveouts vs prod** (`config/index.ts:31-36`, `docs/STAGING.md:50-58`): Claude calls blocked (`ANTHROPIC_BAA_ACTIVE=false`), SendGrid sandboxed (no real email), demo account allowed. Staging is otherwise production-like (same CORS/encryption validation in `config/index.ts:341`).
+**Staging carveouts vs prod** (`config/index.ts:80-80`, `docs/STAGING.md:50-58`): Claude calls blocked (`ANTHROPIC_BAA_ACTIVE=false`), SendGrid sandboxed (no real email), demo account allowed. Staging is otherwise production-like (same CORS/encryption validation in `config/envSchema.ts:236-245`).
 
 > Note: `docs/STAGING.md:16` lists the **prod** DB as `ownmyhealth` while project memory (CLAUDE.md) records `verifymyprovider`. These conflict; the live Cloud Run `DATABASE_URL` secret is authoritative. Logged in [§Prompt drift log](#prompt-drift-log).
 
@@ -397,18 +397,18 @@ Prod + staging secrets live in **GCP Secret Manager** (staging variants use a `-
 
 | Secret env var | Consumer (file:line) | Update / rotate notes |
 |---|---|---|
-| `JWT_ACCESS_SECRET` | `config/index.ts:61` (signs access tokens) | `requireEnv` — boot fails if unset; min 32 chars (`:264`). Rotating invalidates all access tokens. |
-| `JWT_REFRESH_SECRET` | `config/index.ts:65` (signs refresh tokens) | Same; rotating logs everyone out at next refresh. |
-| `PHI_ENCRYPTION_KEY` | `config/index.ts:355`; `encryption.ts` (PHI cipher) | 64 hex chars, prod-validated (`:358-369`). **Load-bearing — see [§8.3](#83-rotating-phi_encryption_key-load-bearing).** |
-| `AUDIT_LOG_SALT` | `config/index.ts:54,284` (audit-log PHI salt) | Min 16 chars; boot **hard-fails** if unset/short (`:284-293`). **Rotating destroys all historic audit-log decryptability — see [§8.4](#84-audit_log_salt--do-not-rotate-casually).** |
-| `ANTHROPIC_API_KEY` | `config/index.ts:181` | Optional; if set, prod also requires `ANTHROPIC_BAA_ACTIVE=true` (`:300-306`) or boot fails. |
-| `ANTHROPIC_BAA_ACTIVE` | `config/index.ts:185`; gate in `claudeExtraction.ts:106` | `"true"` asserts a signed BAA. Toggling it is the 2026-04-17 pinning-gotcha case. |
-| `SENDGRID_API_KEY` | `config/index.ts:150` | Optional; absence disables email (warn at `:434`). |
-| `REDIS_URL` | `config/index.ts:126`; `rateLimitStore.ts:33` | Optional; enables shared rate-limit store — see [§12](#12-redis-rate-limit-store). |
-| `AUDIT_CLEANUP_TOKEN` | `config/index.ts:136`; `internalRoutes.ts:43` | Optional; enables Cloud Scheduler audit cleanup — see [§11](#11-cloud-scheduler--internal-endpoint). |
-| `QUEST_FHIR_CLIENT_ID` / `_CLIENT_SECRET` / `_BASE_URL` / `_REDIRECT_URI` / `_SUCCESS_REDIRECT` / `_AUTH_HOSTS` | `config/index.ts:206-223` | Optional; Quest SMART-on-FHIR. Feature off unless `clientId` set. |
-| `GCS_BUCKET_NAME` | `config/index.ts:168`; prod hard-fail if unset (`:399-405`) | Names the PHI uploads bucket (`ownmyhealth-user-files`). |
-| `GOOGLE_BAA_ACTIVE` | `config/index.ts:176` | `"true"` to allow Document AI OCR; prod boot fails if `GCP_PROCESSOR_ID` set but flag unset (`:320-333`). |
+| `JWT_ACCESS_SECRET` | `config/envSchema.ts:192-200` (signs access tokens) | `requireEnv` — boot fails if unset; min 32 chars (`:264`). Rotating invalidates all access tokens. |
+| `JWT_REFRESH_SECRET` | `config/index.ts:81` (signs refresh tokens) | Same; rotating logs everyone out at next refresh. |
+| `PHI_ENCRYPTION_KEY` | `config/envSchema.ts:248-251`; `encryption.ts` (PHI cipher) | 64 hex chars, prod-validated (`:358-369`). **Load-bearing — see [§8.3](#83-rotating-phi_encryption_key-load-bearing).** |
+| `AUDIT_LOG_SALT` | `config/envSchema.ts:192-200` (audit-log PHI salt) | Min 16 chars; boot **hard-fails** if unset/short (`:284-293`). **Rotating destroys all historic audit-log decryptability — see [§8.4](#84-audit_log_salt--do-not-rotate-casually).** |
+| `ANTHROPIC_API_KEY` | `config/index.ts:155` | Optional; if set, prod also requires `ANTHROPIC_BAA_ACTIVE=true` (`:300-306`) or boot fails. |
+| `ANTHROPIC_BAA_ACTIVE` | `config/index.ts:159`; gate in `claudeExtraction.ts:106` | `"true"` asserts a signed BAA. Toggling it is the 2026-04-17 pinning-gotcha case. |
+| `SENDGRID_API_KEY` | `config/index.ts:124` | Optional; absence disables email (warn at `:434`). |
+| `REDIS_URL` | `config/index.ts:100`; `rateLimitStore.ts:33` | Optional; enables shared rate-limit store — see [§12](#12-redis-rate-limit-store). |
+| `AUDIT_CLEANUP_TOKEN` | `config/index.ts:110`; `internalRoutes.ts:43` | Optional; enables Cloud Scheduler audit cleanup — see [§11](#11-cloud-scheduler--internal-endpoint). |
+| `QUEST_FHIR_CLIENT_ID` / `_CLIENT_SECRET` / `_BASE_URL` / `_REDIRECT_URI` / `_SUCCESS_REDIRECT` / `_AUTH_HOSTS` | `config/index.ts:180-197` | Optional; Quest SMART-on-FHIR. Feature off unless `clientId` set. |
+| `GCS_BUCKET_NAME` | `config/index.ts:142`; prod hard-fail if unset (`:399-405`) | Names the PHI uploads bucket (`ownmyhealth-user-files`). |
+| `GOOGLE_BAA_ACTIVE` | `config/index.ts:150` | `"true"` to allow Document AI OCR; prod boot fails if `GCP_PROCESSOR_ID` set but flag unset (`:320-333`). |
 
 Full env reference: [`ENV_VARS.md`](./ENV_VARS.md).
 
@@ -447,24 +447,26 @@ gcloud run services update-traffic ownmyhealth-backend \
 
 ### 8.4 `AUDIT_LOG_SALT` — do not rotate casually
 
-`AUDIT_LOG_SALT` salts the AES key for audit-log PHI snapshots (`previousValueEncrypted`/`newValueEncrypted`). Audit logs are retained 7 years and survive account deletion, so the salt **must be stable for the life of the data**. Two hard rules from `config/index.ts:279-293`:
+`AUDIT_LOG_SALT` salts the AES key for audit-log PHI snapshots (`previousValueEncrypted`/`newValueEncrypted`). Audit logs are retained 7 years and survive account deletion, so the salt **must be stable for the life of the data**. Two hard rules from `config/envSchema.ts:224-233` (evaluated with every other boot rule and reported together — Tier 1 item 6):
 
 ```ts
-// Source: backend/src/config/index.ts:284-293
-const MIN_AUDIT_SALT_LENGTH = 16;
-if (!config.auditSalt || config.auditSalt.length < MIN_AUDIT_SALT_LENGTH) {
-  throw new Error(
-    `AUDIT_LOG_SALT must be set and at least ${MIN_AUDIT_SALT_LENGTH} characters. ` +
-    `Historic audit logs are encrypted with this salt — rotating it breaks decryption. ` +
-    ...
-  );
-}
+// Source: backend/src/config/envSchema.ts:224-233
+  if (!isSet(env.AUDIT_LOG_SALT) || env.AUDIT_LOG_SALT.length < MIN_AUDIT_SALT_LENGTH) {
+    error(
+      'AUDIT_LOG_SALT',
+      `AUDIT_LOG_SALT must be set and at least ${MIN_AUDIT_SALT_LENGTH} characters. ` +
+        'Historic audit logs are encrypted with this salt — rotating it breaks decryption. ' +
+        'For new environments, generate with: openssl rand -hex 32. ' +
+        'For existing production envs, extract the plaintext salt from ' +
+        'system_config.audit_encryption_salt (decrypt with PHI_ENCRYPTION_KEY) before setting AUDIT_LOG_SALT.'
+    );
+  }
 ```
 
 - Boot **hard-fails** if unset or shorter than 16 chars — so a missing salt is a crash-loop, not a silent error.
 - Rotating it makes **every pre-existing audit log's PHI undecryptable**.
 
-**Migration path for existing prod** (`config/index.ts:46-54`, `:289-291`): the historic salt is stored encrypted in `system_config.audit_encryption_salt`. Extract it (decrypt with `PHI_ENCRYPTION_KEY`) and write that *exact plaintext* into `AUDIT_LOG_SALT` in Secret Manager before deploying the env-var-based code. Procedure: `docs/STAGING.md` "Audit salt migration" referenced from `config/index.ts:51-52`, and the C-8 cutover context in `docs/c-8-part-c-runbook.md`.
+**Migration path for existing prod** (`config/index.ts:81-81`, `:289-291`): the historic salt is stored encrypted in `system_config.audit_encryption_salt`. Extract it (decrypt with `PHI_ENCRYPTION_KEY`) and write that *exact plaintext* into `AUDIT_LOG_SALT` in Secret Manager before deploying the env-var-based code. Procedure: `docs/STAGING.md` "Audit salt migration" referenced from `config/index.ts:81-81`, and the C-8 cutover context in `docs/c-8-part-c-runbook.md`.
 
 ---
 
@@ -611,7 +613,7 @@ A `401` means header/secret mismatch; a `404` means `AUDIT_CLEANUP_TOKEN` isn't 
 
 Eight named rate limiters live in `rateLimiter.ts` (`standardLimiter:17`, `authLimiter:37`, `strictAuthLimiter:53`, `uploadLimiter:76`, `sensitiveLimiter:92`, `aiLimiter:108`, `providerAccessRequestLimiter:133`, `bulkOperationLimiter:157`). By default they use express-rate-limit's per-instance `MemoryStore`, so on Cloud Run the effective ceiling is N×limit across N instances (`rateLimitStore.ts:1-14`) — bounded today by `--max-instances=3` (`deploy.yml:88`).
 
-**Setting `REDIS_URL`** switches all limiters to a **shared Memorystore Redis store** so counters are consistent across instances (`config/index.ts:121-127`, `rateLimitStore.ts:32-64`):
+**Setting `REDIS_URL`** switches all limiters to a **shared Memorystore Redis store** so counters are consistent across instances (`config/index.ts:95-102`, `rateLimitStore.ts:32-64`):
 
 ```ts
 // Source: backend/src/middleware/rateLimitStore.ts (intervening lines elided)
@@ -658,7 +660,7 @@ Confirm boot log `✓ Rate limiters using shared Redis store` (`rateLimitStore.t
 
 **Symptoms**: every request returns 401 across all users; logs show `JsonWebTokenError: invalid signature`.
 
-**Likely cause**: `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` rotated but the running revision didn't pick up the new value, or a new revision didn't receive traffic (pinning gotcha §6.2). Note: both go through `requireEnv` (`config/index.ts:61,65`), so a *missing* secret is a **boot crash-loop**, a distinct signal from `invalid signature`.
+**Likely cause**: `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` rotated but the running revision didn't pick up the new value, or a new revision didn't receive traffic (pinning gotcha §6.2). Note: both go through `requireEnv` (`config/envSchema.ts:192-200`), so a *missing* secret is a **boot crash-loop**, a distinct signal from `invalid signature`.
 
 **Diagnosis**:
 1. `gcloud run services describe ownmyhealth-backend --region=us-central1 --project=ownmyhealth-prod --format='value(status.latestReadyRevisionName, status.latestCreatedRevisionName, spec.traffic)'`
@@ -691,7 +693,7 @@ Confirm boot log `✓ Rate limiters using shared Redis store` (`rateLimitStore.t
 **Symptoms**: AI features (biomarker guidance, SBC/lab extraction, cost analysis) fail. If `ANTHROPIC_BAA_ACTIVE` is not `"true"`, the runtime gate throws *before* any Claude call (`claudeExtraction.ts:106-110`).
 
 **Diagnosis**:
-1. Confirm BAA flag: `gcloud run services describe ownmyhealth-backend … --format='value(spec.template.spec.containers[0].env)'` → look for `ANTHROPIC_BAA_ACTIVE=true`. Prod **won't boot** with `ANTHROPIC_API_KEY` set but flag false (`config/index.ts:300-306`).
+1. Confirm BAA flag: `gcloud run services describe ownmyhealth-backend … --format='value(spec.template.spec.containers[0].env)'` → look for `ANTHROPIC_BAA_ACTIVE=true`. Prod **won't boot** with `ANTHROPIC_API_KEY` set but flag false (`config/index.ts:271-276`).
 2. If the flag was just flipped and AI still fails: check the pinning gotcha (this is exactly the 2026-04-17 incident — `cloud-run-env-update-pinning.md`). **(proven)**
 3. If Anthropic itself is down: logs show upstream 5xx/timeouts from the SDK.
 
@@ -715,7 +717,7 @@ Confirm boot log `✓ Rate limiters using shared Redis store` (`rateLimitStore.t
 
 ### Playbook: GCS outage / bucket-permission error
 
-**Symptoms**: lab-report / SBC uploads and signed-URL downloads fail; logs reference `ownmyhealth-user-files` (`config/index.ts:168`). Prod boot hard-fails if `GCS_BUCKET_NAME` is unset (`config/index.ts:399-405`).
+**Symptoms**: lab-report / SBC uploads and signed-URL downloads fail; logs reference `ownmyhealth-user-files` (`config/index.ts:142`). Prod boot hard-fails if `GCS_BUCKET_NAME` is unset (`config/envSchema.ts:203-223`).
 
 **Diagnosis (derived)**:
 1. `gsutil ls gs://ownmyhealth-user-files/` as the Cloud Run runtime SA → permission error ⇒ IAM regression.
@@ -734,7 +736,7 @@ Confirm boot log `✓ Rate limiters using shared Redis store` (`rateLimitStore.t
 
 **Diagnosis (derived)**:
 1. Grep logs for `labSync` / FHIR errors; check `LabConnection.syncError`.
-2. Verify `QUEST_FHIR_*` config present (`config/index.ts:206-223`); if `clientId` unset the feature is simply off.
+2. Verify `QUEST_FHIR_*` config present (`config/index.ts:180-197`); if `clientId` unset the feature is simply off.
 
 **Remediation (derived)**:
 1. Revoked/expired token: the user must **re-connect** Quest (re-runs the OAuth handshake in `fhir/smartAuth.ts`); a revoked token cannot be programmatically restored. Account deletion revokes via `revokeAllUserConnections` (`labSyncService.ts:424-427`).
@@ -767,7 +769,7 @@ Confirm boot log `✓ Rate limiters using shared Redis store` (`rateLimitStore.t
 **Symptoms**: spike in `jsonPayload.code="RATE_LIMIT_EXCEEDED"` (§9); elevated 429s; one IP/user dominating logs.
 
 **Remediation (derived)**:
-1. Tighten the relevant limiter (`rateLimiter.ts`) or lower `RATE_LIMIT_MAX_REQUESTS` (`config/index.ts:118`) — env update + §6.2.
+1. Tighten the relevant limiter (`rateLimiter.ts`) or lower `RATE_LIMIT_MAX_REQUESTS` (`config/index.ts:92`) — env update + §6.2.
 2. For consistent multi-instance enforcement, enable `REDIS_URL` (§12) so a single abuser can't get N× the limit.
 3. Block at the edge: Cloud Armor / load-balancer rule on the offending IP. TBD (external: no Cloud Armor policy or external HTTPS load balancer is defined in any repo file — Cloud Run is hit directly; provision a load balancer + Cloud Armor policy in the GCP Console for project `ownmyhealth-prod`, then record the IP-deny-rule command here).
 4. `trust proxy` is on (`app.ts:120`) so `req.ip` is the real client IP for limiting/audit.

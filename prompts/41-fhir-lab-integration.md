@@ -32,7 +32,7 @@ updated: 2026-09-01
 - `src/components/settings/LabConnectionsSection.tsx` (Lab Connections UI — OAuth-marker handling on mount, connect/sync/disconnect flows)
 - `backend/prisma/schema.prisma` (`LabConnection` model at `schema.prisma:755`; `DataSourceType` enum at `schema.prisma:586` (`API_IMPORT` at `:591`); `Biomarker.sourceType` at `schema.prisma:194`)
 - `backend/prisma/migrations/20260418_add_lab_connections/migration.sql` (table DDL + RLS policies `lab_connections_select/insert_own/update/delete_own`)
-- `backend/src/config/index.ts` (`config.quest` at `config/index.ts:265` — `QUEST_FHIR_CLIENT_ID`, `QUEST_FHIR_CLIENT_SECRET`, `QUEST_FHIR_BASE_URL`, `QUEST_FHIR_REDIRECT_URI`, `QUEST_FHIR_SUCCESS_REDIRECT`, `QUEST_FHIR_AUTH_HOSTS`; authHosts split/trim/lowercase/filter parse at `:280-283`)
+- `backend/src/config/index.ts` (`config.quest` at `config/index.ts:239` — `QUEST_FHIR_CLIENT_ID`, `QUEST_FHIR_CLIENT_SECRET`, `QUEST_FHIR_BASE_URL`, `QUEST_FHIR_REDIRECT_URI`, `QUEST_FHIR_SUCCESS_REDIRECT`, `QUEST_FHIR_AUTH_HOSTS`; authHosts split/trim/lowercase/filter parse at `:280-283`)
 - `backend/src/services/encryption.ts` (`getEncryptionService`, `encrypt`/`decrypt` at `encryption.ts:328`/`:353`, `deriveUserKey` PBKDF2-SHA512 at `encryption.ts:236`)
 - `backend/src/services/userEncryption.ts` (`getUserEncryptionSalt` — per-user salt source)
 - `backend/src/middleware/planGating.ts` (`requirePlanFeature('questFhirIntegration')` → `requirePlanLimit`; plan read fresh from DB under RLS)
@@ -164,7 +164,7 @@ updated: 2026-09-01
   Confirm this is still a documented accepted residual risk, not an oversight — an
   already-trusted host whose DNS later resolves to an internal IP is not caught
 - [ ] `QUEST_FHIR_AUTH_HOSTS` is parsed safely (split/trimmed/lowercased, empties
-  filtered — `config/index.ts:280-283`); an empty value means auth endpoints must
+  filtered — `config/index.ts:254-257`); an empty value means auth endpoints must
   live on the FHIR base host
 
 ### 3. Encrypted Token Lifecycle

@@ -52,13 +52,13 @@ No Critical or High findings. The external-API surface is well-hardened: a singl
   ```
 
 ### F-4 — In-memory AI spend accumulator → N×budget without Redis — **Low**
-- **Location:** `backend/src/services/aiCostTracker.ts:95-167` (`InMemorySpendStore`), store selection at `aiCostTracker.ts:257-274`; config note at `config/index.ts:248-258`.
-- **Observation:** The spend cap is pluggable: a shared `RedisSpendStore` when `REDIS_URL` is set, otherwise a per-process `InMemorySpendStore`. With no Redis, each Cloud Run instance keeps its own accumulator, so the effective ceiling is N×budget bounded only by `--max-instances`. This is correctly documented (`aiCostTracker.ts:10-17`, `config/index.ts:251-254`) and the Redis path is implemented with atomic `INCRBYFLOAT`-then-compare-and-refund (`aiCostTracker.ts:183-216`).
+- **Location:** `backend/src/services/aiCostTracker.ts:95-167` (`InMemorySpendStore`), store selection at `aiCostTracker.ts:257-274`; config note at `config/index.ts:222-232`.
+- **Observation:** The spend cap is pluggable: a shared `RedisSpendStore` when `REDIS_URL` is set, otherwise a per-process `InMemorySpendStore`. With no Redis, each Cloud Run instance keeps its own accumulator, so the effective ceiling is N×budget bounded only by `--max-instances`. This is correctly documented (`aiCostTracker.ts:10-17`, `config/index.ts:225-228`) and the Redis path is implemented with atomic `INCRBYFLOAT`-then-compare-and-refund (`aiCostTracker.ts:183-216`).
 - **Impact:** Without Redis provisioned, the dollar circuit breaker is per-instance, so the real cap is N× the configured budget under autoscale — the breaker is weakened but not absent. Same residual class as the rate limiters.
 - **Fix:** Provision Cloud Memorystore and set `REDIS_URL` in prod so the spend cap (and rate limiters and the F-3 PKCE cache) share one store. Infra change; the code path already exists and is selected automatically.
 - **Evidence:**
   ```ts
-  // config/index.ts:251-254 — "the accumulator is in-memory/per-instance, so under
+  // config/index.ts:225-228 — "the accumulator is in-memory/per-instance, so under
   // Cloud Run autoscale the effective ceiling is N×budget ... Move to a shared store"
   ```
 
@@ -76,11 +76,11 @@ No Critical or High findings. The external-API surface is well-hardened: a singl
 ## Checks passed
 
 ### 1. API Key Security
-- [x] All keys loaded from env — `ANTHROPIC_API_KEY` (`anthropicClient.ts:49`), `SENDGRID_API_KEY` (`config/index.ts:210`), GCP credentials (`ocrService.ts:91`, `storageService.ts:17`), Quest creds (`config/index.ts:266-283`).
+- [x] All keys loaded from env — `ANTHROPIC_API_KEY` (`anthropicClient.ts:49`), `SENDGRID_API_KEY` (`config/index.ts:184`), GCP credentials (`ocrService.ts:91`, `storageService.ts:17`), Quest creds (`config/index.ts:241-257`).
 - [x] No keys hardcoded — secrets are all `process.env`/`config`-sourced; no literal key strings (greps for `new Anthropic(` show only the env-fed constructor at `anthropicClient.ts:54`).
 - [x] Keys not logged — Anthropic key never logged; SendGrid init logs only "client initialized" (`emailService.ts:64`); Document AI logs "with JSON credentials"/"with credentials file" but not the value (`ocrService.ts:96,105`).
 - [x] Keys redacted in error messages — Claude/SBC error handlers log `errorMessage` strings that are SDK messages, not the key (`claudeExtraction.ts:246-271`, `sbcExtraction.ts:997-1025`); 401 path maps to a generic message.
-- [x] JWT/PHI/audit-salt secrets validated at startup (format + length + blocklist) — `config/index.ts:18-28,315-367`; BAA flags + GCS bucket validated at boot (`config/index.ts:381-486`).
+- [x] JWT/PHI/audit-salt secrets validated at startup (format + length + blocklist) — `config/index.ts:48-50`; BAA flags + GCS bucket validated at boot (`config/envSchema.ts:203-223`).
 
 ### 2. SSRF Prevention
 - [x] Server-supplied FHIR pagination `next` URLs pass `assertAllowedFhirUrl` BEFORE the Bearer token attaches — `fhirClient.ts:31-41,48-52`.
@@ -92,7 +92,7 @@ No Critical or High findings. The external-API surface is well-hardened: a singl
 ### 3. Anthropic Claude API
 - [x] Key from `ANTHROPIC_API_KEY` — `anthropicClient.ts:49`.
 - [x] Single shared client (no copy-pasted singletons) — only one `new Anthropic(` in the repo at `anthropicClient.ts:54`; all 4 callers (`claudeExtraction.ts:17,115`, `sbcExtraction.ts:16,776`, `aiChatController.ts:33,231`, `expenseController.ts:34,748`) use `getAnthropicClient()`. Defaults 30s/2 retries (`anthropicClient.ts:24-25`); chat overrides 60s/1 retry via per-call opts (`aiChatController.ts:77,239`); `reset()` for rotation (`anthropicClient.ts:75-77`).
-- [x] BAA runtime gate enforced before any PHI — `claudeExtraction.ts:107-112`, `sbcExtraction.ts:768-773`, `expenseController.ts:680-688`, `aiChatController.ts:146-165`; boot hard-fail in prod when key set but flag unset (`config/index.ts:381-394`).
+- [x] BAA runtime gate enforced before any PHI — `claudeExtraction.ts:107-112`, `sbcExtraction.ts:768-773`, `expenseController.ts:680-688`, `aiChatController.ts:146-165`; boot hard-fail in prod when key set but flag unset (`config/envSchema.ts:203-223`).
 - [x] Error handling for timeouts/rate-limits/5xx — `claudeExtraction.ts:248-271`, `sbcExtraction.ts:999-1025`, `expenseController.ts:762-770`, `aiChatController.ts:330-362` (SSE error event, no crash).
 - [x] Cost tracking + reserve/settle spend cap — `trackAIUsage` at every call site (`claudeExtraction.ts:170`, `sbcExtraction.ts:847`, `aiChatController.ts:308`, `expenseController.ts:779`); `admitAISpend` reserve/settle (`aiSpendGuard.ts:37,74-75`, `aiCostTracker.ts:285`); `isAISpendExceeded` is gone (grep → No matches); 8 `aiSpendGuard` mounts across 5 route files (ai/biomarker/expense/insurance×2/upload×3).
 - [x] No PHI sent to Claude — local PDF text extraction then `redactPHI` before the prompt (`claudeExtraction.ts:118-161`, `sbcExtraction.ts:779-819`); raw PDF bytes never sent to Claude; scanned PDFs refused at the Claude layer (`claudeExtraction.ts:124-133`). Document body delimited as untrusted data (`validation.ts:113-135`).
@@ -101,14 +101,14 @@ No Critical or High findings. The external-API surface is well-hardened: a singl
 
 ### 4. Google Cloud Storage
 - [x] Credentials from `GOOGLE_APPLICATION_CREDENTIALS`, project from `GCP_PROJECT_ID` — `storageService.ts:16-18`.
-- [x] Bucket via `config.gcp.bucketName`, not raw `process.env`; prod hard-fails if unset (F-28) — `storageService.ts:25`, `config/index.ts:480-486`.
+- [x] Bucket via `config.gcp.bucketName`, not raw `process.env`; prod hard-fails if unset (F-28) — `storageService.ts:25`, `config/envSchema.ts:294-296`.
 - [x] PHI downloads stream through the backend with `Cache-Control: no-store`; no signed-URL egress — `storageService.getFileStream` (`storageService.ts:108-112`); `getSignedUrl` appears only in an explanatory comment (`storageService.ts:97`), not as a live call (grep confirms one hit, in a comment).
 - [x] Upload size limit (10 MB) enforced before GCS — `ocrService.ts:50,131-136`.
 - [x] Bulk delete treats non-404 GCS failures as recoverable per-file errors so the caller can hard-abort and not orphan PHI — `storageService.ts:119-181` (404 → `ok:true`, others surfaced).
 
 ### 5. Google Document AI (OCR)
 - [x] GCP creds secured — file path OR inline JSON parsed safely (`ocrService.ts:91-107`); processor/location/project from env (`ocrService.ts:116-120`, default location `'us'`).
-- [x] BAA gate refuses before any image/PDF bytes leave — `ocrService.ts:276-282`; boot hard-fail in prod when processor set but flag unset (`config/index.ts:401-414`).
+- [x] BAA gate refuses before any image/PDF bytes leave — `ocrService.ts:276-282`; boot hard-fail in prod when processor set but flag unset (`config/envSchema.ts:203-223`).
 - [x] Scope correct: images → Document AI; PDFs try Claude text-path first, scanned-PDF fallback to Document AI only when BAA active — `ocrService.ts:401-446`. Page-limit hard-reject re-thrown before any per-page OCR cost (L28) — `ocrService.ts:414-416`.
 - [x] Document/extracted text not logged — logs lengths/page counts/confidence only; raw biomarker values suppressed (H-1) — `ocrService.ts:224-229,310-313,351-357`.
 - [x] OCR results validated — `validateBiomarkerValue` filters (`ocrService.ts:221-232,338-347`).
@@ -118,15 +118,15 @@ No Critical or High findings. The external-API surface is well-hardened: a singl
 ### 6. SendGrid Email Service
 - [x] Key from env; client lazy-loaded via dynamic import with a 10s timeout — `emailService.ts:56-71`.
 - [x] No PHI in email bodies — verification/reset/account-exists/email-change templates contain only links + generic copy (`emailService.ts:80-295,452-596`); recipient masked in logs via `maskEmail` (`emailService.ts:44-51,356-359`).
-- [x] From address configured — `EMAIL_FROM`/`EMAIL_FROM_NAME` (`config/index.ts:211-212`, used `emailService.ts:330-333`).
+- [x] From address configured — `EMAIL_FROM`/`EMAIL_FROM_NAME` (`config/index.ts:185-186`, used `emailService.ts:330-333`).
 - [x] `FRONTEND_URL` used for links — `emailService.ts:371,393,606,627` (config-sourced; no user-controlled redirect host).
-- [x] Sandbox mode validates but never delivers; prod hard-fails if it leaks in — `emailService.ts:341-347`, `config/index.ts:502-508`.
+- [x] Sandbox mode validates but never delivers; prod hard-fails if it leaks in — `emailService.ts:341-347`, `config/envSchema.ts:298-306`.
 - [x] Email rate limited — auth/email routes carry limiters (verification/reset flows behind `authLimiter`; verified the limiter inventory matches the canonical 8 named limiters; this prompt's scope is the service, which itself surfaces send failures without aborting the caller, `emailService.ts:322-361`).
 - [x] Delivery errors handled gracefully — no-key dev path logs (`emailService.ts:312-319`); send failures return `{success:false}` without throwing into the caller; timeouts surfaced distinctly (`emailService.ts:355-360`).
 - [x] Notification preference / opt-out honoring is enforced in `notificationService` (out of this file's scope — see *Out of scope*); the email service itself is a dumb dispatcher (`sendGenericEmail`, `emailService.ts:438-445`).
 
 ### 7. Quest SMART-on-FHIR OAuth
-- [x] Client creds from env; feature disabled unless `clientId` set — `config/index.ts:265-284`, `fhirController.ts:32-34`, `labSyncService.ts:56-59`.
+- [x] Client creds from env; feature disabled unless `clientId` set — `config/index.ts:239-257`, `fhirController.ts:32-34`, `labSyncService.ts:56-59`.
 - [x] PKCE S256, 64-byte verifier — `smartAuth.ts:101-114`.
 - [x] `state` + `codeVerifier` stashed server-side, 10-min TTL, single-use consume — `smartAuth.ts:387-407`; validated on callback (`labSyncService.ts:131-133`).
 - [x] `client_secret` only via Basic auth to host-validated token/revoke endpoints; discovery re-validated — `smartAuth.ts:216-219,256-259,333-343`; `assertSmartEndpoint` wraps `assertAllowedFhirUrl` (`smartAuth.ts:50-56`).

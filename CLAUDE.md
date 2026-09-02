@@ -232,6 +232,7 @@ npx prisma studio    # Database GUI
 - [ ] AI responses include educational disclaimers?
 
 ## Environment Variables
+Every variable the backend reads is described in `backend/src/config/envSchema.ts` (type, tier rule, feature switch). Boot validates the whole environment at once and refuses to start with the complete list of problems; `scripts/check-env-schema.mjs` (CI) fails when code reads a variable the schema does not know.
 ```
 # Critical Secrets
 DATABASE_URL=postgresql://...

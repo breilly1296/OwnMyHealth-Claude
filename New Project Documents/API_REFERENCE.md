@@ -37,7 +37,7 @@ This doc passes the five tests in `_doc-quality.md` (question-answering, path-an
 |---|---|---|
 | Production | `https://api.ownmyhealth.io/api/v1` | `.github/workflows/deploy.yml:279` (health probe) + `:330` (`VITE_API_URL`) |
 | Staging | `https://api-staging.ownmyhealth.io/api/v1` | `.github/workflows/deploy-staging.yml:94` |
-| Local dev | `http://localhost:3001/api/v1` | `PORT` default `3001` (`config/index.ts:100`); frontend default `VITE_API_URL=http://localhost:3001` (`.env.example:15`) |
+| Local dev | `http://localhost:3001/api/v1` | `PORT` default `3001` (`config/index.ts:81`); frontend default `VITE_API_URL=http://localhost:3001` (`.env.example:15`) |
 
 All routes are mounted under `/api/${config.apiVersion}` where `apiVersion` is `v1` — `app.ts:265` (`app.use(\`/api/${config.apiVersion}\`, routes)`). The internal/maintenance router is mounted separately at `/api/v1/internal` — `app.ts:269`.
 
@@ -47,11 +47,11 @@ OwnMyHealth uses **HTTP-only cookies** for the browser SPA and supports a **Bear
 
 | Cookie | httpOnly | Set by | Lifetime | Purpose |
 |---|---|---|---|---|
-| `access_token` | yes | login/refresh | 15 min (`config/index.ts:121,149`) | Access JWT (HS256, `JWT_ACCESS_SECRET`) |
-| `refresh_token` | yes | login/refresh | 7 days (30 days demo) (`config/index.ts:125,152`) | Refresh JWT; DB-backed `sessions` row keyed by its `jti` |
+| `access_token` | yes | login/refresh | 15 min (`config/index.ts:95,123`) | Access JWT (HS256, `JWT_ACCESS_SECRET`) |
+| `refresh_token` | yes | login/refresh | 7 days (30 days demo) (`config/index.ts:99,126`) | Refresh JWT; DB-backed `sessions` row keyed by its `jti` |
 | `csrf_token` | **no** (JS-readable) | login/refresh/`/csrf-token` | tied to refresh lifetime (`csrf.ts:47-51`) | CSRF double-submit value |
 
-`secure` and `sameSite` are resolved together: `sameSite` = explicit `COOKIE_SAME_SITE` → else `'none'` if `COOKIE_DOMAIN` set → else `'strict'` in production same-domain → else `'lax'` in dev (`config/index.ts:88-90, 140-147`); `secure` is forced `true` in production/staging/`sameSite==='none'`/any `COOKIE_DOMAIN` deploy (`config/index.ts:91-95, 138`). See [`ARCHITECTURE.md#auth-flow`](./ARCHITECTURE.md) and [`ENV_VARS.md`](./ENV_VARS.md).
+`secure` and `sameSite` are resolved together: `sameSite` = explicit `COOKIE_SAME_SITE` → else `'none'` if `COOKIE_DOMAIN` set → else `'strict'` in production same-domain → else `'lax'` in dev (`config/index.ts:81-81, 140-147`); `secure` is forced `true` in production/staging/`sameSite==='none'`/any `COOKIE_DOMAIN` deploy (`config/index.ts:81-81, 138`). See [`ARCHITECTURE.md#auth-flow`](./ARCHITECTURE.md) and [`ENV_VARS.md`](./ENV_VARS.md).
 
 ### 1.3 How `X-CSRF-Token` flows (double-submit cookie)
 
@@ -737,7 +737,7 @@ sequenceDiagram
   API-->>B: { import summary }
 ```
 
-**Gating env vars** (`config/index.ts:266-280`): `QUEST_FHIR_CLIENT_ID` (feature off unless set), `QUEST_FHIR_CLIENT_SECRET`, `QUEST_FHIR_BASE_URL`, `QUEST_FHIR_REDIRECT_URI` (default `https://api.ownmyhealth.io/api/v1/fhir/callback`), `QUEST_FHIR_SUCCESS_REDIRECT`, `QUEST_FHIR_AUTH_HOSTS` (SSRF allowlist). The callback is public-but-safe because PKCE + a 24-byte random `state` with a 10-minute single-use TTL bind it to the initiating user (`fhirRoutes.ts:17-23`, `smartAuth.ts:361-414`). See [`ENV_VARS.md`](./ENV_VARS.md).
+**Gating env vars** (`config/index.ts:241-254`): `QUEST_FHIR_CLIENT_ID` (feature off unless set), `QUEST_FHIR_CLIENT_SECRET`, `QUEST_FHIR_BASE_URL`, `QUEST_FHIR_REDIRECT_URI` (default `https://api.ownmyhealth.io/api/v1/fhir/callback`), `QUEST_FHIR_SUCCESS_REDIRECT`, `QUEST_FHIR_AUTH_HOSTS` (SSRF allowlist). The callback is public-but-safe because PKCE + a 24-byte random `state` with a 10-minute single-use TTL bind it to the initiating user (`fhirRoutes.ts:17-23`, `smartAuth.ts:361-414`). See [`ENV_VARS.md`](./ENV_VARS.md).
 
 ---
 

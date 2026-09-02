@@ -270,7 +270,7 @@ if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
 | Cookie name mismatch | `getCsrfToken()` returns `''`; header omitted | The cookie is named exactly `csrf_token`; the regex is anchored to a cookie-name boundary so `xsrf_csrf_token`/`notcsrf_token` can't satisfy it (`client.ts:120-127`). Re-read the cookie. |
 | `/auth/refresh` 403 → forced logout | refresh recovery fails | `/auth/refresh` is **no longer CSRF-exempt** (post-2026-06); the SPA must double-submit on refresh. The raw recovery fetch attaches the header (`client.ts:149-159`). |
 | Upload route 403 | upload mutation rejected | **Upload routes are no longer CSRF-exempt** (per auth/session fact digest, `csrf.ts:147-152`). The upload client must send the header. |
-| Cross-domain cookie not set | cookie missing entirely | Cookie `SameSite`/`Secure`/`domain` resolution — see commits `8db4317`, `50d7426`, `b06756d`. With `COOKIE_DOMAIN` set, `SameSite=None` + `Secure` are forced (`config/index.ts:88-95`). |
+| Cross-domain cookie not set | cookie missing entirely | Cookie `SameSite`/`Secure`/`domain` resolution — see commits `8db4317`, `50d7426`, `b06756d`. With `COOKIE_DOMAIN` set, `SameSite=None` + `Secure` are forced (`config/index.ts:81-81`). |
 | Dev disable flag | n/a in prod | `DISABLE_CSRF=true` skips CSRF **only** when `config.isDevelopment` (`csrf.ts:159`, `app.ts:215`). It is ignored in prod. |
 
 **Cross-link**: [`ERROR_RECOVERY.md` → `CSRF_TOKEN_INVALID` / `CSRF_TOKEN_MISSING`](./ERROR_RECOVERY.md).
@@ -591,7 +591,7 @@ if (target.protocol === 'http:' && !isPrivateOrLoopbackHost(host)) {
 }
 ```
 
-This is **intentional** — the patient Bearer token and OAuth client_secret are attached to these URLs. The cloud metadata IP `169.254.169.254` is explicitly blocked (`urlSafety.ts:39`). **Fix**: if a *legitimate* separate auth host is being rejected, add it to `QUEST_FHIR_AUTH_HOSTS` (per env-vars fact digest, `config/index.ts:280`); do not loosen the guard.
+This is **intentional** — the patient Bearer token and OAuth client_secret are attached to these URLs. The cloud metadata IP `169.254.169.254` is explicitly blocked (`urlSafety.ts:39`). **Fix**: if a *legitimate* separate auth host is being rejected, add it to `QUEST_FHIR_AUTH_HOSTS` (per env-vars fact digest, `config/index.ts:254`); do not loosen the guard.
 
 **Symptom B — expired OAuth token**: sync fails or the connection flips to `syncStatus = error` with a token/refresh failure (not a host error). **Root cause**: the encrypted `accessTokenEncrypted`/`refreshTokenEncrypted` on the `LabConnection` row expired and refresh failed. Sync auto-refreshes when the token is within 60s of expiry (per FHIR fact digest, `labSyncService.ts:230-254`); if the provider rotated/revoked the refresh token, re-consent is required.
 

@@ -63,7 +63,7 @@ The historical runtime Critical, **C-8 (runtime BYPASSRLS)**, remains **RESOLVED
 
 ### H-2 — SMART-on-FHIR (Quest) connect flow fails intermittently across Cloud Run instances
 - **Canonical**: [`OPEN_FINDINGS.md` OF-05](./OPEN_FINDINGS.md) — confirmed **High**.
-- **Severity**: High (availability of the FHIR lab-connect feature under autoscale). The feature is **off by default** (`QUEST_FHIR_CLIENT_ID` empty → disabled, `backend/src/config/index.ts:266`), which caps blast radius.
+- **Severity**: High (availability of the FHIR lab-connect feature under autoscale). The feature is **off by default** (`QUEST_FHIR_CLIENT_ID` empty → disabled, `backend/src/config/index.ts:241`), which caps blast radius.
 - **Symptom**: A patient who starts the Quest OAuth flow on one instance and is load-balanced to a *different* instance for the public `/fhir/callback` gets a failed connect — the PKCE `code_verifier` cannot be found.
 - **Root cause**: the PKCE challenge store is an in-memory per-process `Map` keyed by `state`; the callback may land on a replica that never stashed the verifier, so `consumeChallenge` returns null.
 - **Evidence**:
@@ -105,12 +105,12 @@ The historical runtime Critical, **C-8 (runtime BYPASSRLS)**, remains **RESOLVED
 - **Root cause**: `getStore()` returns the in-memory `InMemorySpendStore` unless `REDIS_URL` is configured, in which case it uses the shared `RedisSpendStore`.
 - **Evidence**:
   ```ts
-  // Source: backend/src/config/index.ts:250-254 (paraphrased to range)
+  // Source: backend/src/config/index.ts:224-228 (paraphrased to range)
   // In-memory spend store means the effective cap under autoscale is N×budget;
   // set REDIS_URL to share the accumulator across instances.
   ```
 - **Workaround**: set `REDIS_URL` to a shared Redis/Memorystore instance — also closes the same multi-instance gap for rate limiting (audit #37) and is the same infra dependency as H-2.
-- **Files**: `backend/src/services/aiCostTracker.ts:95` (`InMemorySpendStore`), `:172` (`RedisSpendStore`), `:257-274` (`getStore()`); `backend/src/config/index.ts:186` (`REDIS_URL`, default `''`), `:250-254` (the caveat note).
+- **Files**: `backend/src/services/aiCostTracker.ts:95` (`InMemorySpendStore`), `:172` (`RedisSpendStore`), `:257-274` (`getStore()`); `backend/src/config/index.ts:160` (`REDIS_URL`, default `''`), `:250-254` (the caveat note).
 
 ### M-2 — In-memory access-token blacklist does not span Cloud Run replicas
 - **Severity**: Medium (defense-in-depth; the DB-backed mechanisms below close the real gap).
@@ -132,7 +132,7 @@ The historical runtime Critical, **C-8 (runtime BYPASSRLS)**, remains **RESOLVED
 - **Symptom**: If the DB read for the per-user revocation cutoff throws, `isAccessTokenStale` returns `false` (token treated as valid) rather than rejecting.
 - **Root cause**: deliberate availability trade-off — a transient DB error should not lock everyone out — but it means a brief window where a just-revoked access token could be accepted if the DB is unreachable.
 - **Evidence**: `backend/src/services/authService.ts:314-320` (fail-open on DB error).
-- **Workaround**: none at the app layer; mitigated by the short access-token lifetime (15 min, `backend/src/config/index.ts:121`) and the 15s revocation-cache TTL.
+- **Workaround**: none at the app layer; mitigated by the short access-token lifetime (15 min, `backend/src/config/index.ts:95`) and the 15s revocation-cache TTL.
 - **Files**: `backend/src/services/authService.ts:314-320`.
 
 ### M-4 — CSP still allows `'unsafe-inline'` for styles (XSS hardening gap)

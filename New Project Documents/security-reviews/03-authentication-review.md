@@ -16,7 +16,7 @@ The authentication subsystem is in strong shape. JWT secrets are `requireEnv`-ga
 ## Findings
 
 ### F-1 — Per-instance MemoryStore rate limiting (effective ceiling N×limit under autoscale) — **Low**
-- **Location:** `backend/src/middleware/rateLimiter.ts:56-63`, `backend/src/config/index.ts:181-187`
+- **Location:** `backend/src/middleware/rateLimiter.ts:56-63`, `backend/src/config/index.ts:155-162`
 - **Observation:** All eight named limiters default to express-rate-limit's in-process `MemoryStore` unless `REDIS_URL` is set. The `strictAuthLimiter` (5 login attempts / 15 min, keyed on `email:IP`) and `authLimiter` (20/15 min) therefore count per Cloud Run instance, so the real ceiling for brute-forcing one account is `N × 5` where N is the live instance count. The code itself documents this (audit #37) and `createRateLimitStore` already supports a shared Redis store; it is simply not provisioned.
 - **Impact:** A motivated attacker can multiply their per-account login budget by spreading attempts so the load balancer fans them across replicas. Bcrypt cost 13 + DB-side account lockout (`MAX_LOGIN_ATTEMPTS=5`, persisted in `users.failed_login_attempts`/`locked_until`, which IS global) are the load-bearing brute-force defenses; the rate limiter is defense-in-depth. Blast radius is bounded by `--max-instances` and the global lockout, so this is hardening, not an open door.
 - **Fix:** Provision Cloud Memorystore and set `REDIS_URL`; `createRateLimitStore('strict-auth')` will switch every limiter to the shared store with no code change (`rateLimitStore.ts`). Until then, keep `--max-instances` tight.
@@ -46,7 +46,7 @@ The authentication subsystem is in strong shape. JWT secrets are `requireEnv`-ga
 ### F-3 — `/auth/demo` carries only the 20/15-min `authLimiter`, not `strictAuthLimiter` — **Low**
 - **Location:** `backend/src/routes/authRoutes.ts:59` (`router.post('/demo', asyncHandler(demoLogin))`), and `/api/v1/auth/demo` is CSRF-exempt (`backend/src/middleware/csrf.ts:128`)
 - **Observation:** Unlike `/login` (which adds `strictAuthLimiter`, 5/15 min, `skipSuccessfulRequests`), the demo-login route relies only on the router-wide `authLimiter` (20/15 min) and is exempt from CSRF. `demoLogin` calls `attemptLogin(config.demo.email, config.demo.password)` against the configured demo password.
-- **Impact:** Very low. The endpoint hard-fails closed unless `config.demo.enabled` is true (`demoLogin` throws `BadRequestError` first, `authController.ts:664`), and `DEMO_ACCOUNT_ENABLED=true` is rejected at config load in production (`config/index.ts:489-495`). The demo password-brute-force concern only exists on a dev/staging tier; on staging the demo bypass in `attemptLogin` is additionally gated on `config.isDevelopment` (not just `demo.enabled`), so a brute-forced demo password on staging still hits normal lockout (`authService.ts:1069`). Net: no production exposure, minor dev/staging hardening gap.
+- **Impact:** Very low. The endpoint hard-fails closed unless `config.demo.enabled` is true (`demoLogin` throws `BadRequestError` first, `authController.ts:664`), and `DEMO_ACCOUNT_ENABLED=true` is rejected at config load in production (`config/envSchema.ts:294-296`). The demo password-brute-force concern only exists on a dev/staging tier; on staging the demo bypass in `attemptLogin` is additionally gated on `config.isDevelopment` (not just `demo.enabled`), so a brute-forced demo password on staging still hits normal lockout (`authService.ts:1069`). Net: no production exposure, minor dev/staging hardening gap.
 - **Fix:** Add `strictAuthLimiter` to the `/demo` route for parity with `/login`, or remove the route entirely in non-dev builds.
 - **Evidence:**
   ```ts
@@ -68,26 +68,26 @@ The authentication subsystem is in strong shape. JWT secrets are `requireEnv`-ga
 ## Checks passed
 
 ### 1. JWT Implementation
-- [x] Access token expiry ≤15 min — `config/index.ts:121` `accessExpiresIn` defaults to `900`s; mint uses it at `authService.ts:461`.
-- [x] Refresh token expiry ≤7 days — `config/index.ts:125` `refreshExpiresIn` defaults to `604800`s; demo extends to `'30d'` only when `isDemo` (`authService.ts:500-502`).
-- [x] Separate access/refresh secrets — `config/index.ts:120` `requireEnv('JWT_ACCESS_SECRET')`, `:124` `requireEnv('JWT_REFRESH_SECRET')`; sign/verify use the matching secret (`authService.ts:459,515,559,576,705`).
-- [x] Secrets required, no fallback, weak/placeholder rejected, ≥32 chars — `requireEnv` throws on empty (`config/index.ts:18-28`); `BLOCKED_JWT_VALUES` set (`:315-335`); `MIN_JWT_SECRET_LENGTH = 32` enforced both secrets (`:337-351`).
+- [x] Access token expiry ≤15 min — `config/index.ts:95` `accessExpiresIn` defaults to `900`s; mint uses it at `authService.ts:461`.
+- [x] Refresh token expiry ≤7 days — `config/index.ts:99` `refreshExpiresIn` defaults to `604800`s; demo extends to `'30d'` only when `isDemo` (`authService.ts:500-502`).
+- [x] Separate access/refresh secrets — `config/index.ts:95` `requireEnv('JWT_ACCESS_SECRET')`, `:124` `requireEnv('JWT_REFRESH_SECRET')`; sign/verify use the matching secret (`authService.ts:459,515,559,576,705`).
+- [x] Secrets required, no fallback, weak/placeholder rejected, ≥32 chars — `requireEnv` throws on empty (`config/index.ts:48-50`); `BLOCKED_JWT_VALUES` set (`:315-335`); `MIN_JWT_SECRET_LENGTH = 32` enforced both secrets (`:337-351`).
 - [x] Validation checks expiry/signature/issuer/audience — `jwt.verify(..., JWT_VERIFY_OPTIONS)` (`auth.ts:95`); `JWT_VERIFY_OPTIONS` pins `algorithms:['HS256']`, `issuer`, `audience` (`config/jwtOptions.ts:9-13`).
 - [x] Token `type` checked — access paths reject non-`access` (`auth.ts:98,157,216`); refresh paths reject non-`refresh` (`authService.ts:578,606,706`).
 - [x] Access tokens carry per-token `jti` — `jti: uuidv4()` in `generateAccessToken` (`authService.ts:456`); `JwtPayload.jti` documented (`auth.ts:28-31`); consumed by `isAccessTokenStale(decoded.id, decoded.iat, decoded.jti)` (`auth.ts:106`).
 
 ### 2. Password Security
-- [x] bcrypt cost ≥12 — `bcryptRounds` defaults to `13` (`config/index.ts:160`); used in `hashPassword` (`authService.ts:404`).
+- [x] bcrypt cost ≥12 — `bcryptRounds` defaults to `13` (`config/index.ts:134`); used in `hashPassword` (`authService.ts:404`).
 - [x] Password requirements enforced — `validatePasswordStrength` (≥12 + upper/lower/number/special) (`authService.ts:417-437`); Zod `strongPassword` mirror (`validation.ts:193-199`).
 - [x] Password not logged — demo user creation explicitly comments "Password intentionally not logged" (`authService.ts:1724`); no password value reaches logger.
 - [x] Timing-safe compare — `bcrypt.compare` in `verifyPassword` (`authService.ts:411`).
 - [x] Unknown-email login still runs a real bcrypt compare against a dummy hash — `attemptLogin` runs `bcrypt.compare(password, TIMING_SAFE_DUMMY_HASH)` + jitter when `!user` (`authService.ts:1120-1131`).
 
 ### 3. Cookie Security
-- [x] HttpOnly on access + refresh — `setAccessTokenCookie`/`setRefreshTokenCookie` set `httpOnly: true` (`authController.ts:97,116`); `config.cookie.httpOnly = true` (`config/index.ts:139`).
-- [x] Secure forced for prod/staging/SameSite=None/COOKIE_DOMAIN, not gated on prod alone, with a boot invariant — `resolvedCookieSecure` (`config/index.ts:91-95`); SameSite=None-without-Secure hard-fails at `:301-307`.
-- [x] SameSite configured (prod same-domain `strict`, cross-domain `none`, dev `lax`) — `resolvedSameSite` (`config/index.ts:88-90`).
-- [x] Cookie expiry matches token expiry; demo 30-day only non-prod — `maxAge.accessToken`/`refreshToken` (`config/index.ts:149-152`); demo extension guarded `isDemo && !config.isProduction` (`authController.ts:111-113`).
+- [x] HttpOnly on access + refresh — `setAccessTokenCookie`/`setRefreshTokenCookie` set `httpOnly: true` (`authController.ts:97,116`); `config.cookie.httpOnly = true` (`config/index.ts:113`).
+- [x] Secure forced for prod/staging/SameSite=None/COOKIE_DOMAIN, not gated on prod alone, with a boot invariant — `resolvedCookieSecure` (`config/index.ts:81-81`); SameSite=None-without-Secure hard-fails at `:301-307`.
+- [x] SameSite configured (prod same-domain `strict`, cross-domain `none`, dev `lax`) — `resolvedSameSite` (`config/index.ts:81-81`).
+- [x] Cookie expiry matches token expiry; demo 30-day only non-prod — `maxAge.accessToken`/`refreshToken` (`config/index.ts:123-126`); demo extension guarded `isDemo && !config.isProduction` (`authController.ts:111-113`).
 - [x] Cookies cleared on logout with matching attributes — `clearAuthCookies` clears access/refresh/csrf with path+domain+sameSite+secure mirrored (`authController.ts:128-154`).
 
 ### 4. Token Refresh Flow
@@ -109,8 +109,8 @@ The authentication subsystem is in strong shape. JWT secrets are `requireEnv`-ga
 
 ### 6. Account Lockout
 - [x] Failed attempts tracked — `failedLoginAttempts` incremented in `recordFailedLogin` (`authService.ts:884,896`).
-- [x] Locked after 5 — `shouldLock = newAttempts >= maxLoginAttempts` (`authService.ts:888`); `maxLoginAttempts` default 5 (`config/index.ts:157`).
-- [x] 30-min lockout configurable — `lockoutDuration` = `LOCKOUT_DURATION_MINUTES` (default 30) × 60000 (`config/index.ts:158`).
+- [x] Locked after 5 — `shouldLock = newAttempts >= maxLoginAttempts` (`authService.ts:888`); `maxLoginAttempts` default 5 (`config/index.ts:131`).
+- [x] 30-min lockout configurable — `lockoutDuration` = `LOCKOUT_DURATION_MINUTES` (default 30) × 60000 (`config/index.ts:132`).
 - [x] Success resets counter — `resetFailedLoginAttempts` zeroes attempts + clears lock (`authService.ts:920-932`); called on success (`:1201`).
 - [x] Lock checked relative to password (L21 ordering) — password verified first, lock revealed only to credential-holder (`authService.ts:1149-1183`).
 - [x] Lockout not API-bypassable — lock state is server-side DB (`users.locked_until`); demo lockout-bypass gated on `config.isDevelopment` (`authService.ts:1069`).
@@ -155,7 +155,7 @@ The authentication subsystem is in strong shape. JWT secrets are `requireEnv`-ga
 
 ### 10. Demo Account Security
 - [x] Demo login only when `DEMO_ACCOUNT_ENABLED=true` — `config.demo.enabled` checks (`authController.ts:664`, `authService.ts:1069`).
-- [x] Demo blocked in production — config hard-fails (`config/index.ts:489-495`).
+- [x] Demo blocked in production — config hard-fails (`config/envSchema.ts:294-296`).
 - [x] Demo lockout-bypass gated on `config.isDevelopment` (not just `demo.enabled`) — `authService.ts:1069`.
 - [x] `isDemoUser`/`isDemoEmail` false when DEMO_EMAIL unset — empty-string guard (`authService.ts:476-478,485-488`).
 - [x] Demo 30-day session only non-prod — `setRefreshTokenCookie` guard (`authController.ts:111`); token `'30d'` only when `isDemo && config.demo.enabled` (`authService.ts:500-502`).
@@ -190,4 +190,4 @@ The authentication subsystem is in strong shape. JWT secrets are `requireEnv`-ga
 ## Out of scope
 - RBAC role enforcement (`rbac.ts`), RLS policy correctness beyond the two auth-relevant migrations, AI spend guard, and plan gating — owned by other prompts (10/04/27); only their interaction with the auth path was checked.
 - The `'unsafe-inline'` style CSP (F-4) is an XSS-surface item tracked under the existing `TODO(csp-nonce)`, not an authentication defect.
-- No prompt-drift Lows were warranted: the checklist's cited line numbers and constants matched the live code throughout (spot-checked `authService.ts:447,456,668,791-806,1766-1769`, `auth.ts:28-31,106`, `config/index.ts:91-95`).
+- No prompt-drift Lows were warranted: the checklist's cited line numbers and constants matched the live code throughout (spot-checked `authService.ts:447,456,668,791-806,1766-1769`, `auth.ts:28-31,106`, `config/index.ts:81-81`).

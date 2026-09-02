@@ -61,7 +61,7 @@ updated: 2026-08-01
 
 ### 3. Cookie Security
 - [ ] `HttpOnly` flag set on `access_token` and `refresh_token` cookies
-- [ ] `Secure` flag forced on (`config.cookie.secure` = `resolvedCookieSecure`, `config/index.ts:91-95,138`) whenever production OR staging OR `SameSite=None` OR any `COOKIE_DOMAIN` deploy (M7/F-18) — NOT gated on `NODE_ENV === 'production'` alone; a boot invariant hard-fails `SameSite=None` without `Secure`
+- [ ] `Secure` flag forced on (`config.cookie.secure` = `resolvedCookieSecure`, `config/index.ts:81-81`) whenever production OR staging OR `SameSite=None` OR any `COOKIE_DOMAIN` deploy (M7/F-18) — NOT gated on `NODE_ENV === 'production'` alone; a boot invariant hard-fails `SameSite=None` without `Secure`
 - [ ] `SameSite` configured appropriately (`COOKIE_SAME_SITE` override; production same-domain defaults to `strict`, cross-domain `COOKIE_DOMAIN` set → `none`)
 - [ ] Cookie expiration matches token expiration (demo refresh cookie extended to 30 days only in non-production)
 - [ ] Cookies cleared on logout (`clearAuthCookies` with matching path/domain attributes)
