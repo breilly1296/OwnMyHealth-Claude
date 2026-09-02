@@ -1,4 +1,5 @@
 import type { Biomarker, BiomarkerCategory, NavGroup } from '../types';
+import { todayDateOnly } from '../utils/format';
 
 // Sample biomarker data for each category with history for trend analysis
 export const initialBiomarkers: Biomarker[] = [
@@ -8,7 +9,7 @@ export const initialBiomarkers: Biomarker[] = [
     name: 'Body Fat Percentage',
     value: 18,
     unit: '%',
-    date: new Date().toISOString().split('T')[0],
+    date: todayDateOnly(),
     category: 'Body Composition',
     normalRange: { min: 10, max: 25, source: 'American Council on Exercise' },
     description: 'Total body fat percentage from DEXA scan',
@@ -23,7 +24,7 @@ export const initialBiomarkers: Biomarker[] = [
     name: 'Lean Mass',
     value: 65,
     unit: 'kg',
-    date: new Date().toISOString().split('T')[0],
+    date: todayDateOnly(),
     category: 'Body Composition',
     normalRange: { min: 45, max: 80, source: 'DEXA Standards' },
     description: 'Total lean body mass',
@@ -39,7 +40,7 @@ export const initialBiomarkers: Biomarker[] = [
     name: 'Glucose (Fasting)',
     value: 115, // Prediabetic range
     unit: 'mg/dL',
-    date: new Date().toISOString().split('T')[0],
+    date: todayDateOnly(),
     category: 'Blood',
     normalRange: { min: 70, max: 100, source: 'Mayo Clinic' },
     description: 'Fasting blood glucose level',
@@ -54,7 +55,7 @@ export const initialBiomarkers: Biomarker[] = [
     name: 'Hemoglobin',
     value: 15.5,
     unit: 'g/dL',
-    date: new Date().toISOString().split('T')[0],
+    date: todayDateOnly(),
     category: 'Blood',
     normalRange: { min: 13.5, max: 17.5, source: 'Mayo Clinic' },
     description: 'Hemoglobin level',
@@ -70,7 +71,7 @@ export const initialBiomarkers: Biomarker[] = [
     name: 'Testosterone (Total)',
     value: 85, // High for women, suggesting PCOS
     unit: 'ng/dL',
-    date: new Date().toISOString().split('T')[0],
+    date: todayDateOnly(),
     category: 'Hormones',
     normalRange: { min: 15, max: 70, source: 'Mayo Clinic' },
     description: 'Total testosterone level',
@@ -85,7 +86,7 @@ export const initialBiomarkers: Biomarker[] = [
     name: 'TSH',
     value: 2.5,
     unit: 'mIU/L',
-    date: new Date().toISOString().split('T')[0],
+    date: todayDateOnly(),
     category: 'Hormones',
     normalRange: { min: 0.4, max: 4.0, source: 'Mayo Clinic' },
     description: 'Thyroid Stimulating Hormone',
@@ -101,7 +102,7 @@ export const initialBiomarkers: Biomarker[] = [
     name: 'Vitamin D',
     value: 25, // Insufficient range
     unit: 'ng/mL',
-    date: new Date().toISOString().split('T')[0],
+    date: todayDateOnly(),
     category: 'Vitamins',
     normalRange: { min: 30, max: 100, source: 'Mayo Clinic' },
     description: '25-hydroxy vitamin D level',
@@ -116,7 +117,7 @@ export const initialBiomarkers: Biomarker[] = [
     name: 'Vitamin B12',
     value: 550,
     unit: 'pg/mL',
-    date: new Date().toISOString().split('T')[0],
+    date: todayDateOnly(),
     category: 'Vitamins',
     normalRange: { min: 200, max: 900, source: 'Mayo Clinic' },
     description: 'Vitamin B12 (Cobalamin) level',
@@ -132,7 +133,7 @@ export const initialBiomarkers: Biomarker[] = [
     name: 'Blood Pressure (Systolic)',
     value: 145, // Stage 2 hypertension
     unit: 'mmHg',
-    date: new Date().toISOString().split('T')[0],
+    date: todayDateOnly(),
     category: 'Vital Signs',
     normalRange: { min: 90, max: 120, source: 'American Heart Association' },
     description: 'Upper number of blood pressure reading',
@@ -147,7 +148,7 @@ export const initialBiomarkers: Biomarker[] = [
     name: 'Heart Rate',
     value: 68,
     unit: 'bpm',
-    date: new Date().toISOString().split('T')[0],
+    date: todayDateOnly(),
     category: 'Vital Signs',
     normalRange: { min: 60, max: 100, source: 'Mayo Clinic' },
     description: 'Resting heart rate',
@@ -163,7 +164,7 @@ export const initialBiomarkers: Biomarker[] = [
     name: 'Total Cholesterol',
     value: 245, // High range
     unit: 'mg/dL',
-    date: new Date().toISOString().split('T')[0],
+    date: todayDateOnly(),
     category: 'Lipids',
     normalRange: { min: 125, max: 200, source: 'Mayo Clinic' },
     description: 'Total cholesterol level',
@@ -178,7 +179,7 @@ export const initialBiomarkers: Biomarker[] = [
     name: 'HDL Cholesterol',
     value: 35, // Low range
     unit: 'mg/dL',
-    date: new Date().toISOString().split('T')[0],
+    date: todayDateOnly(),
     category: 'Lipids',
     normalRange: { min: 40, max: 60, source: 'Mayo Clinic' },
     description: 'High-density lipoprotein cholesterol',
@@ -194,7 +195,7 @@ export const initialBiomarkers: Biomarker[] = [
     name: 'CRP',
     value: 4.5, // High inflammation
     unit: 'mg/L',
-    date: new Date().toISOString().split('T')[0],
+    date: todayDateOnly(),
     category: 'Inflammation Markers',
     normalRange: { min: 0, max: 3, source: 'Mayo Clinic' },
     description: 'C-Reactive Protein',
