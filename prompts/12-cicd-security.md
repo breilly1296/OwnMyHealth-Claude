@@ -5,7 +5,7 @@ tags:
   - high
 type: prompt
 priority: 2
-updated: 2026-08-01
+updated: 2026-09-01
 ---
 
 # CI/CD Security Review
@@ -142,7 +142,7 @@ All workflows authenticate with a single secret, `secrets.GCP_SA_KEY` (a JSON ke
 - [ ] Uses Node 22 Maintenance LTS (env `NODE_VERSION: '22'`, single source for every `setup-node`; M15: Node 20 EOL Apr 2026 — `ci.yml:17-20`)
 - [ ] `e2e` job (**live since 2026-07-11**, `ci.yml:221`): boots a real backend against `postgres`, seeds a standing e2e user (`npm run test:e2e:setup`), installs chromium, runs the full Playwright suite, uploads `playwright-report/`
 - [ ] Artifacts uploaded with retention limits (`retention-days: 7`)
-- [ ] **e2e job secret hygiene**: the job sets literal `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` values inline (`ci.yml:249-250`). Confirm they are obviously-fake CI-only strings, are never reused in any real environment, and are not shaped like the placeholders `config/index.ts` blocks. Same question for the `PHI_ENCRYPTION_KEY` the job supplies
+- [ ] **e2e job secret hygiene**: the job sets literal `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` values inline (`ci.yml:273-274`). Confirm they are obviously-fake CI-only strings, are never reused in any real environment, and are not shaped like the placeholders `config/index.ts` blocks. Same question for the `PHI_ENCRYPTION_KEY` the job supplies
 - [ ] **e2e job rate-limit knobs**: the job deliberately raises limiter thresholds for the e2e-launched backend (`ci.yml:220`). Verify that relaxation is scoped to the CI process via env only — it must not be reachable by any deployed configuration
 - [ ] `VITE_API_URL` is provided so the meta CSP admits the e2e backend origin (`94b9ccd`) — confirm this does not widen the CSP shipped in a real build
 - [ ] Stale commented-out `e2e-tests` block (`ci.yml:313+`) removed now that the real `e2e` job exists — dead CI config invites resurrection of the wrong one

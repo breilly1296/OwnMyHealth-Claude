@@ -4,7 +4,7 @@ tags:
   - data-integrity
   - biomarkers
 type: prompt
-updated: 2026-06-16
+updated: 2026-09-01
 ---
 
 # Generate BIOMARKER_SERIES.md
@@ -37,7 +37,7 @@ This is the "core trend" feature. Until the series fix, every reading (manual cr
 |---|---|
 | `backend/src/services/biomarkerSeries.ts` | **Source of truth for the merge primitive.** `upsertBiomarkerReading` (`biomarkerSeries.ts:81`), the four `SeriesMergeOutcome` values (`biomarkerSeries.ts:28`), `BiomarkerReadingInput` (`:35`), `BiomarkerWithHistory` (`:53`), `HISTORY_INCLUDE` oldest-first ordering (`:64-66`). The header comment (`:1-19`) states the invariant. |
 | `backend/src/controllers/biomarkerController.ts` | Create (`createBiomarker:260`) and bulk (`bulkCreateBiomarkers:493`) funnel through `upsertBiomarkerReading`; `toResponse` (`:91`) decrypts and emits `history[]` (`:105-112`); `getHistory` (`:804`), `getSummary` (`:714`). |
-| `backend/src/services/fhir/labSyncService.ts` | FHIR sync path also funnels through `upsertBiomarkerReading` (`labSyncService.ts:340-354`); idempotency on `sourceFile = fhir:{provider}:{obs.id}` (`:316-321`); secondary `dedupeKey` (`:568-573`, used `:291`,`:326`); `mapObservation` (`:511`). |
+| `backend/src/services/fhir/labSyncService.ts` | FHIR sync path also funnels through `upsertBiomarkerReading`, now inside `importObservations` (`labSyncService.ts:464`) via chunked transactions (`:579-591`) with a per-row fallback (`:596-611`); idempotency on `sourceFile = fhir:{provider}:{obs.id}` (`:516-521`); secondary `dedupeKey` (`:687-692`, seeded `:497`, used `:526`); `mapObservation` (`:630`). |
 | `backend/src/services/biomarkerConsolidation.ts` | One-time legacy dedupe: `seriesKey` (`:62`), `planUserConsolidation` (pure, `:71`), `applyUserConsolidation` (`:137`), the load-bearing re-parent-before-delete order (`:130-136`). |
 | `backend/src/maintenance/consolidateBiomarkerSeries.ts` | The runner that wraps consolidation: DRY-RUN default / `--apply` (`:38`), `--user` scoping (`:44`), per-user RLS execution (`:102-107`), Cloud Run job invocation. |
 | `backend/src/services/data/biomarkerDefinitions.ts` | `BIOMARKER_DEFINITIONS` reference/normal ranges (`:19`), `BiomarkerDefinition` shape (`:8`), `unitRanges` unit-specific ranges (`:16`). |
@@ -133,7 +133,7 @@ Confirm each row by reading the cited file. Do NOT assert a path funnels through
 |---|---|---|---|
 | Manual create | `biomarkerController.createBiomarker:260` | `upsertBiomarkerReading` (`:283-300`) | **Yes** |
 | Bulk / batch create | `biomarkerController.bulkCreateBiomarkers:493` | loop of `upsertBiomarkerReading` in one tx (`:588-609`) | **Yes** |
-| FHIR lab sync | `labSyncService.syncLabResults:193` | `upsertBiomarkerReading` (`:340-354`) | **Yes** |
+| FHIR lab sync | `labSyncService.syncLabResults:194` | `upsertBiomarkerReading` (`:586`, fallback `:602`), batched by `importObservations` (`:464`) | **Yes** |
 | Manual update | `biomarkerController.updateBiomarker:323` | direct `tx.biomarker.update` + manual history insert (`:387-391`) | No (in-place edit of an existing anchor, not a new reading) |
 | Lab-upload / OCR ingestion | `controllers/upload/shared.ts:244` (`tx.biomarker.create`) | direct `tx.biomarker.create` | **No — GAP**: the PDF/OCR ingestion path still inserts a raw row, so an uploaded reading does NOT merge into an existing series. Flag in Known gaps + Prompt drift log. |
 
@@ -156,7 +156,7 @@ State the status-code contract: create returns `201` only when a new series was 
 ### FHIR idempotency + dedupe snippet
 
 ```ts
-// Source: backend/src/services/fhir/labSyncService.ts:L316-L321
+// Source: backend/src/services/fhir/labSyncService.ts:L516-L521
 const obsIdentity = `fhir:${provider}:${obs.id}`;
 const isAmendment = obs.status === 'amended' || obs.status === 'corrected';
 if (existingSourceFiles.has(obsIdentity) && !isAmendment) {
@@ -168,14 +168,16 @@ if (existingSourceFiles.has(obsIdentity) && !isAmendment) {
 Then the secondary value-based guard:
 
 ```ts
-// Source: backend/src/services/fhir/labSyncService.ts:L568-L573
+// Source: backend/src/services/fhir/labSyncService.ts:L687-L692
 function dedupeKey(name: string, date: Date, value: string): string {
+  // Dates normalize to YYYY-MM-DD so a FHIR datetime and a manually
+  // entered date on the same day match.
   const day = new Date(date).toISOString().split('T')[0];
   return `${name.toLowerCase()}|${day}|${value}`;
 }
 ```
 
-Explain: primary idempotency is the **stable** external `obs.id` (stored in plaintext `sourceFile`, `schema.prisma:195`), so a re-sync is a true no-op and can't clobber a user's later edit via the same-date `corrected` branch (`labSyncService.ts:280-285`). `sourceFile` is deliberately NOT encrypted — encrypting it would break this dedupe key (cross-link [`PHI_TAXONOMY.md`](./PHI_TAXONOMY.md) — `Biomarker.sourceFile` is an intentional plaintext exception). Amended/corrected observations reuse the id with a new value and are allowed through; the value-based `dedupeKey` then no-ops an amendment whose value didn't change (`labSyncService.ts:323-330`).
+Explain: primary idempotency is the **stable** external `obs.id` (stored in plaintext `sourceFile`, `schema.prisma:195`), so a re-sync is a true no-op and can't clobber a user's later edit via the same-date `corrected` branch (`labSyncService.ts:516-521`). `sourceFile` is deliberately NOT encrypted — encrypting it would break this dedupe key (cross-link [`PHI_TAXONOMY.md`](./PHI_TAXONOMY.md) — `Biomarker.sourceFile` is an intentional plaintext exception). Amended/corrected observations reuse the id with a new value and are allowed through; the value-based `dedupeKey` then no-ops an amendment whose value didn't change (`labSyncService.ts:526-529`).
 
 ### Consolidation ordering snippet
 
@@ -233,7 +235,7 @@ Before marking anything TBD:
 
 - **Merge branches**: read `biomarkerSeries.ts:81-190` literally — every branch and its writes are there.
 - **Write-path funnel**: `Grep pattern: "upsertBiomarkerReading\\("` over `backend/src/**` for the funnel sites; then `Grep pattern: "tx\\.biomarker\\.create\\("` to find the raw-insert paths that bypass it (expect the hit in `controllers/upload/shared.ts`).
-- **Dedupe / idempotency**: read `labSyncService.ts:266-358` and the `dedupeKey` at `:568-573`.
+- **Dedupe / idempotency**: read `importObservations` (`labSyncService.ts:488-566`) and the `dedupeKey` at `:687-692`. Note the dedupe/prepare pass and the WRITE pass are now separate: preparation dedupes into `prepared[]`, then `:579-611` writes it in chunks of 50 with a per-row retry.
 - **Consolidation**: read `biomarkerConsolidation.ts` end-to-end (it is < 170 lines).
 - **Maintenance job**: read `maintenance/consolidateBiomarkerSeries.ts` and `.github/workflows/maintenance.yml` (the `consolidate-biomarkers` case).
 - **Reference ranges**: read `data/biomarkerDefinitions.ts` and the consumer in `pdfParser.ts:851-970,1046`.

@@ -4,7 +4,7 @@ tags:
   - api
 type: prompt
 priority: 2
-updated: 2026-06-16
+updated: 2026-09-01
 ---
 
 # Generate API_REFERENCE.md
@@ -98,7 +98,7 @@ Create a new biomarker reading for the authenticated user. Writes now go through
 
 1. **Route**: `backend/src/routes/biomarkerRoutes.ts:L85`
 2. **Middleware** (in order): `authenticate`, `standardLimiter`, `validate(...)`, `blockDemoAI`. (Illustrative — list the ACTUAL chain from the route file; demo guards are exported as `blockDemoAI` / `blockDemoRoleChange` / `blockDemoAdminAccess` / `blockDemoUserModification` / `blockDemoProfileUpdate` / `demoProtection`, there is no bare `blockDemo`.)
-3. **Controller**: `biomarkerController.createBiomarker` (`backend/src/controllers/biomarkerController.ts:260`).
+3. **Controller**: `biomarkerController.createBiomarker` (`backend/src/controllers/biomarkerController.ts:280`).
 4. **RLS wrap**: `withRLSTransaction(userId, async (tx) => { ... })` — confirm the exact line span from the handler body.
 5. **Request (Zod schema)**: the request type `BiomarkerCreateInput` is imported from `middleware/validation.js` (`biomarkerController.ts:12`); there is no longer an inline `createBiomarkerSchema` in the controller — follow the import to `middleware/validation.ts` and quote the real schema from there.
 6. **Response (201)**: the controller returns a `BiomarkerResponse` (`biomarkerController.ts:62-86`) which includes a `history: { date; value }[]` array (the appended series), e.g.:
@@ -124,7 +124,7 @@ Create a new biomarker reading for the authenticated user. Writes now go through
     | 422 | `VALIDATION_ERROR` | `errorHandler.ts:L65-L72` (`ValidationError`) | Zod schema fails |
     | 401 | `UNAUTHORIZED` / `AUTHENTICATION_FAILED` | `errorHandler.ts:L35-L45` | Missing/invalid access token |
     | 403 | `FORBIDDEN` | `errorHandler.ts:L47-L51` | Demo account write attempt (`blockDemoAI`) |
-    | 429 | `RATE_LIMIT_EXCEEDED` | `rateLimiter.ts:L24` (`standardLimiter` message) | `standardLimiter` exceeded |
+    | 429 | `RATE_LIMIT_EXCEEDED` | `rateLimiter.ts:L73` (`standardLimiter` message) | `standardLimiter` exceeded |
 
     > Use the **real** `code` values from `errorHandler.ts` (`UNAUTHORIZED`, `AUTHENTICATION_FAILED`, `FORBIDDEN`, `VALIDATION_ERROR`, `BAD_REQUEST`, `NOT_FOUND`, `CONFLICT`, `RATE_LIMIT_EXCEEDED`, `FILE_TOO_LARGE`, `UPLOAD_ERROR`, `INVALID_JSON`, …) — not invented ones like `DEMO_BLOCKED` or `UNAUTHENTICATED`. Rate-limit responses carry limiter-specific codes (`AUTH_RATE_LIMIT_EXCEEDED`, `LOGIN_RATE_LIMIT_EXCEEDED`, `UPLOAD_RATE_LIMIT_EXCEEDED`, `AI_RATE_LIMIT_EXCEEDED`, `PROVIDER_REQUEST_RATE_LIMIT_EXCEEDED`, `BULK_RATE_LIMIT_EXCEEDED`, `SENSITIVE_RATE_LIMIT_EXCEEDED`).
 
@@ -152,14 +152,14 @@ All 8 limiters are backed by `rateLimitStore.ts` — a shared Redis store when `
 
 | Limiter | Window | Max | File:line | Applied to |
 |---|---|---|---|---|
-| `standardLimiter` | `RATE_LIMIT_WINDOW_MS` (default 15 min) | `RATE_LIMIT_MAX_REQUESTS` (default 100) | `rateLimiter.ts:L17` | General API endpoints |
-| `authLimiter` | 15 min | 20 | `rateLimiter.ts:L37` | Auth routes |
-| `strictAuthLimiter` | 15 min | 5 (failed-only via `skipSuccessfulRequests`, key = `email:IP`) | `rateLimiter.ts:L53` | `/auth/login` |
-| `uploadLimiter` | 1 hour | 20 | `rateLimiter.ts:L76` | File uploads (all `uploadRoutes`) |
-| `sensitiveLimiter` | 1 hour | 10 | `rateLimiter.ts:L92` | Export, delete, FHIR connect/sync/delete |
-| `aiLimiter` | 1 hour | 10 (key = user ID, fallback IP) | `rateLimiter.ts:L108` | Claude-calling endpoints (`/ai/chat`, uploads) |
-| `providerAccessRequestLimiter` | 1 hour | 10 (key = user ID) | `rateLimiter.ts:L133` | Provider access-request fan-out |
-| `bulkOperationLimiter` | 1 hour | 30 | `rateLimiter.ts:L157` | Batch creates / imports |
+| `standardLimiter` | `RATE_LIMIT_WINDOW_MS` (default 15 min) | `RATE_LIMIT_MAX_REQUESTS` (default 100) | `rateLimiter.ts:L66` | General API endpoints |
+| `authLimiter` | 15 min | 20 | `rateLimiter.ts:L88` | Auth routes |
+| `strictAuthLimiter` | 15 min | 5 (failed-only via `skipSuccessfulRequests` at `:118`, key = `email:IP`) | `rateLimiter.ts:L105` | `/auth/login` |
+| `uploadLimiter` | 1 hour | 20 | `rateLimiter.ts:L134` | File uploads (all `uploadRoutes`) |
+| `sensitiveLimiter` | 1 hour | 10 | `rateLimiter.ts:L151` | Export, delete, FHIR connect/sync/delete |
+| `aiLimiter` | 1 hour | 10 (key = user ID, fallback IP) | `rateLimiter.ts:L177` | Claude-calling endpoints (`/ai/chat`, uploads) |
+| `providerAccessRequestLimiter` | 1 hour | 10 (key = user ID) | `rateLimiter.ts:L211` | Provider access-request fan-out |
+| `bulkOperationLimiter` | 1 hour | 30 | `rateLimiter.ts:L240` | Batch creates / imports |
 
 ### Error envelope
 

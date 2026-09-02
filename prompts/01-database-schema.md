@@ -5,7 +5,7 @@ tags:
   - critical
 type: prompt
 priority: 1
-updated: 2026-08-01
+updated: 2026-09-01
 ---
 
 # Database Schema Review
@@ -84,9 +84,26 @@ updated: 2026-08-01
   `authService.refreshTokens()` matched **zero rows**. Consequences: every token refresh returned 401, and
   the not-found row was misclassified as token **reuse**, firing the M-1 compromise detector so
   `revokeAllUserTokens()` nuked every session and stamped `tokens_valid_after` across devices. Fixed by
-  `20260712_add_sessions_update_policy` (`sessions_update_own`). **Verification:** `Grep` for `FOR UPDATE`
-  and `SELECT ... FOR SHARE` across `backend/src/`, map each to its table, and confirm that table has an
-  UPDATE policy covering the locking role.
+  `20260712_add_sessions_update_policy` (`sessions_update_own`).
+- [ ] **Generalize it: every FORCE-RLS table needs a policy for every command its code actually issues —
+  not just the commands it looks like it issues** (OF-25, OF-26; the ledger names this "OF-22 was not a
+  one-off"). A row lock is only one way to reach the UPDATE policy. Two more, both live in this repo:
+  - a Prisma **`upsert`** — the conflict branch is an UPDATE. `revoked_access_tokens` has exactly
+    `_select_own`/`_insert_own`/`_delete_own` and no UPDATE policy
+    (`backend/prisma/migrations/20260613_revoked_access_tokens/migration.sql:29-39`), while single-device
+    revocation writes it by `upsert` keyed on `jti` under a **user** context
+    (`backend/src/services/authService.ts:377-383`). The `create` branch satisfies `_insert_own`; the
+    conflict branch has nothing to satisfy, and on an RLS-enabled table a command with no matching policy
+    is denied outright — `is_admin_session()` cannot rescue it, because the admin branch lives inside
+    policies that do not exist for UPDATE (OF-25).
+  - a **maintenance/backfill job** that UPDATEs a table the request path only ever INSERTs or DELETEs
+    (OF-26). `audit_logs` having no UPDATE policy is **intentional** — audit rows are immutable by design;
+    do not "fix" it. Distinguish deliberate immutability from an accidental omission before reporting.
+  **Verification (three greps, not one):** (1) `Grep` for `FOR UPDATE` / `FOR SHARE` across
+  `backend/src/`; (2) `Grep` for `.upsert(` and `.update(` / `.updateMany(`; (3) `Grep` for
+  `CREATE POLICY` across `backend/prisma/migrations/` and build the table x command matrix. Map every
+  write in (1) and (2) to its table, then confirm (3) has a policy for that exact command. A table
+  appearing in (2) but not in (3) for UPDATE is the defect — and it is invisible in dev, see below.
 - [ ] The bug above was invisible in dev/staging because they connect as a **BYPASSRLS** role. Confirm the
   `rls` and `e2e` CI jobs both run under the NOBYPASSRLS `omh_app` role — that is the only place this class
   of bug can surface before production.

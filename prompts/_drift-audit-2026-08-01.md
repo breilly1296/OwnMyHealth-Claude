@@ -5,7 +5,7 @@ tags:
   - drift-log
 type: shared
 priority: 2
-updated: 2026-08-01
+updated: 2026-09-01
 ---
 
 # Prompt-Library Drift Audit — 2026-08-01
@@ -165,7 +165,7 @@ expectations on health services).
 
 Three waves of fixes landed against math and dates that no security prompt would ever catch:
 date-only UTC off-by-ones in negative-UTC locales (`ea57001`, `45a0cbc`, `b376949` — see the
-`formatDateUTC` rationale at `src/utils/format.ts:39-53`), trend-stat and goal-progress ordering
+`formatDateOnly` rationale at `src/utils/format.ts:35-54`), trend-stat and goal-progress ordering
 errors (`4795e1d`), and out-of-network projections silently dropping out of projected OOP
 (`expenseController.costMath.test.ts`). The index already flagged "biomarker reference-range +
 cost-math correctness" as uncovered; the date class makes it three.
@@ -257,3 +257,44 @@ Whichever comes first:
 - **2026-11-01** (quarterly cadence from `00-index.md`).
 - **A P0 closing** from `analysis/codebase-scrutiny-2026-07/11-priority-fix-list.md` — MFA and
   billing each unlock a prompt that is currently premature.
+
+---
+
+## Addendum — 2026-09-01 citation audit
+
+The 2026-08-01 pass above declared 35 files "clean — spot-checked, no drift found" and
+disclosed its own limit: *"not adversarially re-verified by a second pass — treat individual
+line-number citations as 'verified once'."* That caveat cashed out. No application code has
+changed since `5e067db` (2026-07-14), so nothing new drifted — but a targeted re-verification of
+the citations themselves found a pocket of rot the spot-check missed.
+
+**Root cause: one refactor, never absorbed.** `c7c28e6` (2026-06-20, *"perf(fhir): chunk lab-sync
+writes into batched transactions (with per-row fallback)"*) extracted `importObservations`
+(`labSyncService.ts:464`) out of `syncLabResults`. That moved `disconnectConnection` and
+`revokeAllUserConnections` **up ~60 lines** and pushed `mapObservation`, `sanitizeFhirText` and
+`dedupeKey` **down ~119**. Prompts 41 and 46 were both marked clean; both cite that file heavily.
+
+| What | Verdict |
+|---|---|
+| `41-fhir-lab-integration` | **35 citation groups corrected**; `importObservations` had **zero** coverage — added a 4-check section on chunked writes, the per-row fallback, and BATCH-audit count integrity |
+| `46-biomarker-series` | 7 fixes, **including two quoted code blocks whose `// Source:` range now pointed at unrelated code** (`:L316-L321` landed on the chunking comment; `dedupeKey` had moved to `:687-692`) |
+| `43-plan-gating-billing` | 10 `usageTracker.ts` citations stale by −27…−51 — and **contradicting prompt 42**, which cited the same symbols correctly |
+| `17-api-reference-doc` | the **entire 8-row rate-limiter table** was stale (cited `L17…L157`, actual `66…240`) |
+| `05`, `12`, `28`, `30`, `37` | 9 further single-citation corrections |
+| `01-database-schema` | UPDATE-policy check **widened** past the row-lock symptom to the real invariant (OF-25 `upsert`, OF-26 job UPDATEs) |
+| `42-ai-cost-control` | now records **OF-24** — the blocked-request-quota defect is fixed on the chat path only, still open on guidance |
+
+**Why CI was green through all of it.** `scripts/check-docs.mjs` validated that a cited line
+*exists*, deliberately not that it is the *right* line ("anything fuzzier ... is reported as a
+warning and never fails"). Every citation above was in range. The guard now also carries:
+
+- **check 4a — excerpt anchoring (build-failing).** A fenced block headed by `// Source: file:L10-L20`
+  must share ≥50% of its identifiers with that range. Found **20 more** stale attributions in
+  `New Project Documents/`, recorded in `scripts/check-docs-baseline.json`; that list may only shrink.
+- **check 4b — symbol anchoring (warning only).** A citation should land inside the span of the
+  symbol it is offered for. Kept as a warning on purpose: these docs deliberately cite call sites
+  as well as declarations, and nothing in the prose distinguishes them, so a real share of 4b hits
+  are correct citations. It is a reading aid, not a to-do list.
+
+**Not done here:** the 286 open 4b warnings and the 20 baselined 4a findings, almost all in
+`New Project Documents/`. They are real and now visible; burning them down is its own pass.

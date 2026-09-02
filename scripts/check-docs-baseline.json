@@ -1,0 +1,26 @@
+{
+  "note": "Stale excerpt attributions (check 4a) known when the check was introduced, 2026-09-01. Every entry is a real defect. This list may only SHRINK — never add to it to silence a new failure.",
+  "generated": "2026-09-01",
+  "anchored": [
+    "New Project Documents/BIOMARKER_SERIES.md|4a|backend/src/controllers/biomarkerController.ts:317-319",
+    "New Project Documents/BIOMARKER_SERIES.md|4a|backend/src/controllers/biomarkerController.ts:590-596",
+    "New Project Documents/BIOMARKER_SERIES.md|4a|backend/src/services/fhir/labSyncService.ts:316-321",
+    "New Project Documents/BIOMARKER_SERIES.md|4a|backend/src/services/fhir/labSyncService.ts:568-573",
+    "New Project Documents/ENV_VARS.md|4a|backend/src/config/index.ts:280-283",
+    "New Project Documents/ENV_VARS.md|4a|backend/src/config/index.ts:357-366",
+    "New Project Documents/ENV_VARS.md|4a|backend/src/config/index.ts:422-433",
+    "New Project Documents/ENV_VARS.md|4a|backend/src/config/index.ts:436-450",
+    "New Project Documents/FINANCIAL_TRACKER.md|4a|backend/src/config/index.ts:255-258",
+    "New Project Documents/HIPAA_CHECKLIST.md|4a|backend/src/config/index.ts:381-388",
+    "New Project Documents/PHI_TAXONOMY.md|4a|backend/src/controllers/biomarkerController.ts:271-275",
+    "New Project Documents/PHI_TAXONOMY.md|4a|backend/src/controllers/expenseController.ts:428-428",
+    "New Project Documents/PHI_TAXONOMY.md|4a|backend/src/controllers/expenseController.ts:801-806",
+    "New Project Documents/PHI_TAXONOMY.md|4a|backend/src/routes/providerRoutes.ts:489-490",
+    "New Project Documents/RUNBOOK.md|4a|backend/src/app.ts:231-237",
+    "New Project Documents/RUNBOOK.md|4a|backend/src/config/index.ts:284-293",
+    "New Project Documents/RUNBOOK.md|4a|backend/src/services/auditLog.ts:587-592",
+    "New Project Documents/RUNBOOK.md|4a|deploy-staging.yml:62-67",
+    "New Project Documents/RUNBOOK.md|4a|deploy.yml:234-235",
+    "New Project Documents/TESTING_PATTERNS.md|4a|backend/scripts/e2e-db.ts:42-61"
+  ]
+}

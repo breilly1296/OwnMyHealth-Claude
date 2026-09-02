@@ -4,12 +4,12 @@ tags:
   - meta
 type: index
 priority: 1
-updated: 2026-08-01
+updated: 2026-09-01
 ---
 
 # OwnMyHealth Prompts Index
 
-**Counts verified against the live repo on 2026-08-01** (HEAD `12b45ae`, 2026-07-14 — 66 commits past the 2026-06-16 baseline). When in doubt, trust the code — these numbers drift.
+**Counts are derived from the live repo by CI, not transcribed** (see the table below). The last commit to touch application code is `5e067db` (2026-07-14); everything since is docs/CI. Citation audit 2026-09-01 corrected the FHIR and `usageTracker` citation blocks (see `_drift-audit-2026-08-01.md` §Addendum). When in doubt, trust the code.
 
 ---
 
@@ -250,7 +250,7 @@ Review cadence:
 | Item | Frequency |
 |---|---|
 | Counts in this file | ~~Quarterly~~ **Never — automated.** Derived by `scripts/check-counts.mjs` and enforced by CI (`security` job). Re-run with `--write` after a structural change |
-| Doc links, anchors, `file:line` citations | **Never — automated.** `scripts/check-docs.mjs`, same CI job |
+| Doc links, anchors, `file:line` citations | **Never — automated.** `scripts/check-docs.mjs`, same CI job. Covers link/anchor existence, citation line-range, **and (added 2026-09-01) symbol anchoring** — a citation on a line that names a symbol must point at a range containing it. That last check is what a line-range-only guard misses when code is refactored underneath a stale citation |
 | Full drift audit | Quarterly, **or immediately on any posture reactivation** (that event invalidates the sandbox framing in 8 files at once) |
 | `_phi-inventory.md` vs `PHI_FIELDS` | Every PR that touches schema.prisma |
 | `_review-protocol.md` | Yearly, or whenever `OPEN_FINDINGS.md` changes its rubric or posture |

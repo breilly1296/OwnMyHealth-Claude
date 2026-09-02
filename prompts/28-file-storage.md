@@ -5,7 +5,7 @@ tags:
   - medium
 type: prompt
 priority: 3
-updated: 2026-08-01
+updated: 2026-09-01
 ---
 
 # File Storage & Document Processing Security Review
@@ -200,7 +200,7 @@ updated: 2026-08-01
 - [ ] `aiLimiter` (10/hour, keyed by user ID) stacked on lab-report, SBC, and OCR handlers (Claude/Document AI cost protection)
 - [ ] `aiSpendGuard` (dollar-based daily spend circuit breaker — reserves ~$0.05, fails closed 503) mounted on ALL three upload routes — lab-report, insurance-SBC, lab-results-OCR (`uploadRoutes.ts:82,104,135`)
 - [ ] `sensitiveLimiter` (10/hour) on the download endpoint (`GET /files/:id/download`)
-- [ ] `requirePlanLimit('pdfUploadsPerMonth')` (planGating) gates each upload to the user's billing tier; the lab-report and lab-results-OCR routes ALSO carry `requirePlanLimit('maxBiomarkers')` (M12, `uploadRoutes.ts:88,139`), and the OCR insert path truncates over-cap uploads in `createBiomarkersFromOCRResult` (`shared.ts:85-87`)
+- [ ] `requirePlanLimit('pdfUploadsPerMonth')` (planGating) gates each upload to the user's billing tier; the lab-report and lab-results-OCR routes ALSO carry `requirePlanLimit('maxBiomarkers')` (M12, `uploadRoutes.ts:88,139`), and the OCR insert path truncates over-cap uploads in `createBiomarkersFromOCRResult` (`shared.ts:198`)
 - [ ] `blockDemoAI` blocks the demo account from AI-backed upload extraction
 - [ ] Limiters share a Redis store via `rateLimitStore.ts` when `REDIS_URL` set (otherwise per-instance MemoryStore → N×limit ceiling on Cloud Run)
 - [ ] File size + rate limits + plan limits together prevent storage/cost abuse

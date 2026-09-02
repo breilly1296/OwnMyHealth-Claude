@@ -5,7 +5,7 @@ tags:
   - high
 type: prompt
 priority: 2
-updated: 2026-06-16
+updated: 2026-09-01
 ---
 
 # Quest FHIR / Lab-Connection Security Review
@@ -22,7 +22,7 @@ updated: 2026-06-16
 - `backend/src/services/fhir/smartAuth.ts` (SMART-on-FHIR OAuth — `generatePKCE` (S256, 64-byte verifier, 24-byte state), `discoverEndpoints`, `buildAuthorizationUrl`, `exchangeCodeForToken`, `refreshAccessToken`, `revokeToken`, and the in-memory PKCE cache `stashChallenge`/`consumeChallenge`/`prune` with `CHALLENGE_TTL_MS = 10 min` at `smartAuth.ts:367`)
 - `backend/src/services/fhir/urlSafety.ts` (SSRF / credential-exfiltration allowlist — `assertAllowedFhirUrl` (`urlSafety.ts:64`), `isPrivateOrLoopbackHost` (`urlSafety.ts:28-43`); the header comment at `urlSafety.ts:1-25` formalizes the DNS-rebinding residual risk as L-40 (`urlSafety.ts:13-24`))
 - `backend/src/services/fhir/fhirClient.ts` (FHIR R4 HTTP client — `FHIRClient.request` (`fhirClient.ts:31`) gates server-supplied absolute pagination URLs via `assertAllowedFhirUrl`; 30s `AbortController` timeout `DEFAULT_TIMEOUT_MS`; `collectAllPages` 20-page cap at `fhirClient.ts:107`)
-- `backend/src/services/fhir/labSyncService.ts` (orchestrator — `buildConnectRedirect`, `handleOAuthCallback`, `persistConnection` (`labSyncService.ts:144`), `syncLabResults` (`labSyncService.ts:193`), `disconnectConnection` (`labSyncService.ts:436`), `revokeAllUserConnections` (`labSyncService.ts:480-493`), `mapObservation` (`labSyncService.ts:511`), `sanitizeFhirText` (`labSyncService.ts:559-566`), `dedupeKey` (`labSyncService.ts:568-573`); `RESOURCE_TYPE = 'LabConnection'` (`labSyncService.ts:50`); **synced readings now route through `upsertBiomarkerReading` (imported at `labSyncService.ts:41`, called `:340-354`) so each reading merges into one biomarker time-series instead of inserting a disconnected single-point row** — `auditService.logAccess` records connect/sync/disconnect, and a fail-closed `auditService.logCreate('Biomarker','BATCH', …)` (`labSyncService.ts:369-382`) records the actual PHI write)
+- `backend/src/services/fhir/labSyncService.ts` (orchestrator — `buildConnectRedirect` (`labSyncService.ts:97`), `handleOAuthCallback` (`labSyncService.ts:127`), `persistConnection` (`labSyncService.ts:145`), `syncLabResults` (`labSyncService.ts:194`), `disconnectConnection` (`labSyncService.ts:376`), `revokeAllUserConnections` (`labSyncService.ts:420-433`), **`importObservations` (`labSyncService.ts:464`)**, `mapObservation` (`labSyncService.ts:630`), `sanitizeFhirText` (`labSyncService.ts:678-685`), `dedupeKey` (`labSyncService.ts:687-692`); `RESOURCE_TYPE = 'LabConnection'` (`labSyncService.ts:51`); **synced readings now route through `upsertBiomarkerReading` (imported at `labSyncService.ts:42`, called `:586` and `:602`) so each reading merges into one biomarker time-series instead of inserting a disconnected single-point row** — `auditService.logAccess` records connect/sync/disconnect, and a fail-closed `auditService.logCreate('Biomarker','BATCH', …)` (`labSyncService.ts:296-308`) records the actual PHI write)
 - `backend/src/services/fhir/loincMapper.ts` (`LOINC_MAP` static table — **laboratory-only as of the 2026-06-14 cleanup; the vital-sign mappings (BP/HR/weight/height/BMI) were intentionally removed, see removal comment `loincMapper.ts:133-142`**, `findLOINCMapping` (`loincMapper.ts:150`), `extractLOINCCoding` (`loincMapper.ts:165`), `mappedLOINCCount`)
 - `backend/src/services/fhir/mockFhirServer.ts` (dev-only mock SMART/FHIR surface — `mountMockFhirServer` (`mockFhirServer.ts:194`) refuses to mount in production)
 - `backend/src/services/fhir/types.ts` (FHIR R4 subset; `LOINC_SYSTEM`, `UCUM_SYSTEM`, `FHIR_CATEGORY_SYSTEM`, `SMARTTokenResponse`, `SMARTConfiguration`)
@@ -46,8 +46,8 @@ updated: 2026-06-16
 ## OwnMyHealth FHIR / Lab-Connection Architecture
 - **Provider & flow.** A standalone SMART-on-FHIR patient-launch OAuth 2.0
   authorization-code-with-PKCE flow. `provider` is `'quest'` everywhere today
-  (`questSMARTConfig` at `labSyncService.ts:56-74`, `smartConfigForProvider` at
-  `labSyncService.ts:76-79`); the
+  (`questSMARTConfig` at `labSyncService.ts:57-75`, `smartConfigForProvider` at
+  `labSyncService.ts:77-80`); the
   model and DDL leave room for `'labcorp'` etc. without migration. The flow is
   provider-agnostic in `smartAuth.ts` (it takes a `SMARTConfig` or a FHIR base URL
   to discover one from) and Quest-specific wiring lives in the route/controller.
@@ -66,7 +66,7 @@ updated: 2026-06-16
   on access; refresh nullable — `schema.prisma:763-764`,
   `migration.sql:16-17`). Both are encrypted with the user's per-user PBKDF2-SHA512
   key via `getEncryptionService().encrypt(token, salt)` where
-  `salt = await getUserEncryptionSalt(userId)` (`labSyncService.ts:150-152`,
+  `salt = await getUserEncryptionSalt(userId)` (`labSyncService.ts:151-153`,
   `:222-225`, `:240-242`). The PHI inventory classifies these as PHI — a stolen
   access token is a direct path to live PHI at the lab (see [[_phi-inventory]] §
   Lab connections). Synced observation values become `Biomarker.valueEncrypted`,
@@ -117,7 +117,7 @@ updated: 2026-06-16
   on the authorize request (`generatePKCE`, `smartAuth.ts:101-106`)
 - [ ] `state` is validated AND single-use on callback: `consumeChallenge`
   `delete`s the entry before returning it (`smartAuth.ts:399-407`), so a replayed
-  `state` returns null and `handleOAuthCallback` throws (`labSyncService.ts:131-134`)
+  `state` returns null and `handleOAuthCallback` throws (`labSyncService.ts:132-136`)
 - [ ] Expired challenges are rejected: `consumeChallenge` returns null when
   `expiresAt < Date.now()` even after deleting, and `prune()` GCs the map on each
   stash (`smartAuth.ts:399-407`, `:409-414`); `CHALLENGE_TTL_MS = 10 * 60 * 1000`
@@ -169,10 +169,10 @@ updated: 2026-06-16
 
 ### 3. Encrypted Token Lifecycle
 - [ ] `accessTokenEncrypted` is always encrypted before write
-  (`encryption.encrypt(tokenSet.accessToken, salt)`, `labSyncService.ts:151`); the
+  (`encryption.encrypt(tokenSet.accessToken, salt)`, `labSyncService.ts:152`); the
   schema column is `NOT NULL` (`migration.sql:16`)
 - [ ] `refreshTokenEncrypted` is encrypted when present and `null` otherwise
-  (`labSyncService.ts:152`); never written in plaintext
+  (`labSyncService.ts:153`); never written in plaintext
 - [ ] Tokens are encrypted with the user's per-user PBKDF2-SHA512 key
   (`getUserEncryptionSalt(userId)` → `deriveUserKey`, AES-256-GCM) — the same
   pipeline as all PHI (see [[02-encryption]], [[_phi-inventory]])
@@ -182,17 +182,17 @@ updated: 2026-06-16
   `refreshAccessToken` re-uses the supplied `refreshToken` if the response omits one,
   and `syncLabResults` falls back to the existing
   `connection.refreshTokenEncrypted` when no new refresh token is returned
-  (`labSyncService.ts:240-242`)
+  (`labSyncService.ts:239-243`)
 - [ ] Expiry check refreshes proactively (60s skew) before calling the FHIR API
-  (`labSyncService.ts:230-242`); a missing refresh token when expired fails the
-  sync cleanly rather than sending a dead Bearer token (`labSyncService.ts:234-235`)
+  (`labSyncService.ts:230-250`); a missing refresh token when expired fails the
+  sync cleanly rather than sending a dead Bearer token (`labSyncService.ts:224-226`)
 - [ ] Revoke is best-effort per RFC 7009: `revokeToken` swallows non-OK responses
   and thrown errors, and `disconnectConnection` wraps it in
   try/catch so disconnect never blocks on revocation failure
-  (`labSyncService.ts:453-463`)
+  (`labSyncService.ts:397-403`)
 - [ ] On account deletion, `revokeAllUserConnections` revokes + deletes every
   connection before the cascade (called from both deletion paths,
-  `settingsController.ts:854` and `:975`; `labSyncService.ts:480-493`); a
+  `settingsController.ts:854` and `:975`; `labSyncService.ts:420-433`); a
   per-connection failure is logged and skipped, not fatal
 - [ ] Token strings are never embedded in error messages surfaced to the client —
   FHIR/SMART error snippets are length-capped (`.slice(0,200)`/`.slice(0,300)`) and
@@ -202,16 +202,16 @@ updated: 2026-06-16
 ### 4. Audit-Trail Parity
 - [ ] Confirm an audit row is written for EVERY token-affecting operation. As of
   this writing: `buildConnectRedirect` logs `operation: 'CONNECT_INITIATED'`
-  (`labSyncService.ts:104-109`), `persistConnection` logs `'CONNECT'`
-  (`labSyncService.ts:182-186`), `syncLabResults` logs `'SYNC'`
-  (`labSyncService.ts:396-404`) and `'SYNC_FAILED'` (`:422-427`),
+  (`labSyncService.ts:106-110`), `persistConnection` logs `'CONNECT'`
+  (`labSyncService.ts:183-187`), `syncLabResults` logs `'SYNC'`
+  (`labSyncService.ts:336-344`) and `'SYNC_FAILED'` (`:362-367`),
   `disconnectConnection` logs `'DISCONNECT'`. Verify the `CONNECT` write still fires
   on every successful callback and was not removed — it is the record that encrypted
   tokens were stored
 - [ ] CLOSED GAP (verify still wired) — the connect *initiation* step IS now
   audited: `buildConnectRedirect` writes a `CONNECT_INITIATED` row
   (`externalApiCall: true`, `provider`) bound to the known `userId` immediately after
-  stashing the PKCE challenge (`labSyncService.ts:104-109`). Confirm this is intact
+  stashing the PKCE challenge (`labSyncService.ts:106-110`). Confirm this is intact
   so a started-but-never-completed connection attempt still leaves a trace
 - [ ] CLOSED GAP (verify still wired) — `handleCallback` failures ARE now audited:
   the catch block writes a `CONNECT_FAILED` row (`success: false`, capped `error`,
@@ -223,15 +223,15 @@ updated: 2026-06-16
 - [ ] PHI-WRITE audit is fail-closed and distinct from the SYNC summary: whenever
   `imported > 0`, `syncLabResults` writes
   `auditService.logCreate('Biomarker', 'BATCH', { count, provider, sourceType, names… })`
-  (`labSyncService.ts:369-382`, M17). This is the authoritative record of the
+  (`labSyncService.ts:296-308`, M17). This is the authoritative record of the
   biomarkers actually written; the `SYNC` row below is `action=READ`/best-effort and
   is NOT the import record — do not treat `SYNC` as the PHI-write trail
 - [ ] Audit metadata never contains tokens or observation values — only
   `operation`, `provider`, `imported`/`skipped`/`unmappedCount`, and capped error
-  strings (`labSyncService.ts:396-404`, `:422-427`); the BATCH CREATE carries only
+  strings (`labSyncService.ts:336-344`, `:362-367`); the BATCH CREATE carries only
   `count`/`provider`/`sourceType` and the first 50 biomarker NAMES (not values)
-  (`labSyncService.ts:378`)
-- [ ] `RESOURCE_TYPE = 'LabConnection'` (`labSyncService.ts:50`) is consistent
+  (`labSyncService.ts:304`)
+- [ ] `RESOURCE_TYPE = 'LabConnection'` (`labSyncService.ts:51`) is consistent
   across the `logAccess` writers so audit queries and any usage counters stay aligned
   (see the resource-type-drift caution in [[27-ai-integration]] §8); note the
   PHI-write record uses resource type `'Biomarker'` by design, not `'LabConnection'`
@@ -241,7 +241,7 @@ updated: 2026-06-16
   connection with `findFirst({ where: { id: connectionId, userId } })` under
   `withRLSContext(userId, ...)` and 404s if not owned (`fhirController.ts:178-189`),
   AND `syncLabResults` independently re-loads by `userId_provider`
-  (`labSyncService.ts:203-207`) — defense in depth on top of RLS
+  (`labSyncService.ts:203-208`) — defense in depth on top of RLS
 - [ ] A user can only disconnect their OWN connection: `disconnectConnection`
   re-fetches under RLS and throws "Connection not found" otherwise
 - [ ] Connection-id params are UUID-validated before the handler:
@@ -253,57 +253,80 @@ updated: 2026-06-16
   `prisma.*` inside the callback (see RLS rule in CLAUDE.md and [[_review-protocol]])
 - [ ] Synced readings APPEND into one time-series, not disconnected single-point
   rows: every reading is routed through `upsertBiomarkerReading(tx, userId, reading)`
-  (`labSyncService.ts:340-354`) — the SAME series-merge primitive as manual/upload
+  (`labSyncService.ts:579-591`) — the SAME series-merge primitive as manual/upload
   entry — so synced labs accrue `BiomarkerHistory` and show real trends. Confirm
   this is wired (it fixes the prior "dead trends" gap where each sync inserted a new
   unconnected biomarker row)
 - [ ] Synced observation values are encrypted via the same per-user pipeline as
   manual entry: `encryption.encrypt(String(row.value), salt)` → `valueEncrypted`
-  passed into `upsertBiomarkerReading` (`labSyncService.ts:332`, `:345`); no value is
+  passed into `upsertBiomarkerReading` (`labSyncService.ts:532`, `:545-560`); no value is
   stored in plaintext
 - [ ] Imported biomarkers carry provenance: `sourceType: 'API_IMPORT'`
-  (`labSyncService.ts:350`; `DataSourceType.API_IMPORT` enum at `schema.prisma:591`),
+  (`labSyncService.ts:557`; `DataSourceType.API_IMPORT` enum at `schema.prisma:591`),
   `normalRangeSource: '<PROVIDER> FHIR'`, and `sourceFile: 'fhir:<provider>:<obsId>'`
   so synced data is distinguishable from manual entry
 - [ ] Idempotency is PRIMARILY keyed on the stable external id, NOT the mutable
   value: `existingSourceFiles` holds `fhir:{provider}:{obs.id}`, and an
-  already-imported observation is a true no-op (`labSyncService.ts:280-330`,
-  idempotency check at `:316-321`) so a re-sync can't clobber a value the user later
+  already-imported observation is a true no-op (`labSyncService.ts:488-566`,
+  idempotency check at `:516-521`) so a re-sync can't clobber a value the user later
   edited. Amended/`corrected` statuses are deliberately let through
-  (`labSyncService.ts:317`). The `name|YYYY-MM-DD|value` `dedupeKey`
-  (`labSyncService.ts:568-573`) is now the SECONDARY check; undecryptable existing
-  rows are skipped erring toward import (`labSyncService.ts:289-294`)
+  (`labSyncService.ts:517`). The `name|YYYY-MM-DD|value` `dedupeKey`
+  (`labSyncService.ts:687-692`) is now the SECONDARY check; undecryptable existing
+  rows are skipped erring toward import (`labSyncService.ts:496-501`)
 - [ ] FHIR responses are sanitized before persistence (untrusted input):
   `mapObservation` passes the display name (cap 100) and unit (cap 20) through
   `sanitizeFhirText()` — strip control chars/newlines, collapse whitespace, trim,
   hard-cap — for parity with the manual-entry Zod bounds
-  (`labSyncService.ts:526`, `:528`; helper at `:559-566`)
+  (`labSyncService.ts:645`, `:647`; helper at `:678-685`)
 - [ ] LOINC mapping integrity — unmapped codes are NOT silently dropped or
   misattributed: `mapObservation` falls back to the sanitized FHIR display name +
   category `'Other'` and records the code in `unmappedCodes`
-  (`labSyncService.ts:511-549`), `findLOINCMapping` only matches on
+  (`labSyncService.ts:630-676`), `findLOINCMapping` only matches on
   `system === LOINC_SYSTEM` (`loincMapper.ts:150`), and unmapped codes are logged
-  (no PHI) for table expansion (`labSyncService.ts:406-409`). NOTE: the `LOINC_MAP`
+  (no PHI) for table expansion (`labSyncService.ts:347-350`). NOTE: the `LOINC_MAP`
   is laboratory-only since the 2026-06-14 cleanup — vital-sign codes (BP/HR/weight/
   height/BMI) were intentionally removed (`loincMapper.ts:133-142`), so vitals now
   fall through to `'Other'` rather than mapping to a biomarker
 - [ ] Non-numeric observations are skipped, not coerced: `mapObservation` returns
-  null unless `valueQuantity.value` is present (`labSyncService.ts:515`); skipped
+  null unless `valueQuantity.value` is present (`labSyncService.ts:634`); skipped
   results increment `skipped`, they don't corrupt the biomarker store
 - [ ] Pagination is bounded: `collectAllPages` stops at 20 pages
   (`fhirClient.ts:107`) so a pathological provider response can't loop or exhaust
   memory; each request has a 30s `AbortController` timeout (`fhirClient.ts:45-46`)
 - [ ] Per-observation failures are isolated: a throw inside the import loop is
   caught, capped, and counted — one bad row doesn't abort the whole sync
-  (`labSyncService.ts:359-362`)
+  (`labSyncService.ts:562-565`)
+- [ ] **Chunked import writes (added `c7c28e6`, 2026-06-20 — previously unreviewed).**
+  The import loop no longer opens one transaction per observation: `importObservations`
+  (`labSyncService.ts:464`) batches `IMPORT_CHUNK_SIZE = 50` (`:442`) upserts into a
+  single `withRLSTransaction(userId, …, { timeout: 30_000, maxWait: 10_000 })`
+  (`:579-591`). Confirm **every** chunk opens its own RLS context — a chunk that fell
+  back to a bare `prisma.*` client would write outside `SET LOCAL app.current_user_id`
+  and, under a NOBYPASSRLS role, silently write nothing
+- [ ] **Per-row fallback preserves failure isolation, not idempotency.** A chunk
+  transaction is atomic, so one bad row aborts all 50; the `catch` retries each reading
+  in its own transaction (`:596-611`) so only the genuinely-bad row is dropped. Verify
+  the retry cannot double-write: it is safe only because `upsertBiomarkerReading` is a
+  merge, not an insert. Any future change that makes the write non-idempotent turns this
+  fallback into a duplicate-row generator
+- [ ] **The BATCH audit count must equal rows actually written.** `imported` is
+  incremented per successful chunk (`:588`) *and* per successful fallback row (`:604`),
+  and that tally is what the fail-closed M17 `logCreate('Biomarker','BATCH', { count })`
+  records (`:296-308`, gated on `imported > 0`). Confirm no path increments `imported`
+  without a committed upsert, and none commits without incrementing — the BATCH row is
+  the authoritative PHI-write trail, so a drifting count corrupts the audit record
+- [ ] A sync where every chunk fails writes a `SYNC` audit row with `imported: 0` and
+  **no** BATCH CREATE row at all (the `imported > 0` gate). Confirm this is intended —
+  a fully-failed sync must still be reconstructable from the `SYNC` row plus the capped
+  `errors` array, since there is no CREATE record to find
 
 ### 6. PHI / Secret Logging, Mock Server & Feature Gating
 - [ ] No observation values (PHI) are logged during sync — the only data-bearing
-  log is the unmapped-LOINC-code list (codes, not values; `labSyncService.ts:406-409`)
+  log is the unmapped-LOINC-code list (codes, not values; `labSyncService.ts:347-350`)
 - [ ] No tokens or `client_secret` appear in any log line — connect/sync/disconnect
   loggers carry `userId`/`connectionId`/capped error strings only
   (`fhirController.ts:61-66`, `:101-106`, `:167-176`, `:194-203`;
-  `labSyncService.ts:407-409`, `:434-438`). Cross-check [[31-logging-observability]]
+  `labSyncService.ts:347-350`, `:428-432`). Cross-check [[31-logging-observability]]
 - [ ] The mock FHIR server is dev-only and unreachable in prod: mounted only when
   `config.isDevelopment` (`app.ts:275-281`, lazy-imported), and
   `mountMockFhirServer` itself early-returns when `NODE_ENV === 'production'`
@@ -314,7 +337,7 @@ updated: 2026-06-16
 - [ ] The feature is disabled unless `QUEST_FHIR_CLIENT_ID` is set:
   `initiateQuestConnect` returns 503 when `isFeatureConfigured()` is false
   (`fhirController.ts:43-52`), and `questSMARTConfig` throws if `clientId` is missing
-  (`labSyncService.ts:56-58`)
+  (`labSyncService.ts:57-59`)
 - [ ] Plan + demo gating on the entry points: `requirePlanFeature('questFhirIntegration')`
   (FREE = false `config/plans.ts:61`; true on PRO/TEAM `:80`/`:99`) and `blockDemoAI` on `/connect/quest` and
   `/sync/:connectionId` (`fhirRoutes.ts:30-50`); plan is read fresh from DB under
@@ -365,7 +388,7 @@ grep -rn "logger\." backend/src/services/fhir/ backend/src/controllers/fhirContr
    unpinned-resolved-IP residual risk a formally accepted decision, and is it
    documented in the threat model?
 3. Audit coverage is now closed for connect *initiation* (`CONNECT_INITIATED`,
-   `labSyncService.ts:104-109`) and *callback failures* (`CONNECT_FAILED`,
+   `labSyncService.ts:106-110`) and *callback failures* (`CONNECT_FAILED`,
    `fhirController.ts:116-124`). The remaining open question: the `CONNECT_FAILED`
    row has `userId: undefined` on a pre-exchange failure (the PKCE-bound `userId` is
    consumed inside `handleOAuthCallback`, `fhirController.ts:113-115`) — is an
