@@ -1,0 +1,23 @@
+{
+  "note": "Tables where the code issues a command that has no RLS policy. Every entry is a real, ledgered defect in New Project Documents/OPEN_FINDINGS.md. This list may only SHRINK — never add to it to silence a new gap; add the policy or change the code, and ledger it if it must stay open.",
+  "known": [
+    {
+      "table": "revoked_access_tokens",
+      "command": "UPDATE",
+      "ledger": "OF-25",
+      "issuedBy": "backend/src/services/authService.ts — upsert conflict branch under a user RLS context"
+    },
+    {
+      "table": "biomarker_history",
+      "command": "UPDATE",
+      "ledger": "OF-26",
+      "issuedBy": "backend/src/services/biomarkerConsolidation.ts — history re-parenting updateMany (maintenance job)"
+    },
+    {
+      "table": "goal_progress_history",
+      "command": "UPDATE",
+      "ledger": "OF-26",
+      "issuedBy": "backend/src/services/goalValueBackfill.ts — PHI re-encryption update (maintenance job)"
+    }
+  ]
+}

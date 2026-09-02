@@ -158,6 +158,13 @@ jobs:
       - name: Prompt-library counts
         run: node scripts/check-counts.mjs
 
+      # check-rls-matrix: every RLS table needs a policy for every command the
+      # code actually issues — the class behind OF-22/25/26/32, invisible in dev
+      # because dev connects as BYPASSRLS. Known, ledgered gaps live in
+      # scripts/check-rls-matrix-known.json and may only shrink.
+      - name: RLS policy × command matrix
+        run: node scripts/check-rls-matrix.mjs --print
+
       # Gate on High/Critical. (Was =moderate per M-17, but that made the gate
       # un-satisfiable: the only remaining moderates are transitive advisories
       # with no non-breaking fix — uuid/teeny-request/retry-request inside
