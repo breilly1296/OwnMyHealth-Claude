@@ -26,7 +26,7 @@ type ActivityItem =
       name: string;
       value: number;
       unit: string;
-      inRange: boolean;
+      inRange: boolean | null; // null = no reference range known (OF-30)
       at: number;
     }
   | {
@@ -208,6 +208,15 @@ function ActivityDescription({ item }: { item: ActivityItem }) {
 
 function StatusBadge({ item }: { item: ActivityItem }) {
   if (item.kind !== 'biomarker') return null;
+  // OF-30: `null` means no reference range is known. That is a different
+  // statement from "out of range" and must not borrow its red badge.
+  if (item.inRange === null) {
+    return (
+      <span className="px-2 py-0.5 rounded-full text-xs font-medium flex-shrink-0 bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+        Range unknown
+      </span>
+    );
+  }
   return (
     <span
       className={`px-2 py-0.5 rounded-full text-xs font-medium flex-shrink-0 ${

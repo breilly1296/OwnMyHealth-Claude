@@ -19,7 +19,7 @@
  * LDL shows a GREEN down-arrow, not an amber one.
  */
 
-import type { Biomarker, BiomarkerDirection, TrendClassification } from '../../types';
+import type { Biomarker, BiomarkerDirection, NormalRange, TrendClassification } from '../../types';
 import { getBiomarkerDirection } from '../../data/biomarkerDirections';
 
 export interface TrendInfo {
@@ -174,10 +174,25 @@ export function classifyBiomarker(biomarker: Biomarker): TrendClassification {
 }
 
 /**
- * Whether a value falls inside the biomarker's normal range.
+ * Whether a value falls inside the biomarker's normal range — or `null` when
+ * there is no usable range to judge against.
+ *
+ * `Biomarker.normalRange` is typed as required, but `ExtractedBiomarker.normalRange`
+ * is optional and API JSON can omit it; `value >= undefined` is `false`, so the
+ * old boolean return rendered "we don't know this marker's range" as "this
+ * marker is ABNORMAL" (OF-30). Callers must render `null` as "range unknown",
+ * never as a status.
  */
-export function isInRange(value: number, biomarker: Pick<Biomarker, 'normalRange'>): boolean {
-  return value >= biomarker.normalRange.min && value <= biomarker.normalRange.max;
+export function isInRange(
+  value: number,
+  biomarker: { normalRange?: Partial<Pick<NormalRange, 'min' | 'max'>> | null },
+): boolean | null {
+  const range = biomarker.normalRange;
+  if (!range) return null;
+  const { min, max } = range;
+  if (typeof min !== 'number' || typeof max !== 'number') return null;
+  if (!Number.isFinite(min) || !Number.isFinite(max) || !Number.isFinite(value)) return null;
+  return value >= min && value <= max;
 }
 
 /**

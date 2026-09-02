@@ -191,11 +191,12 @@ Status values: **Open** · **In progress** (fix drafted/uncommitted) · **Accept
 - **Re-eval trigger**: **Medium on any non-founder user.** Fix (1) and (2) together — (1) alone fixes one instance of a class that has now recurred four times.
 
 ### OF-30 — `isInRange` reports "out of range" for a biomarker with no reference range
-- **Class**: correctness / clinical trust · **Status**: Open (**reachability UNVERIFIED**) · **Found**: 2026-08-01
+- **Class**: correctness / clinical trust · **Status**: **Fixed 2026-09-01** (on this branch — move to §Closed on merge; reachability was never traced — fixed by construction instead) · **Found**: 2026-08-01
 - **Fact**: `isInRange` is `value >= normalRange.min && value <= normalRange.max` (`src/utils/biomarkers/trendCalculations.ts:179-181`). `Biomarker.normalRange` is non-optional, but **`ExtractedBiomarker.normalRange` is optional** (`src/types/index.ts:125`) — a lab report stating no reference range legitimately produces one. With an absent range both comparisons against `undefined` are false, so the function returns `false`, rendering as **out of range**.
 - **Not established**: whether the upload → review → save path can deliver such a biomarker to `isInRange` without a range being populated first. The type permits it; the runtime path was not traced.
 - **Impact if reachable**: "we don't know this marker's reference range" and "this marker is abnormal" are different clinical statements. Showing the second for the first is alarming rather than reassuring — the safer failure direction, but still wrong, and it erodes trust in every other out-of-range badge.
-- **Done when**: absence is represented explicitly (`boolean | null`, or a `hasRange` flag) and rendered as "range unknown" rather than a status. Cheaper than tracing the reachability question.
+- **Done 2026-09-01**: `isInRange` returns `boolean | null` (`src/utils/biomarkers/trendCalculations.ts`) and its one caller, `RecentActivity`, renders `null` as a neutral "Range unknown" badge. Tests: `src/__tests__/utils/isInRange.test.ts`, `src/__tests__/components/RecentActivity.test.tsx`. **Residual, not ledgered**: five components still inline `value >= normalRange.min && value <= normalRange.max` against the non-optional `Biomarker.normalRange` type (`BiomarkerChart`, `BiomarkerGraph`, `BiomarkerRangeBar`, `TrendModal`, `TrendDetailModal`). They are type-guarded today; if `normalRange` ever becomes optional on `Biomarker`, each needs the same tri-state.
+- **Done when** (original criteria, met): absence is represented explicitly (`boolean | null`, or a `hasRange` flag) and rendered as "range unknown" rather than a status. Cheaper than tracing the reachability question.
 - **Re-eval trigger**: any real lab upload lacking a stated reference range.
 
 ### OF-31 — SBC extraction confidence is computed then discarded; plan financials shown without uncertainty
