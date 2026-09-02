@@ -360,3 +360,20 @@ Companion documents: the findings ledger
 ([`QA_REPORT_2026-09-01.md`](../New%20Project%20Documents/qa-reports/QA_REPORT_2026-09-01.md)), and
 the July scrutiny set in `analysis/codebase-scrutiny-2026-07/`, whose P0 list this analysis does not
 replace — it sits underneath it.
+
+---
+
+## Progress — 2026-09-02
+
+Tier 1 shipped on `docs/prompt-library-and-doc-refresh-2026-08-01`, one commit per item, each with tests and CI guards:
+
+| Item | Commit | What landed |
+|---|---|---|
+| 4 RLS policy × command guard | `e664c90` | `scripts/check-rls-matrix.mjs` in CI; 3 known gaps ledgered, may only shrink |
+| 3 UTC date-only lint rule | `3c408e3` | ESLint restriction; last 13 sites cleared |
+| 2 AI models / pricing / legible errors | `1977933` | `config.ai.models`, boot pricing check, `AI_PROVIDER_*` codes, `/health` `ai` |
+| 1 Request ids + default toast + no silent catch | `418f66d` | `X-Request-Id` end to end; `ToastProvider`; empty-catch lint in component code |
+| 5 Bounded list reads | `6d03842` | `LIST_CAPS`, summary via `groupBy`, paged relationship lists, `check-bounded-queries.mjs` (cursor pagination deferred — page/limit is the contract every consumer speaks) |
+| 6 Config schema + boot report | `b81e82a` | `config/envSchema.ts`, whole-list `ConfigurationError`, `check-env-schema.mjs` |
+
+Correction to §3 (commit `bfa72bf`): the "unpriced sonnet-4 pin" claim was wrong; see the inline note.
