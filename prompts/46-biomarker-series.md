@@ -37,7 +37,7 @@ This is the "core trend" feature. Until the series fix, every reading (manual cr
 |---|---|
 | `backend/src/services/biomarkerSeries.ts` | **Source of truth for the merge primitive.** `upsertBiomarkerReading` (`biomarkerSeries.ts:81`), the four `SeriesMergeOutcome` values (`biomarkerSeries.ts:28`), `BiomarkerReadingInput` (`:35`), `BiomarkerWithHistory` (`:53`), `HISTORY_INCLUDE` oldest-first ordering (`:64-66`). The header comment (`:1-19`) states the invariant. |
 | `backend/src/controllers/biomarkerController.ts` | Create (`createBiomarker:260`) and bulk (`bulkCreateBiomarkers:493`) funnel through `upsertBiomarkerReading`; `toResponse` (`:91`) decrypts and emits `history[]` (`:105-112`); `getHistory` (`:804`), `getSummary` (`:714`). |
-| `backend/src/services/fhir/labSyncService.ts` | FHIR sync path also funnels through `upsertBiomarkerReading`, now inside `importObservations` (`labSyncService.ts:464`) via chunked transactions (`:579-591`) with a per-row fallback (`:596-611`); idempotency on `sourceFile = fhir:{provider}:{obs.id}` (`:516-521`); secondary `dedupeKey` (`:687-692`, seeded `:497`, used `:526`); `mapObservation` (`:630`). |
+| `backend/src/services/fhir/labSyncService.ts` | FHIR sync path also funnels through `upsertBiomarkerReading`, now inside `importObservations` (`labSyncService.ts:464`) via chunked transactions (`:579-591`) with a per-row fallback (`:596-611`); idempotency on `sourceFile = fhir:{provider}:{obs.id}` (`:516-521`); secondary `dedupeKey` (`:705-710`, seeded `:497`, used `:526`); `mapObservation` (`:635`). |
 | `backend/src/services/biomarkerConsolidation.ts` | One-time legacy dedupe: `seriesKey` (`:62`), `planUserConsolidation` (pure, `:71`), `applyUserConsolidation` (`:137`), the load-bearing re-parent-before-delete order (`:130-136`). |
 | `backend/src/maintenance/consolidateBiomarkerSeries.ts` | The runner that wraps consolidation: DRY-RUN default / `--apply` (`:38`), `--user` scoping (`:44`), per-user RLS execution (`:102-107`), Cloud Run job invocation. |
 | `backend/src/services/data/biomarkerDefinitions.ts` | `BIOMARKER_DEFINITIONS` reference/normal ranges (`:19`), `BiomarkerDefinition` shape (`:8`), `unitRanges` unit-specific ranges (`:16`). |
@@ -168,7 +168,7 @@ if (existingSourceFiles.has(obsIdentity) && !isAmendment) {
 Then the secondary value-based guard:
 
 ```ts
-// Source: backend/src/services/fhir/labSyncService.ts:L687-L692
+// Source: backend/src/services/fhir/labSyncService.ts:L705-L710
 function dedupeKey(name: string, date: Date, value: string): string {
   // Dates normalize to YYYY-MM-DD so a FHIR datetime and a manually
   // entered date on the same day match.
@@ -235,7 +235,7 @@ Before marking anything TBD:
 
 - **Merge branches**: read `biomarkerSeries.ts:81-190` literally — every branch and its writes are there.
 - **Write-path funnel**: `Grep pattern: "upsertBiomarkerReading\\("` over `backend/src/**` for the funnel sites; then `Grep pattern: "tx\\.biomarker\\.create\\("` to find the raw-insert paths that bypass it (expect the hit in `controllers/upload/shared.ts`).
-- **Dedupe / idempotency**: read `importObservations` (`labSyncService.ts:488-566`) and the `dedupeKey` at `:687-692`. Note the dedupe/prepare pass and the WRITE pass are now separate: preparation dedupes into `prepared[]`, then `:579-611` writes it in chunks of 50 with a per-row retry.
+- **Dedupe / idempotency**: read `importObservations` (`labSyncService.ts:488-566`) and the `dedupeKey` at `:705-710`. Note the dedupe/prepare pass and the WRITE pass are now separate: preparation dedupes into `prepared[]`, then `:579-611` writes it in chunks of 50 with a per-row retry.
 - **Consolidation**: read `biomarkerConsolidation.ts` end-to-end (it is < 170 lines).
 - **Maintenance job**: read `maintenance/consolidateBiomarkerSeries.ts` and `.github/workflows/maintenance.yml` (the `consolidate-biomarkers` case).
 - **Reference ranges**: read `data/biomarkerDefinitions.ts` and the consumer in `pdfParser.ts:851-970,1046`.

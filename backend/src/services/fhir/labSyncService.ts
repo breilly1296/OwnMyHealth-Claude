@@ -627,11 +627,27 @@ interface MappedObservation {
   unmapped: boolean;
 }
 
+/** Runtime check for a usable numeric field on an untrusted FHIR payload. */
+function isFiniteNumber(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v);
+}
+
 function mapObservation(obs: FHIRObservation): MappedObservation | null {
   // Only handle numeric quantity observations for now. Qualitative
   // results (valueString / valueCodeableConcept) are skipped — mapping
   // them cleanly requires per-code logic.
-  if (!obs.valueQuantity?.value && obs.valueQuantity?.value !== 0) return null;
+  //
+  // OF-37: the observation is parsed from an external HTTP response, so the
+  // FHIRQuantity `value: number` type is a claim, not a guarantee. A string,
+  // NaN or ±Infinity that slipped through would be encrypted as-is and read
+  // back as NaN by every range and trend calculation — a wrong verdict on a
+  // health record instead of a visible failure. Only a finite number passes.
+  const rawValue = obs.valueQuantity?.value;
+  if (!isFiniteNumber(rawValue)) return null;
+  // The FHIR id is the primary idempotency key (`fhir:{provider}:{obs.id}`);
+  // a missing or empty id would collapse every such observation onto the one
+  // key "fhir:<provider>:undefined" — the first imports, the rest are dropped.
+  if (typeof obs.id !== 'string' || obs.id.trim() === '') return null;
 
   const loinc = extractLOINCCoding(obs.code);
   if (!loinc) return null;
@@ -644,14 +660,16 @@ function mapObservation(obs: FHIRObservation): MappedObservation | null {
   // fallbacks (loinc.display, valueQuantity.unit) are not.
   const name = sanitizeFhirText(mapping?.biomarkerName ?? loinc.display, 100);
   const category = mapping?.category ?? 'Other';
-  const unit = sanitizeFhirText(obs.valueQuantity.unit ?? mapping?.defaultUnit ?? '', 20);
-  const value = obs.valueQuantity.value;
+  const unit = sanitizeFhirText(obs.valueQuantity?.unit ?? mapping?.defaultUnit ?? '', 20);
+  const value = rawValue;
 
+  // Reference-range bounds get the same treatment (OF-37): a non-numeric bound
+  // is "no bound", not a bound that compares as NaN.
   const refRange = obs.referenceRange?.[0];
-  const normalRangeMin =
-    refRange?.low?.value !== undefined ? refRange.low.value : null;
-  const normalRangeMax =
-    refRange?.high?.value !== undefined ? refRange.high.value : null;
+  const low = refRange?.low?.value;
+  const high = refRange?.high?.value;
+  const normalRangeMin = isFiniteNumber(low) ? low : null;
+  const normalRangeMax = isFiniteNumber(high) ? high : null;
 
   const dateStr = obs.effectiveDateTime ?? obs.issued;
   const measurementDate = dateStr ? new Date(dateStr) : new Date();

@@ -22,7 +22,7 @@ updated: 2026-09-01
 - `backend/src/services/fhir/smartAuth.ts` (SMART-on-FHIR OAuth — `generatePKCE` (S256, 64-byte verifier, 24-byte state), `discoverEndpoints`, `buildAuthorizationUrl`, `exchangeCodeForToken`, `refreshAccessToken`, `revokeToken`, and the in-memory PKCE cache `stashChallenge`/`consumeChallenge`/`prune` with `CHALLENGE_TTL_MS = 10 min` at `smartAuth.ts:367`)
 - `backend/src/services/fhir/urlSafety.ts` (SSRF / credential-exfiltration allowlist — `assertAllowedFhirUrl` (`urlSafety.ts:64`), `isPrivateOrLoopbackHost` (`urlSafety.ts:28-43`); the header comment at `urlSafety.ts:1-25` formalizes the DNS-rebinding residual risk as L-40 (`urlSafety.ts:13-24`))
 - `backend/src/services/fhir/fhirClient.ts` (FHIR R4 HTTP client — `FHIRClient.request` (`fhirClient.ts:31`) gates server-supplied absolute pagination URLs via `assertAllowedFhirUrl`; 30s `AbortController` timeout `DEFAULT_TIMEOUT_MS`; `collectAllPages` 20-page cap at `fhirClient.ts:107`)
-- `backend/src/services/fhir/labSyncService.ts` (orchestrator — `buildConnectRedirect` (`labSyncService.ts:97`), `handleOAuthCallback` (`labSyncService.ts:127`), `persistConnection` (`labSyncService.ts:145`), `syncLabResults` (`labSyncService.ts:194`), `disconnectConnection` (`labSyncService.ts:376`), `revokeAllUserConnections` (`labSyncService.ts:420-433`), **`importObservations` (`labSyncService.ts:464`)**, `mapObservation` (`labSyncService.ts:630`), `sanitizeFhirText` (`labSyncService.ts:678-685`), `dedupeKey` (`labSyncService.ts:687-692`); `RESOURCE_TYPE = 'LabConnection'` (`labSyncService.ts:51`); **synced readings now route through `upsertBiomarkerReading` (imported at `labSyncService.ts:42`, called `:586` and `:602`) so each reading merges into one biomarker time-series instead of inserting a disconnected single-point row** — `auditService.logAccess` records connect/sync/disconnect, and a fail-closed `auditService.logCreate('Biomarker','BATCH', …)` (`labSyncService.ts:296-308`) records the actual PHI write)
+- `backend/src/services/fhir/labSyncService.ts` (orchestrator — `buildConnectRedirect` (`labSyncService.ts:97`), `handleOAuthCallback` (`labSyncService.ts:127`), `persistConnection` (`labSyncService.ts:145`), `syncLabResults` (`labSyncService.ts:194`), `disconnectConnection` (`labSyncService.ts:376`), `revokeAllUserConnections` (`labSyncService.ts:420-433`), **`importObservations` (`labSyncService.ts:464`)**, `mapObservation` (`labSyncService.ts:635`), `sanitizeFhirText` (`labSyncService.ts:696-703`), `dedupeKey` (`labSyncService.ts:705-710`); `RESOURCE_TYPE = 'LabConnection'` (`labSyncService.ts:51`); **synced readings now route through `upsertBiomarkerReading` (imported at `labSyncService.ts:42`, called `:586` and `:602`) so each reading merges into one biomarker time-series instead of inserting a disconnected single-point row** — `auditService.logAccess` records connect/sync/disconnect, and a fail-closed `auditService.logCreate('Biomarker','BATCH', …)` (`labSyncService.ts:296-308`) records the actual PHI write)
 - `backend/src/services/fhir/loincMapper.ts` (`LOINC_MAP` static table — **laboratory-only as of the 2026-06-14 cleanup; the vital-sign mappings (BP/HR/weight/height/BMI) were intentionally removed, see removal comment `loincMapper.ts:133-142`**, `findLOINCMapping` (`loincMapper.ts:150`), `extractLOINCCoding` (`loincMapper.ts:165`), `mappedLOINCCount`)
 - `backend/src/services/fhir/mockFhirServer.ts` (dev-only mock SMART/FHIR surface — `mountMockFhirServer` (`mockFhirServer.ts:194`) refuses to mount in production)
 - `backend/src/services/fhir/types.ts` (FHIR R4 subset; `LOINC_SYSTEM`, `UCUM_SYSTEM`, `FHIR_CATEGORY_SYSTEM`, `SMARTTokenResponse`, `SMARTConfiguration`)
@@ -271,24 +271,24 @@ updated: 2026-09-01
   idempotency check at `:516-521`) so a re-sync can't clobber a value the user later
   edited. Amended/`corrected` statuses are deliberately let through
   (`labSyncService.ts:517`). The `name|YYYY-MM-DD|value` `dedupeKey`
-  (`labSyncService.ts:687-692`) is now the SECONDARY check; undecryptable existing
+  (`labSyncService.ts:705-710`) is now the SECONDARY check; undecryptable existing
   rows are skipped erring toward import (`labSyncService.ts:496-501`)
 - [ ] FHIR responses are sanitized before persistence (untrusted input):
   `mapObservation` passes the display name (cap 100) and unit (cap 20) through
   `sanitizeFhirText()` — strip control chars/newlines, collapse whitespace, trim,
   hard-cap — for parity with the manual-entry Zod bounds
-  (`labSyncService.ts:645`, `:647`; helper at `:678-685`)
+  (`labSyncService.ts:661`, `:663`; helper at `:696-703`)
 - [ ] LOINC mapping integrity — unmapped codes are NOT silently dropped or
   misattributed: `mapObservation` falls back to the sanitized FHIR display name +
   category `'Other'` and records the code in `unmappedCodes`
-  (`labSyncService.ts:630-676`), `findLOINCMapping` only matches on
+  (`labSyncService.ts:635-694`), `findLOINCMapping` only matches on
   `system === LOINC_SYSTEM` (`loincMapper.ts:150`), and unmapped codes are logged
   (no PHI) for table expansion (`labSyncService.ts:347-350`). NOTE: the `LOINC_MAP`
   is laboratory-only since the 2026-06-14 cleanup — vital-sign codes (BP/HR/weight/
   height/BMI) were intentionally removed (`loincMapper.ts:133-142`), so vitals now
   fall through to `'Other'` rather than mapping to a biomarker
 - [ ] Non-numeric observations are skipped, not coerced: `mapObservation` returns
-  null unless `valueQuantity.value` is present (`labSyncService.ts:634`); skipped
+  null unless `valueQuantity.value` is a **finite number** and `obs.id` is a non-empty string (`labSyncService.ts:645-650`, the OF-37 fix; reference-range bounds get the same check at `:669-672`); skipped
   results increment `skipped`, they don't corrupt the biomarker store
 - [ ] Pagination is bounded: `collectAllPages` stops at 20 pages
   (`fhirClient.ts:107`) so a pathological provider response can't loop or exhaust

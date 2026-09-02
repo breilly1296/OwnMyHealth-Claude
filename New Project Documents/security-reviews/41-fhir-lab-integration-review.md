@@ -134,14 +134,15 @@ authoritative list and does not contain it; see F-4's ledger check.
 
 ### F-4 — Untrusted FHIR Observation `value` / `id` are not type-validated before persistence — **Medium** (carried forward, never ledgered)
 
-- **Location:** `backend/src/services/fhir/labSyncService.ts:634` (the guard), `:648` (the read), `:516` (the identity), `:532` (the encrypt)
+- **Location (pre-fix):** `backend/src/services/fhir/labSyncService.ts:634` (the guard), `:648` (the read), `:516` (the identity), `:532` (the encrypt). **Post-fix:** guard `:645-650`, read `:664`, range bounds `:669-672`.
+- **Status:** **Fixed 2026-09-01** on this branch. Recorded in the ledger as OF-37.
 - **Provenance:** raised as **F-1 of the 2026-06-16 review** of this prompt, at line numbers that the
   `c7c28e6` refactor has since invalidated. Re-verified line-by-line against HEAD today: **still
   true**. It appears nowhere in `OPEN_FINDINGS.md`, so per protocol Core rule 6 it is reported as a
   new finding rather than as a tracked one.
 - **Observation:** `mapObservation` admits a value with a falsy/zero guard only —
-  `if (!obs.valueQuantity?.value && obs.valueQuantity?.value !== 0) return null;` (`:634`) — then reads
-  it straight through as `const value = obs.valueQuantity.value;` (`:648`). `FHIRObservation` declares
+  `if (!obs.valueQuantity?.value && obs.valueQuantity?.value !== 0) return null;` (pre-fix `:634`) — then read
+  it straight through as `const value = obs.valueQuantity.value;` (pre-fix `:648`). `FHIRObservation` declares
   `value: number`, but the object comes from `response.json()` on an external HTTP response
   (`fhirClient.ts`), so the TypeScript type is not a runtime guarantee. There is no
   `Number.isFinite()` or `typeof` check anywhere on the path. A string `"abc"` and `Infinity` are both
@@ -160,15 +161,24 @@ authoritative list and does not contain it; see F-4's ledger check.
   or drops individual readings rather than aborting a sync — and the feature is unconfigured, so
   nothing is reachable today. It is above the other three findings here because it can put a *wrong
   value* into a health record, where they affect failure handling only.
-- **Fix:** validate at the trust boundary in `mapObservation`, before `:648` — reject unless
+- **Fix (applied 2026-09-01):** validate at the trust boundary in `mapObservation` — reject unless
   `typeof obs.valueQuantity.value === 'number' && Number.isFinite(...)`, and reject unless `obs.id` is
   a non-empty string. Both are `return null`, which the existing skip accounting already handles.
-  Apply the same check to `refRange.low.value` / `refRange.high.value` (`:651-654`), which are read
+  Apply the same check to `refRange.low.value` / `refRange.high.value` (pre-fix `:651-654`, now `:669-672`), which were read
   with an `!== undefined` test and no type check.
-- **Evidence:**
+- **Evidence (pre-fix, as found):**
   ```ts
-  // Source: backend/src/services/fhir/labSyncService.ts:634
   if (!obs.valueQuantity?.value && obs.valueQuantity?.value !== 0) return null;
+  ```
+- **What the fix does:** a finite-number check on the value, an id check, and the same finite
+  check on both reference-range bounds — with five regression tests in
+  `labSyncService.sync.test.ts` (string value, ±Infinity/NaN, zero still imports, missing/blank id,
+  non-numeric bound):
+  ```ts
+  // Source: backend/src/services/fhir/labSyncService.ts:645-650
+  const rawValue = obs.valueQuantity?.value;
+  if (!isFiniteNumber(rawValue)) return null;
+  if (typeof obs.id !== 'string' || obs.id.trim() === '') return null;
   ```
 - **Ledger check:** searched `OPEN_FINDINGS.md` for `valueQuantity`, `type-validated`, `Observation`,
   `labSync`, `FHIR` and `Quest`, and read every FHIR-related entry. The ledger's only FHIR items are
@@ -221,7 +231,7 @@ authoritative list and does not contain it; see F-4's ledger check.
   `sourceType`, `source` and the first 50 biomarker **names** (`:304`) — names, not values.
 - [x] **Primary idempotency is keyed on the stable external id.** `obsIdentity =
   fhir:{provider}:{obs.id}` with an `existingSourceFiles` set short-circuiting non-amendments
-  (`:516-521`); the value-based `dedupeKey` (`:687-692`) is the secondary check, seeded at `:497` and
+  (`:516-521`); the value-based `dedupeKey` (`:705-710`) is the secondary check, seeded at `:497` and
   applied at `:526`. A re-sync is a true no-op and cannot clobber a later user edit.
 - [x] **Unmapped LOINC codes are logged without PHI** — codes only, no values
   (`:347-350`).
