@@ -1,5 +1,23 @@
 import { Request, Response, NextFunction } from 'express';
 import { z, ZodError, ZodIssue } from 'zod';
+import {
+  ISO_DATE_ONLY,
+  ISO_DATETIME,
+  dateString,
+  finiteNumber,
+  optionalSanitizedString,
+  sanitizeString,
+  sanitizedString,
+  uuid,
+} from '../contracts/common.js';
+import { biomarkerRequests } from '../contracts/biomarkers.js';
+import { healthGoalRequests } from '../contracts/healthGoals.js';
+import { insurancePlanRequests } from '../contracts/insurance.js';
+
+// The primitives and the biomarker / insurance / goal request schemas live in
+// backend/src/contracts (analysis F4) so the frontend derives its types from
+// the same objects. Re-exported here for existing importers.
+export { sanitizeString, ISO_DATE_ONLY, ISO_DATETIME };
 import { ValidationError, BadRequestError } from './errorHandler.js';
 import { HealthNeedType, ProviderPatientStatus } from '../../generated/prisma/index.js';
 
@@ -33,20 +51,6 @@ function zodIssueToDetail(issue: ZodIssue): ValidationErrorDetail {
 // ============================================
 // String Sanitization Utilities
 // ============================================
-
-/**
- * Sanitize string input: trim whitespace, escape HTML special characters
- * Prevents XSS and normalizes input
- */
-export function sanitizeString(str: string): string {
-  return str
-    .trim()
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#x27;');
-}
 
 /** Minimum (and default) sanitize length cap for prompt-interpolated text. */
 export const SANITIZE_PROMPT_DEFAULT_MAX = 200;
@@ -135,30 +139,6 @@ export function delimitDocumentForPrompt(
 }
 
 /**
- * Finite number schema — rejects Infinity and -Infinity.
- * Use instead of z.number() for any numeric field with bounds.
- */
-const finiteNumber = z.number().refine(v => Number.isFinite(v), { message: 'Must be a finite number' });
-
-/**
- * Create a sanitized string schema
- */
-const sanitizedString = (minLength = 0, maxLength = 1000) =>
-  z.string()
-    .min(minLength)
-    .max(maxLength)
-    .transform(sanitizeString);
-
-/**
- * Create an optional sanitized string schema
- */
-const optionalSanitizedString = (maxLength = 1000) =>
-  z.string()
-    .max(maxLength)
-    .transform(sanitizeString)
-    .optional();
-
-/**
  * Create a prompt-safe string schema for values interpolated into LLM prompts.
  * Applies sanitizeForPrompt (control char stripping, newline collapsing, length cap).
  */
@@ -183,11 +163,6 @@ const email = z.string()
   .transform((val) => val.toLowerCase().trim());
 
 /**
- * UUID validation
- */
-const uuid = z.string().uuid('Invalid ID format');
-
-/**
  * Password validation with strength requirements
  */
 const strongPassword = z.string()
@@ -197,22 +172,6 @@ const strongPassword = z.string()
   .regex(/[a-z]/, 'Password must contain at least one lowercase letter')
   .regex(/[0-9]/, 'Password must contain at least one number')
   .regex(/[!@#$%^&*(),.?":{}|<>]/, 'Password must contain at least one special character');
-
-/**
- * Date string validation — strict ISO-8601 only.
- *
- * Accepts either a calendar date (YYYY-MM-DD) or a full ISO-8601 datetime
- * (YYYY-MM-DDTHH:mm:ss[.sss][Z|±HH:mm]). The previous implementation accepted
- * anything `new Date()` could parse (e.g. "Jan 1 2026", "2026/01/01", locale
- * formats), which caused timezone off-by-one bugs when a loosely-parsed value
- * was later normalised. We validate the shape with a regex AND confirm the
- * value is a real calendar date (rejects e.g. 2026-02-30).
- */
-const ISO_DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
-const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})?$/;
-const dateString = z.string()
-  .refine((val) => ISO_DATE_ONLY.test(val) || ISO_DATETIME.test(val), 'Invalid date format')
-  .refine((val) => !Number.isNaN(new Date(val).getTime()), 'Invalid date format');
 
 // ============================================
 // Generic Validation Middleware Factory
@@ -406,68 +365,7 @@ export const schemas = {
   // Biomarker Schemas
   // ============================================
   biomarker: {
-    create: z.object({
-      name: sanitizedString(1, 100),
-      value: finiteNumber.pipe(z.number().min(0, 'Value must be non-negative')),
-      unit: sanitizedString(1, 20),
-      category: sanitizedString(1, 50),
-      date: dateString,
-      normalRange: z.object({
-        min: finiteNumber,
-        max: finiteNumber,
-        source: optionalSanitizedString(100),
-      }),
-      notes: optionalSanitizedString(1000),
-      sourceType: z.enum(['MANUAL', 'LAB_UPLOAD', 'EHR_IMPORT', 'DEVICE_SYNC', 'API_IMPORT']).optional(),
-      sourceFile: optionalSanitizedString(255),
-      extractionConfidence: z.number().min(0).max(1).optional(),
-      labName: optionalSanitizedString(200),
-    }),
-
-    update: z.object({
-      name: sanitizedString(1, 100).optional(),
-      value: finiteNumber.pipe(z.number().min(0)).optional(),
-      unit: sanitizedString(1, 20).optional(),
-      category: sanitizedString(1, 50).optional(),
-      date: dateString.optional(),
-      normalRange: z.object({
-        min: finiteNumber,
-        max: finiteNumber,
-        source: optionalSanitizedString(100),
-      }).optional(),
-      notes: optionalSanitizedString(1000),
-      labName: optionalSanitizedString(200),
-      isAcknowledged: z.boolean().optional(),
-    }),
-
-    batchCreate: z.object({
-      biomarkers: z.array(z.object({
-        name: sanitizedString(1, 100),
-        value: finiteNumber.pipe(z.number().min(0)),
-        unit: sanitizedString(1, 20),
-        category: sanitizedString(1, 50),
-        date: dateString,
-        normalRange: z.object({
-          min: finiteNumber,
-          max: finiteNumber,
-          source: optionalSanitizedString(100),
-        }),
-        notes: optionalSanitizedString(1000),
-        sourceType: z.enum(['MANUAL', 'LAB_UPLOAD', 'EHR_IMPORT', 'DEVICE_SYNC', 'API_IMPORT']).optional(),
-        // Provenance fields — must mirror `create` above. validate() replaces
-        // req.body with the Zod output, so omitting these silently strips them
-        // before bulkCreateBiomarkers can persist them.
-        sourceFile: optionalSanitizedString(255),
-        extractionConfidence: z.number().min(0).max(1).optional(),
-        labName: optionalSanitizedString(200),
-      })).min(1, 'At least one biomarker is required').max(100, 'Maximum 100 biomarkers per batch'),
-    }),
-
-    listQuery: z.object({
-      category: z.string().optional(),
-      page: z.string().optional().transform((val) => Math.max(1, parseInt(val || '1', 10))),
-      limit: z.string().optional().transform((val) => Math.min(Math.max(1, parseInt(val || '20', 10)), 100)),
-    }),
+    ...biomarkerRequests,
 
     guidance: z.object({
       biomarker: z.object({
@@ -490,83 +388,7 @@ export const schemas = {
   // ============================================
   // Insurance Schemas
   // ============================================
-  insurancePlan: {
-    create: z.object({
-      planName: sanitizedString(1, 200),
-      insurerName: sanitizedString(1, 200),
-      planType: z.enum(['HMO', 'PPO', 'EPO', 'POS', 'HDHP']),
-      planIdNumber: optionalSanitizedString(100),
-      memberId: optionalSanitizedString(100),
-      groupNumber: optionalSanitizedString(100),
-      effectiveDate: dateString,
-      terminationDate: dateString.optional(),
-      premium: finiteNumber.pipe(z.number().min(0)).optional(),
-      deductible: finiteNumber.pipe(z.number().min(0)),
-      deductibleFamily: finiteNumber.pipe(z.number().min(0)).optional(),
-      outOfPocketMax: finiteNumber.pipe(z.number().min(0)),
-      outOfPocketMaxFamily: finiteNumber.pipe(z.number().min(0)).optional(),
-      // Tracking fields (how much has been paid toward limits)
-      deductibleMetIndividual: finiteNumber.pipe(z.number().min(0)).optional(),
-      deductibleMetFamily: finiteNumber.pipe(z.number().min(0)).optional(),
-      oopMetIndividual: finiteNumber.pipe(z.number().min(0)).optional(),
-      oopMetFamily: finiteNumber.pipe(z.number().min(0)).optional(),
-      // Copay amounts
-      copayPrimaryCare: finiteNumber.pipe(z.number().min(0)).optional(),
-      copaySpecialist: finiteNumber.pipe(z.number().min(0)).optional(),
-      copayUrgentCare: finiteNumber.pipe(z.number().min(0)).optional(),
-      copayEmergency: finiteNumber.pipe(z.number().min(0)).optional(),
-      coinsuranceRate: finiteNumber.pipe(z.number().min(0).max(100)).optional(),
-      isActive: z.boolean().optional(),
-      isPrimary: z.boolean().optional(),
-      benefits: z.array(z.object({
-        serviceName: sanitizedString(1, 200),
-        serviceCategory: sanitizedString(1, 100),
-        inNetworkCoverage: z.object({
-          covered: z.boolean(),
-          copay: finiteNumber.pipe(z.number().min(0)).optional(),
-          coinsurance: finiteNumber.pipe(z.number().min(0).max(100)).optional(),
-          deductibleApplies: z.boolean().optional(),
-        }),
-        outNetworkCoverage: z.object({
-          covered: z.boolean(),
-          copay: finiteNumber.pipe(z.number().min(0)).optional(),
-          coinsurance: finiteNumber.pipe(z.number().min(0).max(100)).optional(),
-          deductibleApplies: z.boolean().optional(),
-        }).optional(),
-        limitations: optionalSanitizedString(500),
-        preAuthRequired: z.boolean().optional(),
-      })).optional(),
-    }),
-
-    update: z.object({
-      planName: sanitizedString(1, 200).optional(),
-      insurerName: sanitizedString(1, 200).optional(),
-      planType: z.enum(['HMO', 'PPO', 'EPO', 'POS', 'HDHP']).optional(),
-      planIdNumber: optionalSanitizedString(100),
-      memberId: optionalSanitizedString(100),
-      groupNumber: optionalSanitizedString(100),
-      effectiveDate: dateString.optional(),
-      terminationDate: dateString.optional(),
-      premium: finiteNumber.pipe(z.number().min(0)).optional(),
-      deductible: finiteNumber.pipe(z.number().min(0)).optional(),
-      deductibleFamily: finiteNumber.pipe(z.number().min(0)).optional(),
-      outOfPocketMax: finiteNumber.pipe(z.number().min(0)).optional(),
-      outOfPocketMaxFamily: finiteNumber.pipe(z.number().min(0)).optional(),
-      // Tracking fields (how much has been paid toward limits)
-      deductibleMetIndividual: finiteNumber.pipe(z.number().min(0)).optional(),
-      deductibleMetFamily: finiteNumber.pipe(z.number().min(0)).optional(),
-      oopMetIndividual: finiteNumber.pipe(z.number().min(0)).optional(),
-      oopMetFamily: finiteNumber.pipe(z.number().min(0)).optional(),
-      // Copay amounts
-      copayPrimaryCare: finiteNumber.pipe(z.number().min(0)).optional(),
-      copaySpecialist: finiteNumber.pipe(z.number().min(0)).optional(),
-      copayUrgentCare: finiteNumber.pipe(z.number().min(0)).optional(),
-      copayEmergency: finiteNumber.pipe(z.number().min(0)).optional(),
-      coinsuranceRate: finiteNumber.pipe(z.number().min(0).max(100)).optional(),
-      isActive: z.boolean().optional(),
-      isPrimary: z.boolean().optional(),
-    }),
-  },
+  insurancePlan: insurancePlanRequests,
 
   // ============================================
   // Health Needs Schemas
@@ -607,68 +429,7 @@ export const schemas = {
   // ============================================
   // Health Goals Schemas
   // ============================================
-  healthGoal: {
-    create: z.object({
-      name: sanitizedString(1, 200),
-      description: optionalSanitizedString(1000),
-      // M22: category is a free-text label (the column is VarChar(100); goal
-      // suggestions derive their category from the linked biomarker, e.g.
-      // "METABOLIC" / "Vital Signs"). A fixed enum here 422'd every realistic
-      // create — manual (the modal defaults to "Other") and one-click-from-
-      // suggestion alike. Free text matches how category is treated everywhere
-      // else (controller create, list filter, summary groupBy).
-      category: sanitizedString(1, 100),
-      // Goal numeric fields map to Decimal(10, 4) columns — max magnitude
-      // 999999.9999. Reject NaN/Infinity and over-range values at the boundary.
-      targetValue: finiteNumber.pipe(z.number().max(999999.9999)),
-      currentValue: finiteNumber.pipe(z.number().max(999999.9999)).optional(),
-      // The frontend goal-suggestion flow sends the user's value-at-creation as
-      // `startValue` (manual/legacy callers send `currentValue`). Accept both so
-      // Zod does not silently strip `startValue` and lose the goal's baseline —
-      // the controller maps `currentValue ?? startValue` to the initial value.
-      startValue: finiteNumber.pipe(z.number().max(999999.9999)).optional(),
-      unit: sanitizedString(1, 50),
-      direction: z.enum(['INCREASE', 'DECREASE', 'MAINTAIN']),
-      relatedBiomarkerId: uuid.optional(),
-      startDate: dateString,
-      targetDate: dateString,
-      milestones: z.array(z.object({
-        value: finiteNumber.pipe(z.number().max(999999.9999)),
-        label: sanitizedString(1, 100),
-      })).optional(),
-      reminderFrequency: z.enum(['DAILY', 'WEEKLY', 'BIWEEKLY', 'MONTHLY']).optional(),
-    }),
-
-    update: z.object({
-      name: sanitizedString(1, 200).optional(),
-      description: optionalSanitizedString(1000),
-      targetValue: finiteNumber.pipe(z.number().max(999999.9999)).optional(),
-      currentValue: finiteNumber.pipe(z.number().max(999999.9999)).optional(),
-      targetDate: dateString.optional(),
-      status: z.enum(['ACTIVE', 'PAUSED', 'ACHIEVED', 'FAILED', 'CANCELLED']).optional(),
-      milestones: z.array(z.object({
-        value: finiteNumber.pipe(z.number().max(999999.9999)),
-        label: sanitizedString(1, 100),
-        achieved: z.boolean().optional(),
-        achievedAt: dateString.optional(),
-      })).optional(),
-      reminderFrequency: z.enum(['DAILY', 'WEEKLY', 'BIWEEKLY', 'MONTHLY']).nullable().optional(),
-    }),
-
-    updateProgress: z.object({
-      value: finiteNumber.pipe(z.number().max(999999.9999)),
-      note: optionalSanitizedString(500),
-    }),
-
-    listQuery: z.object({
-      status: z.enum(['ACTIVE', 'PAUSED', 'ACHIEVED', 'FAILED', 'CANCELLED']).optional(),
-      // M22: free-text to match create.category (above) and the String column.
-      category: optionalSanitizedString(100),
-      // Pagination — clamped here so Prisma never sees unbounded take.
-      page: z.string().optional().transform((val) => Math.max(1, parseInt(val || '1', 10))),
-      limit: z.string().optional().transform((val) => Math.min(Math.max(1, parseInt(val || '20', 10)), 100)),
-    }),
-  },
+  healthGoal: healthGoalRequests,
 
   // ============================================
   // Provider-Patient Relationship Schemas

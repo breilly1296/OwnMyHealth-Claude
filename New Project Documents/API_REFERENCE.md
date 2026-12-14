@@ -297,7 +297,7 @@ Authenticate by email + password; sets `access_token`, `refresh_token`, `csrf_to
 2. **Middleware** (in order): `authLimiter` (router), `strictAuthLimiter`, `validate(schemas.auth.login)`, `asyncHandler(login)`.
 3. **Controller**: `authController.login` (`authController.ts:270`).
 4. **RLS wrap**: none (auth lookups run via `attemptLogin` in `authService`).
-5. **Request (Zod)** — `validation.ts:355-358`:
+5. **Request (Zod)** — `validation.ts:314-317`:
    ```ts
    login: z.object({ email: email, password: z.string().min(1, 'Password is required').max(128) })
    ```
@@ -382,7 +382,7 @@ Create a biomarker reading. Writes go through the **time-series merge** service 
 2. **Middleware**: `authenticate` (router), `requirePlanLimit('maxBiomarkers')`, `validate(schemas.biomarker.create)`, `asyncHandler(createBiomarker)`.
 3. **Controller**: `biomarkerController.createBiomarker` (`biomarkerController.ts:260`).
 4. **RLS wrap**: `withRLSTransaction(userId, async (tx) => upsertBiomarkerReading(tx, …))` — `biomarkerController.ts:283-300`.
-5. **Request (Zod)** — `validation.ts:403-419` (note: field is `date`, and `normalRange` is an object — there is no `measuredAt`/`measurementDate` in the body):
+5. **Request (Zod)** — `validation.ts:362-368` (note: field is `date`, and `normalRange` is an object — there is no `measuredAt`/`measurementDate` in the body):
    ```ts
    create: z.object({
      name: sanitizedString(1,100), value: finiteNumber.pipe(z.number().min(0)),
@@ -415,7 +415,7 @@ Create a biomarker reading. Writes go through the **time-series merge** service 
 List the user's biomarkers (paginated), values decrypted in the response.
 
 - **Route**: `biomarkerRoutes.ts:51`; **Controller**: `getBiomarkers` (`biomarkerController.ts:143`); **RLS**: `withRLSTransaction` count+findMany (history included oldest-first).
-- **Request (Zod)**: `schemas.biomarker.listQuery` (`validation.ts:460-464`): `category?`, `page?`, `limit?`.
+- **Request (Zod)**: `schemas.biomarker.listQuery` (`contracts/biomarkers.ts:67-94`): `category?`, `page?`, `limit?`.
 - **Response (200)**: `{ data: Array<{ id, value, unit, notes?, date, category, history[] }>, pagination }` — decrypted via `toResponse` (`biomarkerController.ts:91`).
 - **Audit**: `logAccess`→`READ`. **PHI**: `value`, `notes` — see [`PHI_TAXONOMY.md#biomarker`](./PHI_TAXONOMY.md).
 
@@ -439,7 +439,7 @@ AI educational guidance for one biomarker (Claude Haiku). Inline handler in the 
 | `GET /biomarkers/categories` | none | `{ data: string[] }` (`getCategories`) |
 | `GET /biomarkers/:id` | `uuidParam` | single `BiomarkerResponse` |
 | `GET /biomarkers/:id/history` | `uuidParam` | `{ data: { date, value }[] }` |
-| `POST /biomarkers/batch` | `schemas.biomarker.batchCreate` (`validation.ts:437-458`, 1–100 items) | created/merged series (gated `bulkOperationLimiter` 30/hr) |
+| `POST /biomarkers/batch` | `schemas.biomarker.batchCreate` (`contracts/biomarkers.ts:60-65`, 1–100 items) | created/merged series (gated `bulkOperationLimiter` 30/hr) |
 | `PATCH /biomarkers/:id` | `uuidParam` + `schemas.biomarker.update` | updated `BiomarkerResponse` (old value rolled to history) |
 | `DELETE /biomarkers/:id` | `uuidParam` | `{ success:true }` |
 
@@ -470,7 +470,7 @@ Upload + Claude-extract a Summary of Benefits & Coverage PDF into an insurance p
 |---|---|---|
 | `GET /insurance/plans` | none | `{ data: InsurancePlan[] }` decrypted (`insurancePlanToResponse`) |
 | `GET /insurance/plans/:id` | `uuidParam` | single plan |
-| `POST /insurance/plans` | `schemas.insurancePlan.create` (`validation.ts:487`) | 201 plan (`insuranceController.ts:603`); gated `requirePlanLimit('insurancePlans')` |
+| `POST /insurance/plans` | `schemas.insurancePlan.create` (`contracts/insurance.ts:45`) | 201 plan (`insuranceController.ts:603`); gated `requirePlanLimit('insurancePlans')` |
 | `PATCH /insurance/plans/:id` | `uuidParam` + `insurancePlan.update` | updated plan |
 | `DELETE /insurance/plans/:id` | `uuidParam` | `{ success:true }` |
 | `POST /insurance/compare` | `{ planIds: uuid[2..5] }` (`insuranceRoutes.ts:54-56`) | side-by-side comparison |
@@ -655,7 +655,7 @@ Export the full decrypted health record as JSON (HIPAA data-portability).
 Permanently delete the account and all data (re-auth via password).
 
 - **Route**: `settingsRoutes.ts:107`; **Controller**: `deleteAccount` (`settingsController.ts:939`).
-- **Request (Zod)**: `schemas.settings.deleteAccount` (`validation.ts:828-830`): `{ password }`.
+- **Request (Zod)**: `schemas.settings.deleteAccount` (`validation.ts:600-602`): `{ password }`.
 - **Response (200)**: `{ success: true }` (`settingsController.ts:1050-1054`) — cascade-deletes the `User` row inside `withRLSTransaction` (`settingsController.ts:1045`).
 - **Errors**: 422 `VALIDATION_ERROR` (no password), 401/403 (wrong password / demo block), 429 `SENSITIVE_RATE_LIMIT_EXCEEDED`.
 - **Audit**: `logDelete`→`DELETE` (`settingsController.ts:~1039`).
@@ -751,7 +751,7 @@ Streaming conversational Health Guide (Server-Sent Events).
 
 - **Route**: `aiRoutes.ts:29`; **Middleware**: `requireBearerAuth` (router), `aiLimiter`, `aiSpendGuard`, `blockDemoAI`, `requirePlanLimit('aiChatsPerDay')`, `validate(schemas.ai.chat)`.
 - **Auth**: `Authorization: Bearer <access_token>` only (`auth.ts:197-243`). CSRF-exempt via the path allowlist (`csrf.ts:124-145`).
-- **Request (Zod)** — `validation.ts:773-786`: `{ message: string(1..2000), conversationHistory?: { role, content }[] (≤20) }`.
+- **Request (Zod)** — `validation.ts:534-547`: `{ message: string(1..2000), conversationHistory?: { role, content }[] (≤20) }`.
 - **Response (200)**: `Content-Type: text/event-stream` (`aiChatController.ts:221-225`), token frames `data: {…}\n\n` (`aiChatController.ts:131-132`), then `res.end()` (`:306`).
 - **Errors before the stream**: 429 `AI_RATE_LIMIT_EXCEEDED` (`aiLimiter`); **503 `SERVICE_UNAVAILABLE`** from `aiSpendGuard` (budget cap or Redis store error, fail-closed — `aiSpendGuard.ts:60-67`, surfaced `aiChatController.ts:156`); 403 `PLAN_LIMIT_EXCEEDED` (`requirePlanLimit('aiChatsPerDay')`); 403 `FORBIDDEN` (demo); 500 (`aiChatController.ts:175`).
 - **Working curl**:
@@ -875,7 +875,7 @@ The Cloud Run deploy probes `GET /api/v1/health` (`deploy.yml:279`); `GET /healt
 > **These entries are a historical record of the 2026-06-16 generation run (HEAD `fb2cd32`), not a description of the current repo.** They were written to log where the *generating prompt* disagreed with the code at that time. Several cite counts that have since moved — as of the 2026-08-01 refresh the live figures are **34 migrations**, **66 backend / 33 frontend / 6 e2e tests**, **75 `.tsx` across 15 dirs**, **19 API modules**, **5 workflows**. Where an entry below conflicts with the body of this document, **the body is current and this log is not**. The prompt-side corrections were applied in `prompts/_drift-audit-2026-08-01.md`.
 
 - **`./17-api-reference-doc.md` (and `_doc-quality.md` worked example) assume a 15-minute GCS signed URL on the Files endpoints** (acceptance Q9; the example "Which endpoint returns a signed GCS URL, and how long is it valid for?"). The signed-URL path was **removed**: `getFile` returns metadata only (`fileController.ts:128-137`) and `getFileDownloadUrl` now **proxies bytes through the backend** with `Cache-Control: no-store` (`fileController.ts:198-302`); `storageService.getSignedUrl(..., 'read')` is explicitly deprecated in favor of `getFileStream` (`storageService.ts:94-112`). No endpoint returns a signed URL — Q9 is answered as "none." Prompt author should update Q9.
-- **The prompt's per-endpoint biomarker example uses `"measuredAt":"…"` in the request body.** The real `schemas.biomarker.create` field is `date` (a `dateString`) with a nested `normalRange` object (`validation.ts:403-419`); there is no `measuredAt`. The curl in §6 uses the real shape.
+- **The prompt's per-endpoint biomarker example uses `"measuredAt":"…"` in the request body.** The real `schemas.biomarker.create` field is `date` (a `dateString`) with a nested `normalRange` object (`validation.ts:362-368`); there is no `measuredAt`. The curl in §6 uses the real shape.
 - **The prompt lists `internalRoutes.ts` as one of "18 non-test route files" but says the per-endpoint sections are "16 user-facing route-group files + 1 internal."** Confirmed: 18 route files = 16 user-facing modules + `internalRoutes.ts` + `index.ts` (aggregator/health, covered in §22). Counts match the digest.
 - **Endpoint count is 111, not the "~60" implied by CLAUDE.md** ("API route definitions (13 files, 60+ endpoints)"). Direct enumeration (`Grep "router\.(get|post|put|patch|delete)\("` over `backend/src/routes/**`) = 113 hits across 18 files; subtracting the 2 health/info handlers in `routes/index.ts` leaves 111 contract endpoints. The prompt's mega-table caption ("every endpoint, one row") is satisfied with 111 rows.
 - **CLAUDE.md is stale** on several auth points (still implies `/auth/refresh` and upload routes are CSRF-exempt, and lists 13 route files / `uploadController.ts`). The live code un-exempts both (`csrf.ts:114-152`); upload handlers live in `controllers/upload/`. Documented here from code, not CLAUDE.md.

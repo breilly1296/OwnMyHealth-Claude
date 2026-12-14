@@ -104,7 +104,7 @@ Produce `New Project Documents/STRATEGY.md` — the **product + business directi
 |---|---|---|
 | _(none currently confirmed)_ | — | — |
 
-> **Do NOT list `reminderFrequency` / `ReminderFrequency` as dead code** — it is now wired to a live feature. `emailScheduler.ts` reads `HealthGoal.reminderFrequency` to drive per-goal reminder cadence (DAILY/WEEKLY/BIWEEKLY/MONTHLY via `REMINDER_INTERVAL_DAYS`), and the create/update goal handlers persist it (`backend/src/schedulers/emailScheduler.ts:316,323`; `backend/src/controllers/healthGoalsController.ts:431,531`; `schema.prisma:479,637`). If older `CLAUDE.md`/memory still calls it dead code, treat that as stale.
+> **Do NOT list `reminderFrequency` / `ReminderFrequency` as dead code** — it is now wired to a live feature. `emailScheduler.ts` reads `HealthGoal.reminderFrequency` to drive per-goal reminder cadence (DAILY/WEEKLY/BIWEEKLY/MONTHLY via `REMINDER_INTERVAL_DAYS`), and the create/update goal handlers persist it (`backend/src/schedulers/emailScheduler.ts:316,323`; `backend/src/controllers/healthGoalsController.ts:395,531`; `schema.prisma:479,637`). If older `CLAUDE.md`/memory still calls it dead code, treat that as stale.
 >
 > Do not list DNA/Genetics here either — those models were dropped in migration `20260423_drop_dna_genetics`. Verify the schema before adding any deprecated row; only models present in `schema.prisma` but genuinely unused belong here. If you find none, leave the table empty rather than inventing entries.
 

@@ -307,18 +307,18 @@ if (!check.allowed) {
 ### `VALIDATION_ERROR` (HTTP 422 from middleware; 400 hand-built)
 
 **Produced at**:
-- `validation.ts:255` — Zod failure in the `validate()` factory → `next(new ValidationError('Validation failed', details))` → **422** (`errorHandler.ts:69`), with `details` = per-field `{ field, message, code }` (`validation.ts:25-31,254`).
+- `validation.ts:214` — Zod failure in the `validate()` factory → `next(new ValidationError('Validation failed', details))` → **422** (`errorHandler.ts:69`), with `details` = per-field `{ field, message, code }` (`validation.ts:43-49,254`).
 - `biomarkerController.ts:567` — hand-built `VALIDATION_ERROR` at **400** when every item in a batch fails validation (note: different status from the middleware path).
 
 ```ts
-// Source: backend/src/middleware/validation.ts:252-256
+// Source: backend/src/middleware/validation.ts:211-215
 if (isZodError(error)) {
   const details: ValidationErrorDetail[] = error.errors.map(zodIssueToDetail);
   next(new ValidationError('Validation failed', details));
 }
 ```
 
-**Developer recovery**: read `error.details[]` and fix the offending field per the schema in [`API_REFERENCE.md`](./API_REFERENCE.md). `requireJsonContentType` (`validation.ts:312`) emits **400 `BAD_REQUEST`** ("Content-Type must be application/json…") for a bodied request without a JSON content type — a sibling failure mode worth knowing.
+**Developer recovery**: read `error.details[]` and fix the offending field per the schema in [`API_REFERENCE.md`](./API_REFERENCE.md). `requireJsonContentType` (`validation.ts:271`) emits **400 `BAD_REQUEST`** ("Content-Type must be application/json…") for a bodied request without a JSON content type — a sibling failure mode worth knowing.
 
 ---
 

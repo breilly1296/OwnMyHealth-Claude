@@ -16,6 +16,7 @@ import { getAuditLogService } from '../services/auditLog.js';
 import { parseStringParam, LIST_CAPS } from '../utils/queryHelpers.js';
 import { logger } from '../utils/logger.js';
 import type { HealthGoal as PrismaHealthGoal, GoalProgressHistory, Prisma } from '../../generated/prisma/index.js';
+import type { HealthGoal, GoalMilestone as Milestone } from '../contracts/index.js';
 
 const RESOURCE_TYPE = 'HealthGoal';
 
@@ -55,45 +56,6 @@ function readTargetValue(
 }
 
 // Response types
-interface HealthGoalResponse {
-  id: string;
-  userId: string;
-  name: string;
-  description: string | null;
-  category: string;
-  targetValue: number;
-  currentValue: number | null;
-  startValue: number | null;
-  unit: string;
-  direction: string;
-  relatedBiomarkerId: string | null;
-  startDate: string;
-  targetDate: string;
-  status: string;
-  progress: number;
-  milestones: Milestone[] | null;
-  reminderFrequency: string | null;
-  createdAt: Date;
-  updatedAt: Date;
-  completedAt: Date | null;
-  progressHistory?: ProgressHistoryResponse[];
-}
-
-interface ProgressHistoryResponse {
-  id: string;
-  value: number;
-  progress: number;
-  note: string | null;
-  recordedAt: Date;
-}
-
-interface Milestone {
-  value: number;
-  label: string;
-  achieved: boolean;
-  achievedAt?: string;
-}
-
 /**
  * Parse a JSON milestones blob from the DB. Returns null on any failure
  * (missing input, invalid JSON, non-array) — matches the prior inline
@@ -115,7 +77,7 @@ function parseMilestones(raw: string | null | undefined): Milestone[] | null {
 function toResponse(
   goal: PrismaHealthGoal & { progressHistory?: GoalProgressHistory[] },
   userSalt: string
-): HealthGoalResponse {
+): HealthGoal {
   const encryptionService = getEncryptionService();
 
   // Per-field try/catch: a single corrupt ciphertext (missed key rotation,
@@ -135,7 +97,7 @@ function toResponse(
 
   const milestones = parseMilestones(goal.milestones);
 
-  const response: HealthGoalResponse = {
+  const response: HealthGoal = {
     id: goal.id,
     userId: goal.userId,
     name: goal.name,
@@ -153,9 +115,11 @@ function toResponse(
     progress: Number(goal.progress),
     milestones,
     reminderFrequency: goal.reminderFrequency,
-    createdAt: goal.createdAt,
-    updatedAt: goal.updatedAt,
-    completedAt: goal.completedAt,
+    // The wire carries ISO strings (contract); JSON.stringify made these
+    // strings before too — now the type says so.
+    createdAt: goal.createdAt.toISOString(),
+    updatedAt: goal.updatedAt.toISOString(),
+    completedAt: goal.completedAt ? goal.completedAt.toISOString() : null,
   };
 
   // Include progress history if available. Note decryption is wrapped
@@ -182,7 +146,7 @@ function toResponse(
         value: readEncryptedNumber(h.valueEncrypted, h.value, userSalt) ?? 0,
         progress: Number(h.progress),
         note,
-        recordedAt: h.recordedAt,
+        recordedAt: h.recordedAt.toISOString(),
       };
     });
   }
@@ -296,7 +260,7 @@ export async function getHealthGoals(
     category: categoryFilter ?? 'all',
   });
 
-  const response: ApiResponse<HealthGoalResponse[]> = {
+  const response: ApiResponse<HealthGoal[]> = {
     success: true,
     data: decryptedGoals,
     pagination: {
@@ -340,7 +304,7 @@ export async function getHealthGoal(
   const auditService = getAuditLogService(prisma);
   await auditService.logAccess(RESOURCE_TYPE, id, { req, userId });
 
-  const response: ApiResponse<HealthGoalResponse> = {
+  const response: ApiResponse<HealthGoal> = {
     success: true,
     data: toResponse(goal, userSalt),
   };
@@ -495,7 +459,7 @@ export async function createHealthGoal(
     direction,
   }, { req, userId });
 
-  const response: ApiResponse<HealthGoalResponse> = {
+  const response: ApiResponse<HealthGoal> = {
     success: true,
     data: toResponse(goal, userSalt),
   };
@@ -594,7 +558,7 @@ export async function updateHealthGoal(
     fieldsUpdated: Object.keys(req.body),
   }, { req, userId });
 
-  const response: ApiResponse<HealthGoalResponse> = {
+  const response: ApiResponse<HealthGoal> = {
     success: true,
     data: toResponse(updated, userSalt),
   };
@@ -709,7 +673,7 @@ export async function updateGoalProgress(
     status: goalWithHistory ? goalWithHistory.status : goal.status,
   }, { req, userId });
 
-  const response: ApiResponse<HealthGoalResponse> = {
+  const response: ApiResponse<HealthGoal> = {
     success: true,
     data: toResponse(goalWithHistory!, userSalt),
   };

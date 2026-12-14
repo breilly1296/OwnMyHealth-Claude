@@ -81,7 +81,7 @@ The logging layer is in good shape. Backend redaction (`sanitizeData`/`sanitizeV
 - **Evidence:** `logger.ts:36` `'descriptionencrypted', 'noteencrypted', 'genotype',`
 
 ### F-6 — Backend biomarker decrypt-failure message embeds the field *name* (not value) — **Info**
-- **Location:** `backend/src/controllers/biomarkerController.ts:47` (and the parallel pattern at `expenseController.ts:92`, `insuranceController.ts:235`, `healthGoalsController.ts:129/170`, `settingsController.ts:452`, `healthContextService.ts:231`, `healthProfileService.ts:83`, `encryption.ts:441`).
+- **Location:** `backend/src/controllers/biomarkerController.ts:47` (and the parallel pattern at `expenseController.ts:92`, `insuranceController.ts:235`, `healthGoalsController.ts:91/170`, `settingsController.ts:452`, `healthContextService.ts:231`, `healthProfileService.ts:83`, `encryption.ts:441`).
 - **Observation:** These `warn`/`error` calls interpolate the encrypted **field name** into the message string (e.g. `` `Failed to decrypt biomarker field: ${field}` ``) and pass only `{ error: err.message }` / `{ id }` in data. Field names (`valueEncrypted`, `notesEncrypted`) are schema metadata, not PHI, and the AES-GCM decrypt error message contains no plaintext. This is the correct pattern, recorded here only to confirm it was reviewed.
 - **Impact:** None.
 - **Fix:** None required.

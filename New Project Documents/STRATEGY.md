@@ -121,7 +121,7 @@ A *committed, prioritized* persona ranking is `TBD (external: owner — solo pat
 
 | Model/Feature | Evidence | Removal plan |
 |---|---|---|
-| _(none currently confirmed)_ | All 19 models in `schema.prisma` resolve to live routes/services. `reminderFrequency` is **wired** (`emailScheduler.ts:316,323`; `healthGoalsController.ts:431,531`) — NOT dead. `Biomarker.sourceFile` is plaintext **by design** (FHIR idempotency key). | — |
+| _(none currently confirmed)_ | All 19 models in `schema.prisma` resolve to live routes/services. `reminderFrequency` is **wired** (`emailScheduler.ts:316,323`; `healthGoalsController.ts:395,531`) — NOT dead. `Biomarker.sourceFile` is plaintext **by design** (FHIR idempotency key). | — |
 
 > **Plaintext twin columns** (`UserFile.originalFilename` `schema.prisma:163`, `HealthGoal.targetValue/currentValue/startValue`, `GoalProgressHistory.value`) are legacy columns coexisting with their `*Encrypted` twins; the read path prefers the encrypted twin. They are scheduled for backfill-then-drop (maintenance jobs `backfill:userfile-names`, `backfill:goal-values`), not deprecated *features*. See [`PHI_TAXONOMY.md`](./PHI_TAXONOMY.md).
 

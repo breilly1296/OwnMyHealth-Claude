@@ -78,7 +78,7 @@ The authentication subsystem is in strong shape. JWT secrets are `requireEnv`-ga
 
 ### 2. Password Security
 - [x] bcrypt cost ≥12 — `bcryptRounds` defaults to `13` (`config/index.ts:134`); used in `hashPassword` (`authService.ts:404`).
-- [x] Password requirements enforced — `validatePasswordStrength` (≥12 + upper/lower/number/special) (`authService.ts:417-437`); Zod `strongPassword` mirror (`validation.ts:193-199`).
+- [x] Password requirements enforced — `validatePasswordStrength` (≥12 + upper/lower/number/special) (`authService.ts:417-437`); Zod `strongPassword` mirror (`validation.ts:168-174`).
 - [x] Password not logged — demo user creation explicitly comments "Password intentionally not logged" (`authService.ts:1724`); no password value reaches logger.
 - [x] Timing-safe compare — `bcrypt.compare` in `verifyPassword` (`authService.ts:411`).
 - [x] Unknown-email login still runs a real bcrypt compare against a dummy hash — `attemptLogin` runs `bcrypt.compare(password, TIMING_SAFE_DUMMY_HASH)` + jitter when `!user` (`authService.ts:1120-1131`).
@@ -180,7 +180,7 @@ The authentication subsystem is in strong shape. JWT secrets are `requireEnv`-ga
 - [x] `revoked_access_tokens` table has FORCE ROW LEVEL SECURITY with own/admin/null-insert policies — migration `20260613_revoked_access_tokens/migration.sql:26-39`.
 - [x] `users.tokens_valid_after` column exists — migration `20260606000002_add_tokens_valid_after/migration.sql:8`.
 - [x] Legacy `generateToken`/`verifyToken` foot-gun helpers removed (L22) — `auth.ts:245-250`.
-- [x] Frontend/backend password parity — RegisterPage requirements (`RegisterPage.tsx:59-63`) exactly match `validatePasswordStrength` (`authService.ts:417-437`) and `strongPassword` (`validation.ts:193-199`).
+- [x] Frontend/backend password parity — RegisterPage requirements (`RegisterPage.tsx:59-63`) exactly match `validatePasswordStrength` (`authService.ts:417-437`) and `strongPassword` (`validation.ts:168-174`).
 
 ## Unverifiable
 - Runtime behavior of the `SELECT ... FOR UPDATE` serialization, the ~15s revocation cache TTL, and the refresh-reuse grace window under real concurrent load was not executed live (static review only; no DB stood up for this run). The locking SQL and grace logic are present and correct by inspection (`authService.ts:730-735,791-806`), and the prompt notes a prior live-PG pentest already confirmed M-1 exploitable-then-fixed.

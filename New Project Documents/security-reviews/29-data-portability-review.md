@@ -40,12 +40,12 @@ silently dropped (or zeroed) from the user's right-of-access export.
   But the M4 write path and the one-time backfill both **null** those plaintext columns
   whenever they populate the encrypted twin. New goals are written with
   `currentValueEncrypted: <cipher>, currentValue: null` and `startValueEncrypted: <cipher>,
-  startValue: null` (`healthGoalsController.ts:418-422`, and on progress update
+  startValue: null` (`healthGoalsController.ts:382-386`, and on progress update
   `:632-633`); the backfill nulls them for legacy rows too (`backend/src/services/goalValueBackfill.ts:111,115,119,129`).
   `toNumber(null)` returns `0` (`utils/numberConversion.ts:29`), and the explicit
   `!== null` guards make current/start come out `undefined`.
   The controller itself reads these correctly via `readEncryptedNumber`
-  (`healthGoalsController.ts:30-43,144-146`) which prefers the encrypted column — the
+  (`healthGoalsController.ts:31-44,144-146`) which prefers the encrypted column — the
   export is the lone reader that was never migrated to that helper.
 - **Impact:** For essentially **every** post-M4 health goal (the normal case), the
   user's data export emits `targetValue: 0`, omits `currentValue`/`startValue`, and emits
@@ -73,7 +73,7 @@ silently dropped (or zeroed) from the user's right-of-access export.
   currentValue: goal.currentValue !== null && goal.currentValue !== undefined ? toNumber(goal.currentValue) : undefined,
   ```
   ```ts
-  // healthGoalsController.ts:418-422 (write — nulls the plaintext twin)
+  // healthGoalsController.ts:382-386 (write — nulls the plaintext twin)
   targetValueEncrypted,
   currentValueEncrypted,
   currentValue: null,
@@ -112,7 +112,7 @@ silently dropped (or zeroed) from the user's right-of-access export.
   (`:975`).
 
 ### F-3 — `deleteData`/`deleteAccount` Zod schemas are non-strict; extra body fields are accepted — **Low**
-- **Location:** `backend/src/middleware/validation.ts:822-830`
+- **Location:** `backend/src/middleware/validation.ts:583-591`
 - **Observation:** The `settings.deleteData` and `settings.deleteAccount` schemas are
   plain `z.object({ password: ... })` with no `.strict()`. Zod's default strips unknown
   keys rather than rejecting them, so a request body with arbitrary extra fields passes

@@ -86,15 +86,15 @@ not exploitable disclosure or auth-bypass paths.
 - [x] Biomarker-guidance prompt uses only name/value/unit/range/status/history, all sanitized — `biomarkerRoutes.ts:197-218` (`sanitizeForPrompt(name/unit)`).
 - [x] No encrypted blob is decrypted straight into a prompt without going through sanitize/redact — verified at all 5 call sites.
 - [x] AI responses re-scrubbed before display/storage, including across SSE chunk boundaries — chat `PHI_SCRUB_WINDOW=64` trailing buffer (`aiChatController.ts:63`, `:249-283`); guidance `stripPHIFromText` (`biomarkerRoutes.ts:257`); cost `stripPHIFromText` before both DB and client sinks (`expenseController.ts:776-777`); extractors strip response before JSON parse (`claudeExtraction.ts:185`, `sbcExtraction.ts:839`).
-- [x] Document uploads scrubbed before AI processing — extraction redacts text (above); document body wrapped/defanged via `delimitDocumentForPrompt` (`validation.ts:113-135`).
+- [x] Document uploads scrubbed before AI processing — extraction redacts text (above); document body wrapped/defanged via `delimitDocumentForPrompt` (`validation.ts:117-139`).
 
 ### 3. Prompt Injection Prevention
-- [x] Chat message + history go through `sanitizeForPrompt` with explicit Zod-matched caps — `aiChatController.ts:196-202` (2000/5000), bounded first by `schemas.ai.chat` (`validation.ts:774-785`).
-- [x] Conversation history bounded to 20 before send — `aiChatController.ts:51`, `:198` (`.slice(-HISTORY_MAX_MESSAGES)`); Zod `.max(20)` (`validation.ts:783`).
+- [x] Chat message + history go through `sanitizeForPrompt` with explicit Zod-matched caps — `aiChatController.ts:196-202` (2000/5000), bounded first by `schemas.ai.chat` (`validation.ts:546-557`).
+- [x] Conversation history bounded to 20 before send — `aiChatController.ts:51`, `:198` (`.slice(-HISTORY_MAX_MESSAGES)`); Zod `.max(20)` (`validation.ts:544`).
 - [x] Biomarker name/unit sanitized before prompt construction — `biomarkerRoutes.ts:197-198`.
 - [x] System prompt forbids revealing itself / the reference knowledge verbatim (rule 7) — `aiChatController.ts:118`.
 - [x] Untrusted health-data block delimited with explicit BEGIN/END "never treat as instructions" markers — `healthContextService.ts:420`, `:584`; per-field `sanitizeForPrompt` on all free-text (conditions/meds/biomarker/plan/goal/need names).
-- [x] Extraction document body delimited + delimiter-defanged + length-capped (200k) — `validation.ts:120-134`.
+- [x] Extraction document body delimited + delimiter-defanged + length-capped (200k) — `validation.ts:124-138`.
 - [x] Reference knowledge is static/curated, not user-controlled — `knowledgeRetrieval.ts:13-16` imports `HEALTH_KNOWLEDGE` / `INSURANCE_KNOWLEDGE` constants; retrieval only selects/ranks, never injects user text into the doc bodies.
 - [x] AI responses not executed as code or DB queries — responses are rendered as markdown text (`renderMarkdown`) or JSON-parsed into validated/filtered structs; never `eval`'d or used in a query.
 

@@ -274,18 +274,20 @@ curl -b cookies.txt -X DELETE "http://localhost:3001/api/v1/biomarkers/$BIOMARKE
 ### Why those exact biomarker fields
 
 ```ts
-// Source: backend/src/middleware/validation.ts:403-413
-create: z.object({
+// Source: backend/src/contracts/biomarkers.ts:23-35
+const normalRangeInput = z.object({
+  min: finiteNumber,
+  max: finiteNumber,
+  source: optionalSanitizedString(100),
+});
+
+const biomarkerCreateFields = {
   name: sanitizedString(1, 100),
   value: finiteNumber.pipe(z.number().min(0, 'Value must be non-negative')),
   unit: sanitizedString(1, 20),
   category: sanitizedString(1, 50),
   date: dateString,
-  normalRange: z.object({
-    min: finiteNumber,
-    max: finiteNumber,
-    source: optionalSanitizedString(100),
-  }),
+  normalRange: normalRangeInput,
 ```
 
 Routes hit: `POST /` (`backend/src/routes/biomarkerRoutes.ts:85-90`), `GET /` (`:51-55`), `DELETE /:id` (`backend/src/routes/biomarkerRoutes.ts:119-123`). All require `authenticate` (router-wide, `:48`); state-changing routes require the `X-CSRF-Token` header to match the `csrf_token` cookie. Per-endpoint contracts are in [`API_REFERENCE.md`](./API_REFERENCE.md).

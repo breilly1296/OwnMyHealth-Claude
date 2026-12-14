@@ -31,13 +31,13 @@ Overall: the PHI encryption surface is implemented correctly and defensively. AE
   ```
 
 ### F-2 — HealthGoal `targetValue` plaintext twin not nulled on update (legacy rows) — **Low**
-- **Location:** `backend/src/controllers/healthGoalsController.ts:508-528` (`updateHealthGoal`)
+- **Location:** `backend/src/controllers/healthGoalsController.ts:472-492` (`updateHealthGoal`)
 - **Observation:** On goal **create** and on **progress update**, the plaintext numeric twins are explicitly nulled (`currentValue: null`, `startValue: null`, `value: null` — lines 420-422, 444, 633, 646), so new writes persist no plaintext PHI. But the goal **update** path writes only `targetValueEncrypted` and intentionally leaves the legacy plaintext `targetValue` Decimal column untouched (documented at lines 509-513). For a row created *before* the M4/`20260420` migrations, editing the target re-encrypts the new value but the OLD plaintext target remains in the `target_value` column until the `backfillGoalValues` job runs.
 - **Impact:** Minimal and bounded. The read path always prefers the encrypted column (`readTargetValue`/`readEncryptedNumber`, lines 50-55, 30-43), so the stale plaintext is never served. It is residual plaintext PHI at rest on pre-migration rows only, scrubbed by `backend/src/maintenance/backfillGoalValues.ts` and then dropped by a follow-up migration. Not a new leak — the plaintext was already there pre-migration; the update simply doesn't proactively clear it.
 - **Fix:** Optionally add `updateData.targetValue = null` alongside `targetValueEncrypted` at line 514 so an edit also scrubs the legacy plaintext on that row (defense-in-depth; the backfill job remains the authoritative cleanup). The `currentValue`/`startValue` twins are already nulled correctly elsewhere.
 - **Evidence:**
   ```ts
-  // healthGoalsController.ts:509-517
+  // healthGoalsController.ts:473-481
   // Write ONLY the encrypted column. The plaintext `targetValue` Decimal
   // is no longer updated for changed rows ...
   updateData.targetValueEncrypted = encryptionService.encrypt(targetValue.toString(), userSalt);
@@ -83,16 +83,16 @@ Overall: the PHI encryption surface is implemented correctly and defensively. AE
 - [x] schema↔`PHI_FIELDS` two-way parity — 39 `*Encrypted` String columns in `schema.prisma` (grep, lines 14-764) exactly match the 14-model/39-field `PHI_FIELDS` map (`encryption.ts:476-562`). Enforced in CI by `phiFieldsCoverage.test.ts` (two-way assertions at lines 120-152).
 - [x] Plaintext-PHI twin guard — `PLAINTEXT_PHI_REQUIRING_TWIN` asserts `HealthGoal.{targetValue,currentValue,startValue}` and `GoalProgressHistory.value` each have an `*Encrypted` sibling (`phiFieldsCoverage.test.ts:107-110,154-171`).
 - [x] `UserFile.originalFilenameEncrypted` wired — in `PHI_FIELDS` (`encryption.ts:498-500`), schema col `schema.prisma:164`; encrypted on write in all three uploaders (`labUploadController.ts:111,275`, `sbcUploadController.ts:126`) with plaintext nulled; read via `decryptOriginalFilename` (`fileController.ts:89,172,258`). Server-generated `filename` left plaintext by design.
-- [x] HealthGoal `currentValueEncrypted`/`startValueEncrypted` (M4) — in `PHI_FIELDS` (`encryption.ts:519-520`); encrypted on create (`healthGoalsController.ts:405-407,418-421`) and progress update (`:632`); plaintext twins nulled on new writes.
-- [x] `GoalProgressHistory.valueEncrypted` (M4) — in `PHI_FIELDS` (`encryption.ts:524`); encrypted at `healthGoalsController.ts:443,645`, plaintext `value: null`.
-- [x] No plaintext PHI write path — bare-name grep (`firstName:`/`memberId:`/etc.) across `backend/src/**/*.ts` resolved entirely to: decrypted-output properties (`settingsController.ts:474-478,541-542`), Zod input schemas (`validation.ts:363-364,493,540`), response/type interfaces, plan config flags (`plans.ts`), and test files. No model write assigns a bare PHI field. Registration writes only email/passwordHash/verification metadata (`authService.ts:969-979`).
+- [x] HealthGoal `currentValueEncrypted`/`startValueEncrypted` (M4) — in `PHI_FIELDS` (`encryption.ts:519-520`); encrypted on create (`healthGoalsController.ts:369-371,418-421`) and progress update (`:632`); plaintext twins nulled on new writes.
+- [x] `GoalProgressHistory.valueEncrypted` (M4) — in `PHI_FIELDS` (`encryption.ts:524`); encrypted at `healthGoalsController.ts:407,645`, plaintext `value: null`.
+- [x] No plaintext PHI write path — bare-name grep (`firstName:`/`memberId:`/etc.) across `backend/src/**/*.ts` resolved entirely to: decrypted-output properties (`settingsController.ts:474-478,541-542`), Zod input schemas (`validation.ts:322-323,493,540`), response/type interfaces, plan config flags (`plans.ts`), and test files. No model write assigns a bare PHI field. Registration writes only email/passwordHash/verification metadata (`authService.ts:969-979`).
 
 ### 5. Encryption Service Usage
 - [x] All reviewed PHI writes go through the encryption service — biomarker (`biomarkerController.ts:272-274,363-367,538-539`), insurance (`insuranceController.ts:519-523,627-633`), expenses (`expenseController.ts:136-140,443-453`), CostAnalysis (`expenseController.ts:801-806`), health profile (`healthProfileService.ts:102,107`), profile name (`settingsController.ts:1135,1139`).
-- [x] All reviewed PHI reads decrypt — corresponding decrypt/`tryDecrypt` sites (e.g. `biomarkerController.ts:99-109`, `expenseController.ts:154-156,345-355,860-866`, `healthGoalsController.ts:124-187`).
-- [x] No plaintext PHI in logs — see §2; decrypt-failure logs emit only the field *name* and error message, never the value (`encryption.ts:441-443`, `healthGoalsController.ts:129-131`).
+- [x] All reviewed PHI reads decrypt — corresponding decrypt/`tryDecrypt` sites (e.g. `biomarkerController.ts:99-109`, `expenseController.ts:154-156,345-355,860-866`, `healthGoalsController.ts:86-151`).
+- [x] No plaintext PHI in logs — see §2; decrypt-failure logs emit only the field *name* and error message, never the value (`encryption.ts:441-443`, `healthGoalsController.ts:91-93`).
 - [x] Error messages don't leak plaintext — generic "Invalid encrypted data format" (`encryption.ts:305,357`); `decryptFields` returns `null` (not ciphertext) on failure and logs only the error message (`encryption.ts:435-444`).
-- [x] Decryption errors handled gracefully — per-field try/catch returning `null` across read paths so one corrupt row never crashes a list (`encryption.ts:433-445`, `healthGoalsController.ts:122-134,164-179`, `fileController.ts` via `decryptOriginalFilename` `userFileNames.ts:18-25`).
+- [x] Decryption errors handled gracefully — per-field try/catch returning `null` across read paths so one corrupt row never crashes a list (`encryption.ts:433-445`, `healthGoalsController.ts:84-96,164-179`, `fileController.ts` via `decryptOriginalFilename` `userFileNames.ts:18-25`).
 - [x] Audit `metadata` encrypted, no plaintext column — `metadataEncrypted = this.encryptValue(entry.metadata)` (`auditLog.ts:301,314`); in `PHI_FIELDS` (`encryption.ts:530`), schema `schema.prisma:533`; legacy plaintext `metadata` column absent from schema (dropped in `20260615_drop_legacy_audit_metadata`).
 - [x] Audit reads decrypt + strip ciphertext — `decryptMetadata` (`auditLog.ts:275-288`) and `queryLogs` strips `metadataEncrypted` before returning (`auditLog.ts:600-607`).
 - [x] Audit `previousValue`/`newValue` snapshots encrypted, fail-closed on encrypt error — `encryptValue` re-throws rather than persisting counterfeit ciphertext (`auditLog.ts:245-263`); mutations are `failClosed` → `InternalServerError` (`auditLog.ts:355-362`, `logCreate/Update/Delete/Export` set `failClosed: true`).
