@@ -1,6 +1,15 @@
 # ROUTING_TABLE.md — Middleware & Security Stack per Endpoint
 
-> **Generated** 2026-06-16 against HEAD `fb2cd32`. Source of truth = the live route files under `backend/src/routes/` (18 non-test files incl. `index.ts`), `backend/src/app.ts`, and the middleware in `backend/src/middleware/`. Every non-trivial claim cites `file:line`.
+> **Code state:** `master` @ `12b45ae` · **Refreshed:** 2026-08-01 (previous: `fb2cd32`, 2026-06-16)
+> **Posture:** sandbox — no GCP (billing disabled ~2026-07-12; no deployment target, founder/test data only), declared 2026-07-14. See [`OPEN_FINDINGS.md` §Posture](./OPEN_FINDINGS.md).
+>
+> **Re-verified 2026-08-01 — no routing drift.** 18 route files (incl. `index.ts`), 10 domain
+> controllers, 10 middleware, 8 rate limiters, and 8 `aiSpendGuard` mount points across 5 route files,
+> all unchanged. The only change in this area is behavioral, not structural: `POST /api/v1/auth/refresh`
+> depended on an RLS UPDATE policy that did not exist until `20260712_add_sessions_update_policy`
+> (OF-22) — see [`DATA_MODEL.md`](./DATA_MODEL.md#session--userencryptionkey-rls). Registration
+> (`POST /api/v1/auth/register`) now additionally requires a validated `acceptedTerms` field
+> (OMH-L03, `0456c50`). Generated against the live route files. Source of truth = the live route files under `backend/src/routes/` (18 non-test files incl. `index.ts`), `backend/src/app.ts`, and the middleware in `backend/src/middleware/`. Every non-trivial claim cites `file:line`.
 
 ## Purpose & how to read
 
@@ -65,7 +74,7 @@ Key non-obvious details:
   ```
 
 - **`standardLimiter` is the global rate cap** (`config.rateLimit.maxRequests` = 100 / 15 min by default) applied to every request before routing (`app.ts:220`, `rateLimiter.ts:66-85`). Routes that need a tighter cap *add their own* limiter on top.
-- **`requireJsonContentType`** rejects non-JSON `POST/PUT/PATCH` bodies but **skips `multipart/form-data`** so file uploads pass (`validation.ts:273-285`).
+- **`requireJsonContentType`** rejects non-JSON `POST/PUT/PATCH` bodies but **skips `multipart/form-data`** so file uploads pass (`validation.ts:232-244`).
 - **`/api` blanket `Cache-Control: no-store, no-cache, private`** prevents any intermediate cache from storing PHI responses (`app.ts:259-262`).
 - **`csrfProtection` is mounted at the app root** (before the `/api/v1` router), so inside the CSRF middleware `req.path` is the **fully-qualified** path including `/api/v1` — that is why `EXEMPT_PATHS` entries are spelled with the full prefix (`csrf.ts:100-145`). See [`ARCHITECTURE.md#middleware-stack`](./ARCHITECTURE.md).
 
@@ -107,112 +116,112 @@ Legend: "router-auth" = `authenticate` applied router-level; "CSRF —(GET)" = s
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 1 | GET | `/api/v1/health` | `index.ts:42` | public | —(GET) | global | — | — | — | — | inline (`index.ts:42`) | no | no |
 | 2 | GET | `/api/v1/` | `index.ts:54` | public | —(GET) | global | — | — | — | — | inline (`index.ts:54`) | no | no |
-| 3 | POST | `/api/v1/auth/register` | `authRoutes.ts:41` | public | exempt | `authLimiter` | — | — | none (pre-session) | `schemas.auth.register` (`validation.ts:360`) | `authController.register:175` | no | yes |
-| 4 | POST | `/api/v1/auth/login` | `authRoutes.ts:48` | public | exempt | `authLimiter`+`strictAuthLimiter` | — | — | none (pre-session) | `schemas.auth.login` (`validation.ts:355`) | `authController.login:270` | no | yes |
+| 3 | POST | `/api/v1/auth/register` | `authRoutes.ts:41` | public | exempt | `authLimiter` | — | — | none (pre-session) | `schemas.auth.register` (`validation.ts:319`) | `authController.register:175` | no | yes |
+| 4 | POST | `/api/v1/auth/login` | `authRoutes.ts:48` | public | exempt | `authLimiter`+`strictAuthLimiter` | — | — | none (pre-session) | `schemas.auth.login` (`validation.ts:314`) | `authController.login:270` | no | yes |
 | 5 | POST | `/api/v1/auth/refresh` | `authRoutes.ts:56` | cookie (refresh) | **NOT exempt** (global) | `authLimiter` | — | — | none | — | `authController.refreshToken:395` | no | yes |
 | 6 | POST | `/api/v1/auth/demo` | `authRoutes.ts:59` | public | exempt | `authLimiter` | — | — | none | — | `authController.demoLogin:659` | no | yes |
-| 7 | GET | `/api/v1/auth/verify-email` | `authRoutes.ts:62` | public | —(GET) | `authLimiter` | — | — | none | `schemas.auth.verifyEmailQuery` (`validation.ts:385`, query) | `authController.verifyEmail:706` | no | yes |
-| 8 | POST | `/api/v1/auth/resend-verification` | `authRoutes.ts:71` | public | exempt | `authLimiter`+`strictAuthLimiter` | — | — | none | `schemas.auth.resendVerification` (`validation.ts:381`) | `authController.resendVerification:760` | no | yes |
-| 9 | POST | `/api/v1/auth/forgot-password` | `authRoutes.ts:79` | public | exempt | `authLimiter`+`strictAuthLimiter` | — | — | none | `schemas.auth.forgotPassword` (`validation.ts:372`) | `authController.forgotPassword:800` | no | yes |
-| 10 | POST | `/api/v1/auth/reset-password` | `authRoutes.ts:87` | public | exempt | `authLimiter`+`strictAuthLimiter` | — | — | none | `schemas.auth.resetPassword` (`validation.ts:376`) | `authController.resetPasswordHandler:839` | no | yes |
-| 11 | GET | `/api/v1/auth/confirm-email-change` | `authRoutes.ts:96` | public | —(GET) | `authLimiter`+`strictAuthLimiter` | — | — | none | `schemas.auth.confirmEmailChangeQuery` (`validation.ts:394`, query) | `authController.confirmEmailChangeHandler:960` | no | yes |
+| 7 | GET | `/api/v1/auth/verify-email` | `authRoutes.ts:62` | public | —(GET) | `authLimiter` | — | — | none | `schemas.auth.verifyEmailQuery` (`validation.ts:350`, query) | `authController.verifyEmail:706` | no | yes |
+| 8 | POST | `/api/v1/auth/resend-verification` | `authRoutes.ts:71` | public | exempt | `authLimiter`+`strictAuthLimiter` | — | — | none | `schemas.auth.resendVerification` (`validation.ts:346`) | `authController.resendVerification:760` | no | yes |
+| 9 | POST | `/api/v1/auth/forgot-password` | `authRoutes.ts:79` | public | exempt | `authLimiter`+`strictAuthLimiter` | — | — | none | `schemas.auth.forgotPassword` (`validation.ts:337`) | `authController.forgotPassword:800` | no | yes |
+| 10 | POST | `/api/v1/auth/reset-password` | `authRoutes.ts:87` | public | exempt | `authLimiter`+`strictAuthLimiter` | — | — | none | `schemas.auth.resetPassword` (`validation.ts:341`) | `authController.resetPasswordHandler:839` | no | yes |
+| 11 | GET | `/api/v1/auth/confirm-email-change` | `authRoutes.ts:96` | public | —(GET) | `authLimiter`+`strictAuthLimiter` | — | — | none | `schemas.auth.confirmEmailChangeQuery` (`validation.ts:359`, query) | `authController.confirmEmailChangeHandler:960` | no | yes |
 | 12 | POST | `/api/v1/auth/logout` | `authRoutes.ts:114` | `optionalAuth` | global | `authLimiter` | — | — | none | — | `authController.logout:439` | no | yes |
 | 13 | POST | `/api/v1/auth/logout-all` | `authRoutes.ts:117` | `authenticate` | global | `authLimiter` | — | — | none | — | `authController.logoutAll:508` | no | yes |
 | 14 | GET | `/api/v1/auth/me` | `authRoutes.ts:120` | `authenticate` | —(GET) | `authLimiter` | — | — | none | — | `authController.getCurrentUser:542` | no | yes |
-| 15 | POST | `/api/v1/auth/change-password` | `authRoutes.ts:123` | `authenticate` | global | `authLimiter` | — | — | none | `schemas.auth.changePassword` (`validation.ts:367`) | `authController.changePassword:569` | no | yes |
-| 16 | POST | `/api/v1/auth/change-email` | `authRoutes.ts:133` | `authenticate` | global | `authLimiter`+`strictAuthLimiter` | — | — | none | `schemas.auth.changeEmail` (`validation.ts:389`) | `authController.changeEmailHandler:901` | no | yes |
-| 17 | GET | `/api/v1/biomarkers` | `biomarkerRoutes.ts:51` | router-auth | —(GET) | global | — | — | `withRLSTransaction` | `schemas.biomarker.listQuery` (`validation.ts:460`, query) | `biomarkerController.getBiomarkers:143` | no | yes |
+| 15 | POST | `/api/v1/auth/change-password` | `authRoutes.ts:123` | `authenticate` | global | `authLimiter` | — | — | none | `schemas.auth.changePassword` (`validation.ts:332`) | `authController.changePassword:569` | no | yes |
+| 16 | POST | `/api/v1/auth/change-email` | `authRoutes.ts:133` | `authenticate` | global | `authLimiter`+`strictAuthLimiter` | — | — | none | `schemas.auth.changeEmail` (`validation.ts:354`) | `authController.changeEmailHandler:901` | no | yes |
+| 17 | GET | `/api/v1/biomarkers` | `biomarkerRoutes.ts:51` | router-auth | —(GET) | global | — | — | `withRLSTransaction` | `schemas.biomarker.listQuery` (`contracts/biomarkers.ts:67`, query) | `biomarkerController.getBiomarkers:143` | no | yes |
 | 18 | GET | `/api/v1/biomarkers/summary` | `biomarkerRoutes.ts:58` | router-auth | —(GET) | global | — | — | `withRLSTransaction` | — | `biomarkerController.getSummary:714` | no | yes |
 | 19 | GET | `/api/v1/biomarkers/categories` | `biomarkerRoutes.ts:64` | router-auth | —(GET) | global | — | — | n/a (static) | — | `biomarkerController.getCategories:457` | no | no |
-| 20 | GET | `/api/v1/biomarkers/:id` | `biomarkerRoutes.ts:70` | router-auth | —(GET) | global | — | — | `withRLSContext` | `schemas.uuidParam` (`validation.ts:332`, params) | `biomarkerController.getBiomarker:225` | no | yes |
+| 20 | GET | `/api/v1/biomarkers/:id` | `biomarkerRoutes.ts:70` | router-auth | —(GET) | global | — | — | `withRLSContext` | `schemas.uuidParam` (`validation.ts:291`, params) | `biomarkerController.getBiomarker:225` | no | yes |
 | 21 | GET | `/api/v1/biomarkers/:id/history` | `biomarkerRoutes.ts:77` | router-auth | —(GET) | global | — | — | `withRLSContext` | `schemas.uuidParam` (params) | `biomarkerController.getHistory:804` | no | yes |
-| 22 | POST | `/api/v1/biomarkers` | `biomarkerRoutes.ts:85` | router-auth | global | global | — | `requirePlanLimit('maxBiomarkers')` | `withRLSTransaction` | `schemas.biomarker.create` (`validation.ts:403`) | `biomarkerController.createBiomarker:260` | no | yes |
-| 23 | POST | `/api/v1/biomarkers/batch` | `biomarkerRoutes.ts:102` | router-auth | global | `bulkOperationLimiter` | — | `requirePlanLimit('maxBiomarkers')` | `withRLSTransaction` | `schemas.biomarker.batchCreate` (`validation.ts:437`) | `biomarkerController.bulkCreateBiomarkers:493` | no | yes |
-| 24 | PATCH | `/api/v1/biomarkers/:id` | `biomarkerRoutes.ts:111` | router-auth | global | global | — | — | `withRLSTransaction` | `schemas.uuidParam`(params)+`schemas.biomarker.update` (`validation.ts:421`) | `biomarkerController.updateBiomarker:323` | no | yes |
+| 22 | POST | `/api/v1/biomarkers` | `biomarkerRoutes.ts:85` | router-auth | global | global | — | `requirePlanLimit('maxBiomarkers')` | `withRLSTransaction` | `schemas.biomarker.create` (`contracts/biomarkers.ts:46`) | `biomarkerController.createBiomarker:260` | no | yes |
+| 23 | POST | `/api/v1/biomarkers/batch` | `biomarkerRoutes.ts:102` | router-auth | global | `bulkOperationLimiter` | — | `requirePlanLimit('maxBiomarkers')` | `withRLSTransaction` | `schemas.biomarker.batchCreate` (`contracts/biomarkers.ts:60`) | `biomarkerController.bulkCreateBiomarkers:493` | no | yes |
+| 24 | PATCH | `/api/v1/biomarkers/:id` | `biomarkerRoutes.ts:111` | router-auth | global | global | — | — | `withRLSTransaction` | `schemas.uuidParam`(params)+`schemas.biomarker.update` (`contracts/biomarkers.ts:48`) | `biomarkerController.updateBiomarker:323` | no | yes |
 | 25 | DELETE | `/api/v1/biomarkers/:id` | `biomarkerRoutes.ts:119` | router-auth | global | global | — | — | `withRLSTransaction` | `schemas.uuidParam` (params) | `biomarkerController.deleteBiomarker:416` | no | yes |
 | 26 | POST | `/api/v1/biomarkers/:id/guidance` | `biomarkerRoutes.ts:133` | router-auth | global | `aiLimiter` | — | `aiSpendGuard`+`requirePlanLimit('aiGuidancePerDay')` | `withRLSTransaction` (inline) | `schemas.uuidParam` (params) | inline AI handler (`biomarkerRoutes.ts:140`) | **`blockDemoAI`** | yes |
 | 27 | GET | `/api/v1/insurance/plans` | `insuranceRoutes.ts:67` | router-auth | —(GET) | global | — | — | `withRLSContext` | — | `insuranceController.getInsurancePlans:419` | no | yes |
 | 28 | GET | `/api/v1/insurance/plans/:id` | `insuranceRoutes.ts:73` | router-auth | —(GET) | global | — | — | `withRLSContext` | `schemas.uuidParam` (params) | `insuranceController.getInsurancePlan:473` | no | yes |
-| 29 | POST | `/api/v1/insurance/plans` | `insuranceRoutes.ts:81` | router-auth | global | global | — | `requirePlanLimit('insurancePlans')` | `withRLSTransaction` | `schemas.insurancePlan.create` (`validation.ts:488`) | `insuranceController.createInsurancePlan:507` | no | yes |
-| 30 | PATCH | `/api/v1/insurance/plans/:id` | `insuranceRoutes.ts:89` | router-auth | global | global | — | — | `withRLSTransaction` | `schemas.uuidParam`(params)+`schemas.insurancePlan.update` (`validation.ts:535`) | `insuranceController.updateInsurancePlan:607` | no | yes |
+| 29 | POST | `/api/v1/insurance/plans` | `insuranceRoutes.ts:81` | router-auth | global | global | — | `requirePlanLimit('insurancePlans')` | `withRLSTransaction` | `schemas.insurancePlan.create` (`contracts/insurance.ts:45`) | `insuranceController.createInsurancePlan:507` | no | yes |
+| 30 | PATCH | `/api/v1/insurance/plans/:id` | `insuranceRoutes.ts:89` | router-auth | global | global | — | — | `withRLSTransaction` | `schemas.uuidParam`(params)+`schemas.insurancePlan.update` (`contracts/insurance.ts:71`) | `insuranceController.updateInsurancePlan:607` | no | yes |
 | 31 | DELETE | `/api/v1/insurance/plans/:id` | `insuranceRoutes.ts:97` | router-auth | global | global | — | — | `withRLSTransaction` | `schemas.uuidParam` (params) | `insuranceController.deleteInsurancePlan:751` | no | yes |
 | 32 | POST | `/api/v1/insurance/compare` | `insuranceRoutes.ts:104` | router-auth | global | global | — | — | `withRLSContext` | `compareSchema` (inline, `insuranceRoutes.ts:54`) | `insuranceController.comparePlans:792` | no | yes |
 | 33 | GET | `/api/v1/insurance/benefits/search` | `insuranceRoutes.ts:111` | router-auth | —(GET) | global | — | — | `withRLSContext` | `benefitSearchSchema` (inline, `insuranceRoutes.ts:58`, query) | `insuranceController.searchBenefits:874` | no | yes |
 | 34 | PUT | `/api/v1/insurance/plans/:id/reanalyze` | `insuranceRoutes.ts:119` | router-auth | global | `uploadLimiter`+`aiLimiter` | — | `aiSpendGuard`+`requirePlanLimit('pdfUploadsPerMonth')` | `withRLSTransaction` | `schemas.uuidParam` (params) | `upload/sbcUploadController.reanalyzePlan:244` | **`blockDemoAI`** | yes |
 | 35 | POST | `/api/v1/insurance/upload-sbc` | `insuranceRoutes.ts:133` | router-auth | global | `uploadLimiter`+`aiLimiter` | — | `aiSpendGuard`+`requirePlanLimit('pdfUploadsPerMonth')` | `withRLSTransaction` | (multer file) | `upload/sbcUploadController.uploadSBC:49` | **`blockDemoAI`** | yes |
-| 36 | PUT | `/api/v1/insurance/plans/:id/spending` | `insuranceRoutes.ts:145` | router-auth | global | global | — | — | `withRLSTransaction` | `schemas.uuidParam`(params)+`schemas.expense.updateSpending` (`validation.ts:764`) | `expenseController.updateCurrentSpending:628` | no | yes |
-| 37 | GET | `/api/v1/expenses/projections` | `expenseRoutes.ts:39` | router-auth | —(GET) | global | — | — | `withRLSContext` | `schemas.expense.projectionsQuery` (`validation.ts:713`, query) | `expenseController.getProjections:166` | no | yes |
-| 38 | POST | `/api/v1/expenses/projections` | `expenseRoutes.ts:46` | router-auth | **CSRF +route** | global | — | — | `withRLSTransaction` | `schemas.expense.createProjection` (`validation.ts:692`) | `expenseController.createProjection:107` | no | yes |
-| 39 | PUT | `/api/v1/expenses/projections/:id` | `expenseRoutes.ts:54` | router-auth | **CSRF +route** | global | — | — | `withRLSTransaction` | `schemas.uuidParam`(params)+`schemas.expense.updateProjection` (`validation.ts:701`) | `expenseController.updateProjection:237` | no | yes |
+| 36 | PUT | `/api/v1/insurance/plans/:id/spending` | `insuranceRoutes.ts:145` | router-auth | global | global | — | — | `withRLSTransaction` | `schemas.uuidParam`(params)+`schemas.expense.updateSpending` (`validation.ts:536`) | `expenseController.updateCurrentSpending:628` | no | yes |
+| 37 | GET | `/api/v1/expenses/projections` | `expenseRoutes.ts:39` | router-auth | —(GET) | global | — | — | `withRLSContext` | `schemas.expense.projectionsQuery` (`validation.ts:485`, query) | `expenseController.getProjections:166` | no | yes |
+| 38 | POST | `/api/v1/expenses/projections` | `expenseRoutes.ts:46` | router-auth | **CSRF +route** | global | — | — | `withRLSTransaction` | `schemas.expense.createProjection` (`validation.ts:464`) | `expenseController.createProjection:107` | no | yes |
+| 39 | PUT | `/api/v1/expenses/projections/:id` | `expenseRoutes.ts:54` | router-auth | **CSRF +route** | global | — | — | `withRLSTransaction` | `schemas.uuidParam`(params)+`schemas.expense.updateProjection` (`validation.ts:473`) | `expenseController.updateProjection:237` | no | yes |
 | 40 | DELETE | `/api/v1/expenses/projections/:id` | `expenseRoutes.ts:63` | router-auth | **CSRF +route** | global | — | — | `withRLSTransaction` | `schemas.uuidParam` (params) | `expenseController.deleteProjection:284` | no | yes |
-| 41 | GET | `/api/v1/expenses/actuals` | `expenseRoutes.ts:75` | router-auth | —(GET) | global | — | — | `withRLSContext` | `schemas.expense.actualsQuery` (`validation.ts:755`, query) | `expenseController.getActuals:475` | no | yes |
-| 42 | POST | `/api/v1/expenses/actuals` | `expenseRoutes.ts:82` | router-auth | **CSRF +route** | global | — | — | `withRLSTransaction` | `schemas.expense.createActual` (`validation.ts:724`) | `expenseController.createActual:404` | no | yes |
-| 43 | PUT | `/api/v1/expenses/actuals/:id` | `expenseRoutes.ts:89` | router-auth | **CSRF +route** | global | — | — | `withRLSTransaction` | `schemas.uuidParam`(params)+`schemas.expense.updateActual` (`validation.ts:740`) | `expenseController.updateActual:534` | no | yes |
+| 41 | GET | `/api/v1/expenses/actuals` | `expenseRoutes.ts:75` | router-auth | —(GET) | global | — | — | `withRLSContext` | `schemas.expense.actualsQuery` (`validation.ts:527`, query) | `expenseController.getActuals:475` | no | yes |
+| 42 | POST | `/api/v1/expenses/actuals` | `expenseRoutes.ts:82` | router-auth | **CSRF +route** | global | — | — | `withRLSTransaction` | `schemas.expense.createActual` (`validation.ts:496`) | `expenseController.createActual:404` | no | yes |
+| 43 | PUT | `/api/v1/expenses/actuals/:id` | `expenseRoutes.ts:89` | router-auth | **CSRF +route** | global | — | — | `withRLSTransaction` | `schemas.uuidParam`(params)+`schemas.expense.updateActual` (`validation.ts:512`) | `expenseController.updateActual:534` | no | yes |
 | 44 | DELETE | `/api/v1/expenses/actuals/:id` | `expenseRoutes.ts:99` | router-auth | **CSRF +route** | global | — | — | `withRLSTransaction` | `schemas.uuidParam` (params) | `expenseController.deleteActual:598` | no | yes |
-| 45 | POST | `/api/v1/expenses/analyze` | `expenseRoutes.ts:111` | router-auth | **CSRF +route** | `aiLimiter` | — | `aiSpendGuard`+`requirePlanLimit('costAnalysisPerMonth')` | `withRLSTransaction` | `schemas.expense.analyzeCosts` (`validation.ts:709`) | `expenseController.analyzeCosts:667` | **`blockDemoAI`** | yes |
-| 46 | GET | `/api/v1/expenses/analyses` | `expenseRoutes.ts:123` | router-auth | —(GET) | global | — | — | `withRLSContext` | `schemas.expense.analysesQuery` (`validation.ts:719`, query) | `expenseController.getAnalyses:838` | no | yes |
-| 47 | GET | `/api/v1/health-needs` | `healthNeedsRoutes.ts:42` | router-auth | —(GET) | global | — | — | `withRLSContext` | `schemas.healthNeed.listQuery` (`validation.ts:591`, query) | `healthNeedsController.getHealthNeeds:58` | no | yes |
+| 45 | POST | `/api/v1/expenses/analyze` | `expenseRoutes.ts:111` | router-auth | **CSRF +route** | `aiLimiter` | — | `aiSpendGuard`+`requirePlanLimit('costAnalysisPerMonth')` | `withRLSTransaction` | `schemas.expense.analyzeCosts` (`validation.ts:481`) | `expenseController.analyzeCosts:667` | **`blockDemoAI`** | yes |
+| 46 | GET | `/api/v1/expenses/analyses` | `expenseRoutes.ts:123` | router-auth | —(GET) | global | — | — | `withRLSContext` | `schemas.expense.analysesQuery` (`validation.ts:491`, query) | `expenseController.getAnalyses:838` | no | yes |
+| 47 | GET | `/api/v1/health-needs` | `healthNeedsRoutes.ts:42` | router-auth | —(GET) | global | — | — | `withRLSContext` | `schemas.healthNeed.listQuery` (`validation.ts:419`, query) | `healthNeedsController.getHealthNeeds:58` | no | yes |
 | 48 | GET | `/api/v1/health-needs/analyze` | `healthNeedsRoutes.ts:49` | router-auth | —(GET) | `aiLimiter` | — | — (no spend guard) | `withRLSContext` | — | `healthNeedsController.analyzeHealthNeeds:392` | no | yes |
 | 49 | GET | `/api/v1/health-needs/summary` | `healthNeedsRoutes.ts:53` | router-auth | —(GET) | global | — | — | `withRLSContext` | — | `healthNeedsController.getHealthNeedsSummary:471` | no | yes |
 | 50 | GET | `/api/v1/health-needs/:id` | `healthNeedsRoutes.ts:56` | router-auth | —(GET) | global | — | — | `withRLSContext` | `schemas.uuidParam` (params) | `healthNeedsController.getHealthNeed:159` | no | yes |
-| 51 | POST | `/api/v1/health-needs` | `healthNeedsRoutes.ts:63` | router-auth | global | global | — | — | `withRLSTransaction` | `schemas.healthNeed.create` (`validation.ts:569`) | `healthNeedsController.createHealthNeed:192` | no | yes |
-| 52 | PATCH | `/api/v1/health-needs/:id` | `healthNeedsRoutes.ts:70` | router-auth | global | global | — | — | `withRLSTransaction` | `schemas.uuidParam`(params)+`schemas.healthNeed.update` (`validation.ts:581`) | `healthNeedsController.updateHealthNeedStatus:299` | no | yes |
+| 51 | POST | `/api/v1/health-needs` | `healthNeedsRoutes.ts:63` | router-auth | global | global | — | — | `withRLSTransaction` | `schemas.healthNeed.create` (`validation.ts:397`) | `healthNeedsController.createHealthNeed:192` | no | yes |
+| 52 | PATCH | `/api/v1/health-needs/:id` | `healthNeedsRoutes.ts:70` | router-auth | global | global | — | — | `withRLSTransaction` | `schemas.uuidParam`(params)+`schemas.healthNeed.update` (`validation.ts:409`) | `healthNeedsController.updateHealthNeedStatus:299` | no | yes |
 | 53 | DELETE | `/api/v1/health-needs/:id` | `healthNeedsRoutes.ts:78` | router-auth | global | global | — | — | `withRLSTransaction` | `schemas.uuidParam` (params) | `healthNeedsController.deleteHealthNeed:352` | no | yes |
 | 54 | GET | `/api/v1/health-goals/summary` | `healthGoalsRoutes.ts:45` | router-auth | —(GET) | global | — | — | `withRLSContext` | — | `healthGoalsController.getGoalsSummary:727` | no | yes |
 | 55 | GET | `/api/v1/health-goals/suggestions` | `healthGoalsRoutes.ts:48` | router-auth | —(GET) | `aiLimiter` | — | — (no spend guard) | `withRLSContext` | — | `healthGoalsController.suggestGoals:807` | no | yes |
-| 56 | GET | `/api/v1/health-goals` | `healthGoalsRoutes.ts:51` | router-auth | —(GET) | global | — | — | `withRLSContext` | `schemas.healthGoal.listQuery` (`validation.ts:652`, query) | `healthGoalsController.getHealthGoals:226` | no | yes |
+| 56 | GET | `/api/v1/health-goals` | `healthGoalsRoutes.ts:51` | router-auth | —(GET) | global | — | — | `withRLSContext` | `schemas.healthGoal.listQuery` (`contracts/healthGoals.ts:86`, query) | `healthGoalsController.getHealthGoals:226` | no | yes |
 | 57 | GET | `/api/v1/health-goals/:id` | `healthGoalsRoutes.ts:58` | router-auth | —(GET) | global | — | — | `withRLSContext` | `schemas.uuidParam` (params) | `healthGoalsController.getHealthGoal:307` | no | yes |
-| 58 | POST | `/api/v1/health-goals` | `healthGoalsRoutes.ts:65` | router-auth | global | global | — | — | `withRLSTransaction` | `schemas.healthGoal.create` (`validation.ts:605`) | `healthGoalsController.createHealthGoal:345` | no | yes |
-| 59 | PUT | `/api/v1/health-goals/:id` | `healthGoalsRoutes.ts:72` | router-auth | global | global | — | — | `withRLSTransaction` | `schemas.uuidParam`(params)+`schemas.healthGoal.update` (`validation.ts:631`) | `healthGoalsController.updateHealthGoal:472` | no | yes |
-| 60 | PATCH | `/api/v1/health-goals/:id/progress` | `healthGoalsRoutes.ts:80` | router-auth | global | global | — | — | `withRLSTransaction` | `schemas.uuidParam`(params)+`schemas.healthGoal.updateProgress` (`validation.ts:647`) | `healthGoalsController.updateGoalProgress:571` | no | yes |
+| 58 | POST | `/api/v1/health-goals` | `healthGoalsRoutes.ts:65` | router-auth | global | global | — | — | `withRLSTransaction` | `schemas.healthGoal.create` (`contracts/healthGoals.ts:33`) | `healthGoalsController.createHealthGoal:345` | no | yes |
+| 59 | PUT | `/api/v1/health-goals/:id` | `healthGoalsRoutes.ts:72` | router-auth | global | global | — | — | `withRLSTransaction` | `schemas.uuidParam`(params)+`schemas.healthGoal.update` (`contracts/healthGoals.ts:61`) | `healthGoalsController.updateHealthGoal:472` | no | yes |
+| 60 | PATCH | `/api/v1/health-goals/:id/progress` | `healthGoalsRoutes.ts:80` | router-auth | global | global | — | — | `withRLSTransaction` | `schemas.uuidParam`(params)+`schemas.healthGoal.updateProgress` (`contracts/healthGoals.ts:81`) | `healthGoalsController.updateGoalProgress:571` | no | yes |
 | 61 | DELETE | `/api/v1/health-goals/:id` | `healthGoalsRoutes.ts:88` | router-auth | global | global | — | — | `withRLSTransaction` | `schemas.uuidParam` (params) | `healthGoalsController.deleteHealthGoal:686` | no | yes |
 | 62 | GET | `/api/v1/provider/patients` | `providerRoutes.ts:53` | router-auth | —(GET) | global | **PROVIDER/ADMIN** | — | `withRLSContext` | — | inline (`providerRoutes.ts:53`) | no | yes |
-| 63 | POST | `/api/v1/provider/patients/request` | `providerRoutes.ts:171` | router-auth | global | `providerAccessRequestLimiter` | **PROVIDER/ADMIN** | — | `withRLSContext` (+admin lookup) | `schemas.providerPatient.request` (`validation.ts:666`) | inline (`providerRoutes.ts:171`) | no | yes |
-| 64 | GET | `/api/v1/provider/patients/:patientId` | `providerRoutes.ts:319` | router-auth | —(GET) | global | **PROVIDER/ADMIN** | — | `withRLSContext` | `schemas.patientIdParam` (`validation.ts:342`, params) | inline (`providerRoutes.ts:319`) | no | yes |
+| 63 | POST | `/api/v1/provider/patients/request` | `providerRoutes.ts:171` | router-auth | global | `providerAccessRequestLimiter` | **PROVIDER/ADMIN** | — | `withRLSContext` (+admin lookup) | `schemas.providerPatient.request` (`validation.ts:438`) | inline (`providerRoutes.ts:171`) | no | yes |
+| 64 | GET | `/api/v1/provider/patients/:patientId` | `providerRoutes.ts:319` | router-auth | —(GET) | global | **PROVIDER/ADMIN** | — | `withRLSContext` | `schemas.patientIdParam` (`validation.ts:301`, params) | inline (`providerRoutes.ts:319`) | no | yes |
 | 65 | GET | `/api/v1/provider/patients/:patientId/biomarkers` | `providerRoutes.ts:442` | router-auth | —(GET) | global | **PROVIDER/ADMIN** | `resolveProviderAccess('canViewBiomarkers')` | `withRLSContext` | `schemas.patientIdParam` (params) | inline (`providerRoutes.ts:442`) | no | yes |
 | 66 | GET | `/api/v1/provider/patients/:patientId/health-needs` | `providerRoutes.ts:526` | router-auth | —(GET) | global | **PROVIDER/ADMIN** | `resolveProviderAccess('canViewHealthNeeds')` | `withRLSContext` | `schemas.patientIdParam` (params) | inline (`providerRoutes.ts:526`) | no | yes |
 | 67 | GET | `/api/v1/provider/patients/:patientId/insurance` | `providerRoutes.ts:602` | router-auth | —(GET) | global | **PROVIDER/ADMIN** | `resolveProviderAccess('canViewInsurance')` | `withRLSContext` | `schemas.patientIdParam` (params) | inline (`providerRoutes.ts:602`) | no | yes |
 | 68 | DELETE | `/api/v1/provider/patients/:patientId` | `providerRoutes.ts:659` | router-auth | global | global | **PROVIDER/ADMIN** | — | `withRLSContext` | `schemas.patientIdParam` (params) | inline (`providerRoutes.ts:659`) | no | yes |
 | 69 | GET | `/api/v1/patient/providers` | `patientRoutes.ts:30` | router-auth | —(GET) | global | **PATIENT** | — | `withRLSContext` (+admin lookup) | — | inline (`patientRoutes.ts:30`) | no | yes |
 | 70 | GET | `/api/v1/patient/providers/pending` | `patientRoutes.ts:109` | router-auth | —(GET) | global | **PATIENT** | — | `withRLSContext` (+admin lookup) | — | inline (`patientRoutes.ts:109`) | no | yes |
-| 71 | POST | `/api/v1/patient/providers/:id/approve` | `patientRoutes.ts:180` | router-auth | global | global | **PATIENT** | — | `withRLSContext` | `schemas.uuidParam`(params)+`schemas.providerPatient.approve` (`validation.ts:672`) | inline (`patientRoutes.ts:180`) | no | yes |
+| 71 | POST | `/api/v1/patient/providers/:id/approve` | `patientRoutes.ts:180` | router-auth | global | global | **PATIENT** | — | `withRLSContext` | `schemas.uuidParam`(params)+`schemas.providerPatient.approve` (`validation.ts:444`) | inline (`patientRoutes.ts:180`) | no | yes |
 | 72 | POST | `/api/v1/patient/providers/:id/deny` | `patientRoutes.ts:273` | router-auth | global | global | **PATIENT** | — | `withRLSContext` | `schemas.uuidParam` (params) | inline (`patientRoutes.ts:273`) | no | yes |
-| 73 | PATCH | `/api/v1/patient/providers/:id` | `patientRoutes.ts:330` | router-auth | global | global | **PATIENT** | — | `withRLSContext` | `schemas.uuidParam`(params)+`schemas.providerPatient.updatePermissions` (`validation.ts:680`) | inline (`patientRoutes.ts:330`) | no | yes |
+| 73 | PATCH | `/api/v1/patient/providers/:id` | `patientRoutes.ts:330` | router-auth | global | global | **PATIENT** | — | `withRLSContext` | `schemas.uuidParam`(params)+`schemas.providerPatient.updatePermissions` (`validation.ts:452`) | inline (`patientRoutes.ts:330`) | no | yes |
 | 74 | POST | `/api/v1/patient/providers/:id/revoke` | `patientRoutes.ts:422` | router-auth | global | global | **PATIENT** | — | `withRLSContext` | `schemas.uuidParam` (params) | inline (`patientRoutes.ts:422`) | no | yes |
 | 75 | DELETE | `/api/v1/patient/providers/:id` | `patientRoutes.ts:486` | router-auth | global | global | **PATIENT** | — | `withRLSContext` | `schemas.uuidParam` (params) | inline (`patientRoutes.ts:486`) | no | yes |
-| 76 | GET | `/api/v1/admin/users` | `adminRoutes.ts:42` | router-auth | —(GET) | global | **ADMIN** | — | `withRLSContext(null,…,{isAdmin:true})` | `schemas.admin.listUsersQuery` (`validation.ts:880`, query) | inline (`adminRoutes.ts:42`) | router `blockDemoAdminAccess` | yes |
+| 76 | GET | `/api/v1/admin/users` | `adminRoutes.ts:42` | router-auth | —(GET) | global | **ADMIN** | — | `withRLSContext(null,…,{isAdmin:true})` | `schemas.admin.listUsersQuery` (`validation.ts:652`, query) | inline (`adminRoutes.ts:42`) | router `blockDemoAdminAccess` | yes |
 | 77 | GET | `/api/v1/admin/users/:id` | `adminRoutes.ts:136` | router-auth | —(GET) | global | **ADMIN** | — | `withRLSContext(null,…,{isAdmin:true})` | `schemas.uuidParam` (params) | inline (`adminRoutes.ts:136`) | router `blockDemoAdminAccess` | yes |
-| 78 | POST | `/api/v1/admin/users` | `adminRoutes.ts:206` | router-auth | global | global | **ADMIN** | — | `withRLSContext(null,…,{isAdmin:true})` | `schemas.admin.createUser` (`validation.ts:865`) | inline (`adminRoutes.ts:206`) | router `blockDemoAdminAccess` | yes |
-| 79 | PATCH | `/api/v1/admin/users/:id` | `adminRoutes.ts:272` | router-auth | global | global | **ADMIN** | — | `withRLSContext(null,…,{isAdmin:true})` | `schemas.uuidParam`(params)+`schemas.admin.updateUser` (`validation.ts:873`) | inline (`adminRoutes.ts:272`) | router `blockDemoAdminAccess` | yes |
+| 78 | POST | `/api/v1/admin/users` | `adminRoutes.ts:206` | router-auth | global | global | **ADMIN** | — | `withRLSContext(null,…,{isAdmin:true})` | `schemas.admin.createUser` (`validation.ts:637`) | inline (`adminRoutes.ts:206`) | router `blockDemoAdminAccess` | yes |
+| 79 | PATCH | `/api/v1/admin/users/:id` | `adminRoutes.ts:272` | router-auth | global | global | **ADMIN** | — | `withRLSContext(null,…,{isAdmin:true})` | `schemas.uuidParam`(params)+`schemas.admin.updateUser` (`validation.ts:645`) | inline (`adminRoutes.ts:272`) | router `blockDemoAdminAccess` | yes |
 | 80 | DELETE | `/api/v1/admin/users/:id` | `adminRoutes.ts:406` | router-auth | global | global | **ADMIN** | — | `withRLSContext(null,…,{isAdmin:true})` | `schemas.uuidParam` (params) | inline (`adminRoutes.ts:406`) | router `blockDemoAdminAccess` | yes |
-| 81 | DELETE | `/api/v1/admin/users/:id/permanent` | `adminRoutes.ts:500` | router-auth | global | `sensitiveLimiter` | **ADMIN** | — | `withRLSContext(null,…,{isAdmin:true})` | `schemas.uuidParam`(params)+`schemas.admin.permanentDelete` (`validation.ts:907`) | inline (`adminRoutes.ts:500`) | router `blockDemoAdminAccess` | yes |
-| 82 | PATCH | `/api/v1/admin/users/:id/plan` | `adminRoutes.ts:598` | router-auth | global | global | **ADMIN** | — | `withRLSContext(null,…,{isAdmin:true})` | `schemas.uuidParam`(params)+`schemas.admin.updateUserPlan` (`validation.ts:899`) | inline (`adminRoutes.ts:598`) | router `blockDemoAdminAccess` | yes |
+| 81 | DELETE | `/api/v1/admin/users/:id/permanent` | `adminRoutes.ts:500` | router-auth | global | `sensitiveLimiter` | **ADMIN** | — | `withRLSContext(null,…,{isAdmin:true})` | `schemas.uuidParam`(params)+`schemas.admin.permanentDelete` (`validation.ts:679`) | inline (`adminRoutes.ts:500`) | router `blockDemoAdminAccess` | yes |
+| 82 | PATCH | `/api/v1/admin/users/:id/plan` | `adminRoutes.ts:598` | router-auth | global | global | **ADMIN** | — | `withRLSContext(null,…,{isAdmin:true})` | `schemas.uuidParam`(params)+`schemas.admin.updateUserPlan` (`validation.ts:671`) | inline (`adminRoutes.ts:598`) | router `blockDemoAdminAccess` | yes |
 | 83 | GET | `/api/v1/admin/provider-relationships` | `adminRoutes.ts:687` | router-auth | —(GET) | global | **ADMIN** | — | `withRLSContext(null,…,{isAdmin:true})` | — | inline (`adminRoutes.ts:687`) | router `blockDemoAdminAccess` | yes |
-| 84 | PATCH | `/api/v1/admin/provider-relationships/:id` | `adminRoutes.ts:727` | router-auth | global | global | **ADMIN** | — | `withRLSContext(null,…,{isAdmin:true})` | `schemas.uuidParam`(params)+`schemas.admin.updateProviderRelationship` (`validation.ts:915`) | inline (`adminRoutes.ts:727`) | router `blockDemoAdminAccess` | yes |
+| 84 | PATCH | `/api/v1/admin/provider-relationships/:id` | `adminRoutes.ts:727` | router-auth | global | global | **ADMIN** | — | `withRLSContext(null,…,{isAdmin:true})` | `schemas.uuidParam`(params)+`schemas.admin.updateProviderRelationship` (`validation.ts:695`) | inline (`adminRoutes.ts:727`) | router `blockDemoAdminAccess` | yes |
 | 85 | GET | `/api/v1/admin/stats` | `adminRoutes.ts:860` | router-auth | —(GET) | global | **ADMIN** | — | `withRLSContext(null,…,{isAdmin:true})` | — | inline (`adminRoutes.ts:860`) | router `blockDemoAdminAccess` | yes |
-| 86 | GET | `/api/v1/admin/audit-logs` | `adminRoutes.ts:953` | router-auth | —(GET) | global | **ADMIN** | — | `withRLSContext(null,…,{isAdmin:true})` | `schemas.admin.auditLogQuery` (`validation.ts:888`, query) | inline (`adminRoutes.ts:953`) | router `blockDemoAdminAccess` | yes |
+| 86 | GET | `/api/v1/admin/audit-logs` | `adminRoutes.ts:953` | router-auth | —(GET) | global | **ADMIN** | — | `withRLSContext(null,…,{isAdmin:true})` | `schemas.admin.auditLogQuery` (`validation.ts:660`, query) | inline (`adminRoutes.ts:953`) | router `blockDemoAdminAccess` | yes |
 | 87 | POST | `/api/v1/upload/lab-report` | `uploadRoutes.ts:78` | `authenticate` (per-route) | global | `uploadLimiter`(router)+`aiLimiter` | — | `aiSpendGuard`+`requirePlanLimit('pdfUploadsPerMonth')`+`requirePlanLimit('maxBiomarkers')` | `withRLSTransaction` | (multer file) | `upload/labUploadController.uploadLabReport:37` | **`blockDemoAI`** | yes |
 | 88 | POST | `/api/v1/upload/insurance-sbc` | `uploadRoutes.ts:100` | `authenticate` (per-route) | global | `uploadLimiter`(router)+`aiLimiter` | — | `aiSpendGuard`+`requirePlanLimit('pdfUploadsPerMonth')` | `withRLSTransaction` | (multer file) | `upload/sbcUploadController.uploadSBC:49` | **`blockDemoAI`** | yes |
 | 89 | POST | `/api/v1/upload/lab-results-ocr` | `uploadRoutes.ts:131` | `authenticate` (per-route) | global | `uploadLimiter`(router)+`aiLimiter` | — | `aiSpendGuard`+`requirePlanLimit('pdfUploadsPerMonth')`+`requirePlanLimit('maxBiomarkers')` | `withRLSTransaction` | (multer file) | `upload/labUploadController.uploadLabResultOCR:197` | **`blockDemoAI`** | yes |
-| 90 | GET | `/api/v1/files` | `fileRoutes.ts:45` | router-auth | —(GET) | global | — | — | `withRLSTransaction` | `schemas.pagination` (`validation.ts:326`, query) | `fileController.getFiles:44` | no | yes |
+| 90 | GET | `/api/v1/files` | `fileRoutes.ts:45` | router-auth | —(GET) | global | — | — | `withRLSTransaction` | `schemas.pagination` (`validation.ts:285`, query) | `fileController.getFiles:44` | no | yes |
 | 91 | GET | `/api/v1/files/:id` | `fileRoutes.ts:52` | router-auth | —(GET) | global | — | — | `withRLSTransaction` | `schemas.uuidParam` (params) | `fileController.getFile:138` | no | yes |
 | 92 | GET | `/api/v1/files/:id/download` | `fileRoutes.ts:59` | router-auth | —(GET) | `sensitiveLimiter` | — | — | `withRLSTransaction` | `schemas.uuidParam` (params) | `fileController.getFileDownloadUrl:212` | no | yes |
 | 93 | DELETE | `/api/v1/files/:id` | `fileRoutes.ts:67` | router-auth | global | global | — | — | `withRLSTransaction` | `schemas.uuidParam` (params) | `fileController.deleteFile:310` | no | yes |
 | 94 | GET | `/api/v1/settings/profile` | `settingsRoutes.ts:34` | router-auth | —(GET) | `sensitiveLimiter` | — | — | `withRLSContext` | — | `settingsController.getProfile:1061` | no | yes |
-| 95 | PATCH | `/api/v1/settings/profile` | `settingsRoutes.ts:41` | router-auth | global | `sensitiveLimiter` | — | — | `withRLSTransaction` | `schemas.settings.updateProfile` (`validation.ts:792`) | `settingsController.updateProfile:1119` | **`blockDemoProfileUpdate`** | yes |
+| 95 | PATCH | `/api/v1/settings/profile` | `settingsRoutes.ts:41` | router-auth | global | `sensitiveLimiter` | — | — | `withRLSTransaction` | `schemas.settings.updateProfile` (`validation.ts:564`) | `settingsController.updateProfile:1119` | **`blockDemoProfileUpdate`** | yes |
 | 96 | GET | `/api/v1/settings/notifications` | `settingsRoutes.ts:50` | router-auth | —(GET) | `sensitiveLimiter` | — | — | `withRLSContext` | — | `settingsController.getNotifications:1191` | no | yes |
-| 97 | PATCH | `/api/v1/settings/notifications` | `settingsRoutes.ts:57` | router-auth | global | `sensitiveLimiter` | — | — | `withRLSTransaction` | `schemas.settings.updateNotifications` (`validation.ts:800`) | `settingsController.updateNotifications:1223` | **`blockDemoProfileUpdate`** | yes |
+| 97 | PATCH | `/api/v1/settings/notifications` | `settingsRoutes.ts:57` | router-auth | global | `sensitiveLimiter` | — | — | `withRLSTransaction` | `schemas.settings.updateNotifications` (`validation.ts:572`) | `settingsController.updateNotifications:1223` | **`blockDemoProfileUpdate`** | yes |
 | 98 | GET | `/api/v1/settings/health-profile` | `settingsRoutes.ts:66` | router-auth | —(GET) | `sensitiveLimiter` | — | — | `withRLSContext` | — | `settingsController.getHealthProfile:1299` | no | yes |
-| 99 | PATCH | `/api/v1/settings/health-profile` | `settingsRoutes.ts:76` | router-auth | global | `sensitiveLimiter` | — | `requirePlanFeature('healthProfile')` | `withRLSTransaction` | `schemas.settings.updateHealthProfile` (`validation.ts:832`) | `settingsController.updateHealthProfile:1329` | **`blockDemoProfileUpdate`** | yes |
+| 99 | PATCH | `/api/v1/settings/health-profile` | `settingsRoutes.ts:76` | router-auth | global | `sensitiveLimiter` | — | `requirePlanFeature('healthProfile')` | `withRLSTransaction` | `schemas.settings.updateHealthProfile` (`validation.ts:604`) | `settingsController.updateHealthProfile:1329` | **`blockDemoProfileUpdate`** | yes |
 | 100 | GET | `/api/v1/settings/export-data` | `settingsRoutes.ts:86` | router-auth | —(GET) | `sensitiveLimiter` | — | — | `withRLSContext` | — | `settingsController.exportUserData:334` | no | yes |
-| 101 | DELETE | `/api/v1/settings/delete-data` | `settingsRoutes.ts:98` | router-auth | global | `sensitiveLimiter` | — | — | `withRLSTransaction` | `schemas.settings.deleteData` (`validation.ts:822`) | `settingsController.deleteAllData:762` | **`blockDemoProfileUpdate`** | yes |
-| 102 | DELETE | `/api/v1/settings/delete-account` | `settingsRoutes.ts:107` | router-auth | global | `sensitiveLimiter` | — | — | `withRLSTransaction` | `schemas.settings.deleteAccount` (`validation.ts:828`) | `settingsController.deleteAccount:939` | **`blockDemoProfileUpdate`** | yes |
-| 103 | POST | `/api/v1/ai/chat` | `aiRoutes.ts:29` | **`requireBearerAuth`** | **exempt** (Bearer-only SSE) | `aiLimiter` | — | `aiSpendGuard`+`requirePlanLimit('aiChatsPerDay')` | (read context in handler) | `schemas.ai.chat` (`validation.ts:774`) | `aiChatController.handleAIChat:135` | **`blockDemoAI`** | yes |
+| 101 | DELETE | `/api/v1/settings/delete-data` | `settingsRoutes.ts:98` | router-auth | global | `sensitiveLimiter` | — | — | `withRLSTransaction` | `schemas.settings.deleteData` (`validation.ts:594`) | `settingsController.deleteAllData:762` | **`blockDemoProfileUpdate`** | yes |
+| 102 | DELETE | `/api/v1/settings/delete-account` | `settingsRoutes.ts:107` | router-auth | global | `sensitiveLimiter` | — | — | `withRLSTransaction` | `schemas.settings.deleteAccount` (`validation.ts:600`) | `settingsController.deleteAccount:939` | **`blockDemoProfileUpdate`** | yes |
+| 103 | POST | `/api/v1/ai/chat` | `aiRoutes.ts:29` | **`requireBearerAuth`** | **exempt** (Bearer-only SSE) | `aiLimiter` | — | `aiSpendGuard`+`requirePlanLimit('aiChatsPerDay')` | (read context in handler) | `schemas.ai.chat` (`validation.ts:546`) | `aiChatController.handleAIChat:135` | **`blockDemoAI`** | yes |
 | 104 | GET | `/api/v1/fhir/callback` | `fhirRoutes.ts:24` | **none** (OAuth redirect; PKCE+state bind) | —(GET) | global | — | — | `withRLSContext` | — | `fhirController.handleCallback:80` | no | yes |
 | 105 | GET | `/api/v1/fhir/connect/quest` | `fhirRoutes.ts:30` | router-auth (after `/callback`) | —(GET) | `sensitiveLimiter` | — | `requirePlanFeature('questFhirIntegration')` | `withRLSContext` | — | `fhirController.initiateQuestConnect:40` | **`blockDemoAI`** | yes |
 | 106 | GET | `/api/v1/fhir/connections` | `fhirRoutes.ts:39` | router-auth | —(GET) | global | — | — | `withRLSContext` | — | `fhirController.listConnections:139` | no | yes |
-| 107 | POST | `/api/v1/fhir/sync/:connectionId` | `fhirRoutes.ts:54` | router-auth | **CSRF +route** | `sensitiveLimiter` | — | `requirePlanFeature('questFhirIntegration')` | `withRLSContext` | `schemas.connectionIdParam` (`validation.ts:337`, params) | `fhirController.triggerSync:171` | **`blockDemoAI`** | yes |
-| 108 | DELETE | `/api/v1/fhir/connections/:id` | `fhirRoutes.ts:65` | router-auth | **CSRF +route** | `sensitiveLimiter` | — | — | `withRLSContext` | `schemas.uuidParam` (`validation.ts:332`, params) | `fhirController.deleteConnection:209` | **`blockDemoAI`** | yes |
+| 107 | POST | `/api/v1/fhir/sync/:connectionId` | `fhirRoutes.ts:54` | router-auth | **CSRF +route** | `sensitiveLimiter` | — | `requirePlanFeature('questFhirIntegration')` | `withRLSContext` | `schemas.connectionIdParam` (`validation.ts:296`, params) | `fhirController.triggerSync:171` | **`blockDemoAI`** | yes |
+| 108 | DELETE | `/api/v1/fhir/connections/:id` | `fhirRoutes.ts:65` | router-auth | **CSRF +route** | `sensitiveLimiter` | — | — | `withRLSContext` | `schemas.uuidParam` (`validation.ts:291`, params) | `fhirController.deleteConnection:209` | **`blockDemoAI`** | yes |
 | 109 | GET | `/api/v1/plan/available` | `planRoutes.ts:32` | **public** | —(GET) | global | — | — | none (static catalog) | — | inline (`planRoutes.ts:32`) | no | no |
 | 110 | GET | `/api/v1/plan` | `planRoutes.ts:52` | `authenticate` (per-route) | —(GET) | global | — | — | `withRLSContext` | — | inline (`planRoutes.ts:52`) | no | no |
 | 111 | GET | `/api/v1/onboarding/status` | `onboardingRoutes.ts:24` | router-auth | —(GET) | global | — | — | (service) | — | inline → `onboardingService.getOnboardingStatus` (`onboardingRoutes.ts:24`) | no | no |
@@ -254,7 +263,7 @@ router.post(
   '/:id/guidance',
   aiLimiter,            // 10/hr per user (rateLimiter.ts:177)
   aiSpendGuard,         // daily $ budget (aiSpendGuard.ts:28)
-  blockDemoAI,          // demo accounts blocked (demoProtection.ts:164)
+  blockDemoAI,          // demo accounts blocked (demoProtection.ts:81)
   requirePlanLimit('aiGuidancePerDay'),  // plan tier limit (planGating.ts:37)
   validate(schemas.uuidParam, 'params'),
   asyncHandler(async (req, res) => { /* inline AI handler, BAA-gated */ }),
@@ -386,9 +395,9 @@ if (!tokenMatches(provided, expected)) { res.status(401)... }
 | `aiSpendGuard` | `aiSpendGuard.ts:28` | **8 mount points across 5 route files**: biomarker guidance (`:136`), expenses analyze (`:114`), insurance reanalyze + upload-sbc (`:125,139`), upload ×3 (`:82,105,136`), ai chat (`:32`). |
 | `requirePlanLimit(...)` | `planGating.ts:37` | biomarker `POST`/`POST /batch` (`maxBiomarkers`), biomarker guidance (`aiGuidancePerDay`), insurance `POST /plans` (`insurancePlans`), insurance reanalyze + upload-sbc (`pdfUploadsPerMonth`), expenses analyze (`costAnalysisPerMonth`), upload ×3 (`pdfUploadsPerMonth` + `maxBiomarkers` on 2), ai chat (`aiChatsPerDay`). |
 | `requirePlanFeature(...)` | `planGating.ts:131` | settings `PATCH /health-profile` (`healthProfile`), fhir `/connect/quest` + `/sync` (`questFhirIntegration`). |
-| `blockDemoAI` | `demoProtection.ts:164` | biomarker guidance, insurance reanalyze + upload-sbc, expenses analyze, upload ×3, ai chat, fhir `/connect`+`/sync`+`DELETE /connections/:id`. |
+| `blockDemoAI` | `demoProtection.ts:81` | biomarker guidance, insurance reanalyze + upload-sbc, expenses analyze, upload ×3, ai chat, fhir `/connect`+`/sync`+`DELETE /connections/:id`. |
 | `blockDemoAdminAccess` | `demoProtection.ts:67` | Router-level `adminRoutes.ts:31`. |
-| `blockDemoProfileUpdate` | `demoProtection.ts:145` | settings `PATCH /profile`, `PATCH /notifications`, `PATCH /health-profile`, `DELETE /delete-data`, `DELETE /delete-account` (`settingsRoutes.ts:44,60,79,101,110`). |
+| `blockDemoProfileUpdate` | `demoProtection.ts:62` | settings `PATCH /profile`, `PATCH /notifications`, `PATCH /health-profile`, `DELETE /delete-data`, `DELETE /delete-account` (`settingsRoutes.ts:44,60,79,101,110`). |
 | `blockDemoRoleChange` | `demoProtection.ts:43` | **Exported but UNUSED** in routes — admin role changes are covered by `blockDemoAdminAccess` (router-level) + the self-role-elevation guard. Flagged in §12. |
 | `blockDemoUserModification` | `demoProtection.ts:85` | **Exported but UNUSED** in routes — admin user-management covered by `blockDemoAdminAccess`. Flagged in §12. |
 | `validate(schema, source?)` | `validation.ts` (factory) | See §11. |
@@ -475,9 +484,9 @@ sequenceDiagram
 
 | Variant | File:line | Routes guarded | Why |
 |---|---|---|---|
-| `blockDemoAI` | `demoProtection.ts:164` | biomarker `/:id/guidance`, insurance `/plans/:id/reanalyze` + `/upload-sbc`, expenses `/analyze`, upload `/lab-report`+`/insurance-sbc`+`/lab-results-ocr`, ai `/chat`, fhir `/connect/quest`+`/sync/:connectionId`+`DELETE /connections/:id` | Demo accounts can't create real PHI or burn AI quota / API spend |
+| `blockDemoAI` | `demoProtection.ts:81` | biomarker `/:id/guidance`, insurance `/plans/:id/reanalyze` + `/upload-sbc`, expenses `/analyze`, upload `/lab-report`+`/insurance-sbc`+`/lab-results-ocr`, ai `/chat`, fhir `/connect/quest`+`/sync/:connectionId`+`DELETE /connections/:id` | Demo accounts can't create real PHI or burn AI quota / API spend |
 | `blockDemoAdminAccess` | `demoProtection.ts:67` | **Router-level** in `adminRoutes.ts:31` → guards all 11 admin endpoints. Runs between `authenticate` (`:30`) and `requireRole('ADMIN')` (`:32`) so a demo account is rejected before any role check (F-5) | Demo accounts must never reach admin functions |
-| `blockDemoProfileUpdate` | `demoProtection.ts:145` | settings `PATCH /profile`, `PATCH /notifications`, `PATCH /health-profile`, `DELETE /delete-data`, `DELETE /delete-account` | Demo state stays consistent for all testers; demo has a real password so would otherwise pass verification |
+| `blockDemoProfileUpdate` | `demoProtection.ts:62` | settings `PATCH /profile`, `PATCH /notifications`, `PATCH /health-profile`, `DELETE /delete-data`, `DELETE /delete-account` | Demo state stays consistent for all testers; demo has a real password so would otherwise pass verification |
 | `blockDemoUserModification` | `demoProtection.ts:85` | **Exported, not mounted** on any route (covered by `blockDemoAdminAccess`). See §12 | — |
 | `blockDemoRoleChange` | `demoProtection.ts:43` | **Exported, not mounted** on any route (covered by `blockDemoAdminAccess` + self-role-elevation guard). See §12 | — |
 
@@ -521,65 +530,65 @@ Note: `providerSharing` is `true` on all tiers (no route gates on it). `requireP
 
 ## §11 Validation schema map
 
-Schemas live in the central `schemas` registry in `backend/src/middleware/validation.ts:324`. `validate(schema, source?)` takes an optional source (`'body'` default, `'query'`, `'params'`).
+Schemas live in the central `schemas` registry in `backend/src/middleware/validation.ts:283`. `validate(schema, source?)` takes an optional source (`'body'` default, `'query'`, `'params'`).
 
 | Schema | File:line | Validates (route + source) |
 |---|---|---|
-| `schemas.pagination` | `validation.ts:326` | `GET /files` (query) |
-| `schemas.uuidParam` | `validation.ts:332` | all `:id` routes (params) — biomarkers, insurance, health-goals/needs, files, admin users, patient providers, `DELETE /fhir/connections/:id` |
-| `schemas.connectionIdParam` | `validation.ts:337` | `POST /fhir/sync/:connectionId` (params) |
-| `schemas.patientIdParam` | `validation.ts:342` | all `provider/patients/:patientId*` (params) |
-| `schemas.auth.login` | `validation.ts:355` | `POST /auth/login` (body) |
-| `schemas.auth.register` | `validation.ts:360` | `POST /auth/register` (body) |
-| `schemas.auth.changePassword` | `validation.ts:367` | `POST /auth/change-password` (body) |
-| `schemas.auth.forgotPassword` | `validation.ts:372` | `POST /auth/forgot-password` (body) |
-| `schemas.auth.resetPassword` | `validation.ts:376` | `POST /auth/reset-password` (body) |
-| `schemas.auth.resendVerification` | `validation.ts:381` | `POST /auth/resend-verification` (body) |
-| `schemas.auth.verifyEmailQuery` | `validation.ts:385` | `GET /auth/verify-email` (query) |
-| `schemas.auth.changeEmail` | `validation.ts:389` | `POST /auth/change-email` (body) |
-| `schemas.auth.confirmEmailChangeQuery` | `validation.ts:394` | `GET /auth/confirm-email-change` (query) |
-| `schemas.biomarker.create` | `validation.ts:403` | `POST /biomarkers` (body) |
-| `schemas.biomarker.update` | `validation.ts:421` | `PATCH /biomarkers/:id` (body) |
-| `schemas.biomarker.batchCreate` | `validation.ts:437` | `POST /biomarkers/batch` (body) |
-| `schemas.biomarker.listQuery` | `validation.ts:460` | `GET /biomarkers` (query) |
-| `schemas.insurancePlan.create` | `validation.ts:488` | `POST /insurance/plans` (body) |
-| `schemas.insurancePlan.update` | `validation.ts:535` | `PATCH /insurance/plans/:id` (body) |
-| `schemas.healthNeed.create` | `validation.ts:569` | `POST /health-needs` (body) |
-| `schemas.healthNeed.update` | `validation.ts:581` | `PATCH /health-needs/:id` (body) |
-| `schemas.healthNeed.listQuery` | `validation.ts:591` | `GET /health-needs` (query) |
-| `schemas.healthGoal.create` | `validation.ts:605` | `POST /health-goals` (body) |
-| `schemas.healthGoal.update` | `validation.ts:631` | `PUT /health-goals/:id` (body) |
-| `schemas.healthGoal.updateProgress` | `validation.ts:647` | `PATCH /health-goals/:id/progress` (body) |
-| `schemas.healthGoal.listQuery` | `validation.ts:652` | `GET /health-goals` (query) |
-| `schemas.providerPatient.request` | `validation.ts:666` | `POST /provider/patients/request` (body) |
-| `schemas.providerPatient.approve` | `validation.ts:672` | `POST /patient/providers/:id/approve` (body) |
-| `schemas.providerPatient.updatePermissions` | `validation.ts:680` | `PATCH /patient/providers/:id` (body) |
-| `schemas.expense.createProjection` | `validation.ts:692` | `POST /expenses/projections` (body) |
-| `schemas.expense.updateProjection` | `validation.ts:701` | `PUT /expenses/projections/:id` (body) |
-| `schemas.expense.analyzeCosts` | `validation.ts:709` | `POST /expenses/analyze` (body) |
-| `schemas.expense.projectionsQuery` | `validation.ts:713` | `GET /expenses/projections` (query) |
-| `schemas.expense.analysesQuery` | `validation.ts:719` | `GET /expenses/analyses` (query) |
-| `schemas.expense.createActual` | `validation.ts:724` | `POST /expenses/actuals` (body) |
-| `schemas.expense.updateActual` | `validation.ts:740` | `PUT /expenses/actuals/:id` (body) |
-| `schemas.expense.actualsQuery` | `validation.ts:755` | `GET /expenses/actuals` (query) |
-| `schemas.expense.updateSpending` | `validation.ts:764` | `PUT /insurance/plans/:id/spending` (body) |
-| `schemas.ai.chat` | `validation.ts:774` | `POST /ai/chat` (body) |
-| `schemas.settings.updateProfile` | `validation.ts:792` | `PATCH /settings/profile` (body) |
-| `schemas.settings.updateNotifications` | `validation.ts:800` | `PATCH /settings/notifications` (body) |
-| `schemas.settings.deleteData` | `validation.ts:822` | `DELETE /settings/delete-data` (body) |
-| `schemas.settings.deleteAccount` | `validation.ts:828` | `DELETE /settings/delete-account` (body) |
-| `schemas.settings.updateHealthProfile` | `validation.ts:832` | `PATCH /settings/health-profile` (body) |
-| `schemas.admin.createUser` | `validation.ts:865` | `POST /admin/users` (body) |
-| `schemas.admin.updateUser` | `validation.ts:873` | `PATCH /admin/users/:id` (body) |
-| `schemas.admin.listUsersQuery` | `validation.ts:880` | `GET /admin/users` (query) |
-| `schemas.admin.auditLogQuery` | `validation.ts:888` | `GET /admin/audit-logs` (query) |
-| `schemas.admin.updateUserPlan` | `validation.ts:899` | `PATCH /admin/users/:id/plan` (body) |
-| `schemas.admin.permanentDelete` | `validation.ts:907` | `DELETE /admin/users/:id/permanent` (body) |
-| `schemas.admin.updateProviderRelationship` | `validation.ts:915` | `PATCH /admin/provider-relationships/:id` (body) |
+| `schemas.pagination` | `validation.ts:285` | `GET /files` (query) |
+| `schemas.uuidParam` | `validation.ts:291` | all `:id` routes (params) — biomarkers, insurance, health-goals/needs, files, admin users, patient providers, `DELETE /fhir/connections/:id` |
+| `schemas.connectionIdParam` | `validation.ts:296` | `POST /fhir/sync/:connectionId` (params) |
+| `schemas.patientIdParam` | `validation.ts:301` | all `provider/patients/:patientId*` (params) |
+| `schemas.auth.login` | `validation.ts:314` | `POST /auth/login` (body) |
+| `schemas.auth.register` | `validation.ts:319` | `POST /auth/register` (body) |
+| `schemas.auth.changePassword` | `validation.ts:332` | `POST /auth/change-password` (body) |
+| `schemas.auth.forgotPassword` | `validation.ts:337` | `POST /auth/forgot-password` (body) |
+| `schemas.auth.resetPassword` | `validation.ts:341` | `POST /auth/reset-password` (body) |
+| `schemas.auth.resendVerification` | `validation.ts:346` | `POST /auth/resend-verification` (body) |
+| `schemas.auth.verifyEmailQuery` | `validation.ts:350` | `GET /auth/verify-email` (query) |
+| `schemas.auth.changeEmail` | `validation.ts:354` | `POST /auth/change-email` (body) |
+| `schemas.auth.confirmEmailChangeQuery` | `validation.ts:359` | `GET /auth/confirm-email-change` (query) |
+| `schemas.biomarker.create` | `contracts/biomarkers.ts:46` | `POST /biomarkers` (body) |
+| `schemas.biomarker.update` | `contracts/biomarkers.ts:48` | `PATCH /biomarkers/:id` (body) |
+| `schemas.biomarker.batchCreate` | `contracts/biomarkers.ts:60` | `POST /biomarkers/batch` (body) |
+| `schemas.biomarker.listQuery` | `contracts/biomarkers.ts:67` | `GET /biomarkers` (query) |
+| `schemas.insurancePlan.create` | `contracts/insurance.ts:45` | `POST /insurance/plans` (body) |
+| `schemas.insurancePlan.update` | `contracts/insurance.ts:71` | `PATCH /insurance/plans/:id` (body) |
+| `schemas.healthNeed.create` | `validation.ts:397` | `POST /health-needs` (body) |
+| `schemas.healthNeed.update` | `validation.ts:409` | `PATCH /health-needs/:id` (body) |
+| `schemas.healthNeed.listQuery` | `validation.ts:419` | `GET /health-needs` (query) |
+| `schemas.healthGoal.create` | `contracts/healthGoals.ts:33` | `POST /health-goals` (body) |
+| `schemas.healthGoal.update` | `contracts/healthGoals.ts:61` | `PUT /health-goals/:id` (body) |
+| `schemas.healthGoal.updateProgress` | `contracts/healthGoals.ts:81` | `PATCH /health-goals/:id/progress` (body) |
+| `schemas.healthGoal.listQuery` | `contracts/healthGoals.ts:86` | `GET /health-goals` (query) |
+| `schemas.providerPatient.request` | `validation.ts:438` | `POST /provider/patients/request` (body) |
+| `schemas.providerPatient.approve` | `validation.ts:444` | `POST /patient/providers/:id/approve` (body) |
+| `schemas.providerPatient.updatePermissions` | `validation.ts:452` | `PATCH /patient/providers/:id` (body) |
+| `schemas.expense.createProjection` | `validation.ts:464` | `POST /expenses/projections` (body) |
+| `schemas.expense.updateProjection` | `validation.ts:473` | `PUT /expenses/projections/:id` (body) |
+| `schemas.expense.analyzeCosts` | `validation.ts:481` | `POST /expenses/analyze` (body) |
+| `schemas.expense.projectionsQuery` | `validation.ts:485` | `GET /expenses/projections` (query) |
+| `schemas.expense.analysesQuery` | `validation.ts:491` | `GET /expenses/analyses` (query) |
+| `schemas.expense.createActual` | `validation.ts:496` | `POST /expenses/actuals` (body) |
+| `schemas.expense.updateActual` | `validation.ts:512` | `PUT /expenses/actuals/:id` (body) |
+| `schemas.expense.actualsQuery` | `validation.ts:527` | `GET /expenses/actuals` (query) |
+| `schemas.expense.updateSpending` | `validation.ts:536` | `PUT /insurance/plans/:id/spending` (body) |
+| `schemas.ai.chat` | `validation.ts:546` | `POST /ai/chat` (body) |
+| `schemas.settings.updateProfile` | `validation.ts:564` | `PATCH /settings/profile` (body) |
+| `schemas.settings.updateNotifications` | `validation.ts:572` | `PATCH /settings/notifications` (body) |
+| `schemas.settings.deleteData` | `validation.ts:594` | `DELETE /settings/delete-data` (body) |
+| `schemas.settings.deleteAccount` | `validation.ts:600` | `DELETE /settings/delete-account` (body) |
+| `schemas.settings.updateHealthProfile` | `validation.ts:604` | `PATCH /settings/health-profile` (body) |
+| `schemas.admin.createUser` | `validation.ts:637` | `POST /admin/users` (body) |
+| `schemas.admin.updateUser` | `validation.ts:645` | `PATCH /admin/users/:id` (body) |
+| `schemas.admin.listUsersQuery` | `validation.ts:652` | `GET /admin/users` (query) |
+| `schemas.admin.auditLogQuery` | `validation.ts:660` | `GET /admin/audit-logs` (query) |
+| `schemas.admin.updateUserPlan` | `validation.ts:671` | `PATCH /admin/users/:id/plan` (body) |
+| `schemas.admin.permanentDelete` | `validation.ts:679` | `DELETE /admin/users/:id/permanent` (body) |
+| `schemas.admin.updateProviderRelationship` | `validation.ts:695` | `PATCH /admin/provider-relationships/:id` (body) |
 | `compareSchema` (inline) | `insuranceRoutes.ts:54` | `POST /insurance/compare` (body) |
 | `benefitSearchSchema` (inline) | `insuranceRoutes.ts:58` | `GET /insurance/benefits/search` (query) |
 
-> `schemas.userIdParam` (`validation.ts:347`) is defined but no admin route currently uses it (admin user routes use `schemas.uuidParam`). Minor dead schema — see §12.
+> `schemas.userIdParam` (`validation.ts:306`) is defined but no admin route currently uses it (admin user routes use `schemas.uuidParam`). Minor dead schema — see §12.
 
 ---
 
@@ -591,7 +600,7 @@ No PHI-writing route was found missing `authenticate` or missing an RLS wrap. Th
 2. **AI routes without `aiSpendGuard`** — `GET /health-goals/suggestions` (`healthGoalsRoutes.ts:48`) and `GET /health-needs/analyze` (`healthNeedsRoutes.ts:49`) call Claude but carry only `aiLimiter` (count cap), bypassing the daily dollar-budget kill switch and any plan limit. Bounded by 10/hr per user but not by spend.
 3. **Unused demo-protection exports** — `blockDemoRoleChange` (`demoProtection.ts:43`) and `blockDemoUserModification` (`demoProtection.ts:85`) are exported but mounted on no route. Their intent is fully covered by router-level `blockDemoAdminAccess` (`adminRoutes.ts:31`) plus the self-role-elevation guard (`adminRoutes.ts:283`). Latent foot-guns if a future author assumes they're wired.
 4. **Redundant per-route `csrfProtection`** — `expenseRoutes.ts` adds `csrfProtection` on every mutating route (`:48,57,65,84,93,101,117`) and `fhirRoutes.ts` on its two mutating routes (`:60,70`), even though global `csrfProtection` (`app.ts:216`) already covers them. Harmless (idempotent) but inconsistent with the other route files.
-5. **`schemas.userIdParam` dead** (`validation.ts:347`) — defined, no consumer (admin uses `schemas.uuidParam`).
+5. **`schemas.userIdParam` dead** (`validation.ts:306`) — defined, no consumer (admin uses `schemas.uuidParam`).
 6. **`authController.*` runs bare Prisma (no RLS wrap)** — NOT a finding. Auth handlers execute pre-session (login/register/refresh/password-reset) where there is no authenticated user id to set as the RLS identity; user lookups are by email/token, not by `current_user_id()`. Documented here so a reviewer doesn't re-flag it.
 
 ---
@@ -604,7 +613,7 @@ No PHI-writing route was found missing `authenticate` or missing an RLS wrap. Th
 4. **Which routes are CSRF-exempt and why (is `/auth/refresh` among them)?** §7: 7 public auth routes, the dead `/marketplace/plans/search`, `/ai/chat` (Bearer-only SSE), `/internal/audit-cleanup` (scheduler token). **`/auth/refresh` is NOT exempt** (cookie-authed + state-changing; SPA double-submits `X-CSRF-Token`).
 5. **Demo-blocked routes and via which variant?** §8: `blockDemoAI` (all AI/upload/FHIR-write routes + `/ai/chat`), `blockDemoAdminAccess` (router-level, all admin), `blockDemoProfileUpdate` (5 settings mutations). `blockDemoRoleChange`/`blockDemoUserModification` exported but unused.
 6. **Which controllers skip `withRLSContext`, and is it a finding?** §6/§12: `authController.*` (bare Prisma) — NOT a finding (pre-session). Admin uses the `null` admin context (`isAdmin:true`), which is correct, not a skip. No PHI controller skips wrapping.
-7. **Validation schema for `POST /api/v1/insurance/plans`?** `schemas.insurancePlan.create` (`validation.ts:488`, body). §11, row #29.
+7. **Validation schema for `POST /api/v1/insurance/plans`?** `schemas.insurancePlan.create` (`contracts/insurance.ts:45`, body). §11, row #29.
 8. **Which routes require `PROVIDER`?** All of `/api/v1/provider/*` (router-level `requireRole('PROVIDER','ADMIN')`, `providerRoutes.ts:28`) — rows #62-#68. §2/§5.
 9. **Which routes require `ADMIN`?** All of `/api/v1/admin/*` (router-level `requireRole('ADMIN')`, `adminRoutes.ts:32`) — rows #76-#86. PROVIDER routes also accept ADMIN.
 10. **`POST /upload/lab-report`: limiter, auth, demo, plan, handler?** `uploadLimiter` (router-level, 20/hr) + `aiLimiter`; `authenticate` per-route; `blockDemoAI`; `requirePlanLimit('pdfUploadsPerMonth')` + `requirePlanLimit('maxBiomarkers')` + `aiSpendGuard`; handler `upload/labUploadController.uploadLabReport:37`. Row #87, §4 upload.
@@ -626,6 +635,9 @@ No PHI-writing route was found missing `authenticate` or missing an RLS wrap. Th
 - [SECURITY_STATUS.md](./SECURITY_STATUS.md) — open findings, incl. the §12 drift items.
 
 ## Prompt drift log
+
+
+> **These entries are a historical record of the 2026-06-16 generation run (HEAD `fb2cd32`), not a description of the current repo.** They were written to log where the *generating prompt* disagreed with the code at that time. Several cite counts that have since moved — as of the 2026-08-01 refresh the live figures are **34 migrations**, **66 backend / 33 frontend / 6 e2e tests**, **75 `.tsx` across 15 dirs**, **19 API modules**, **5 workflows**. Where an entry below conflicts with the body of this document, **the body is current and this log is not**. The prompt-side corrections were applied in `prompts/_drift-audit-2026-08-01.md`.
 
 - `./34-routing-table-doc.md` (and `00-index.md`) reference an "old ~70" endpoint figure; the live count is **111** user/security-relevant endpoints (§3). Prompt author should update the verified-counts table.
 - The prompt's mega-table placeholder shows `/api/v1/auth/login` rate limiter as "`authLimiter` + `strictAuthLimiter`" — confirmed correct (`authRoutes.ts:34,48`).

@@ -4,10 +4,21 @@ tags:
   - security
 type: prompt
 priority: 1
-updated: 2026-06-16
+updated: 2026-08-01
 ---
 
 # Generate SECURITY_STATUS.md
+
+> **Binding change (2026-08-01):** `New Project Documents/OPEN_FINDINGS.md` is now the **single
+> authoritative findings ledger** (created 2026-07-11 to close scrutiny finding P0-6, which existed
+> precisely because *this doc* claimed 0 open High while `KNOWN_ISSUES.md` listed H-1/H-2/H-3).
+>
+> This doc **must not restate severities, open counts, or statuses**. It links to `OF-NN` ids and
+> describes *controls* — what exists, where, and how it is verified. Any sentence here of the form
+> "N open High" is a future contradiction; write "see [OPEN_FINDINGS.md](./OPEN_FINDINGS.md)" instead.
+>
+> Also stamp the posture: sandbox / no GCP since 2026-07-14. A security-status doc written in the
+> present tense about suspended cloud controls overstates the live posture in both directions.
 
 ## Required reading before generating
 
@@ -68,7 +79,7 @@ A Claude Project reader must be able to answer "what's open? what's critical? wh
    - **AI integration** (BAA gate + `aiSpendGuard` budget circuit breaker — `admitAISpend()` reserve/settle across 8 mount points in 5 route files; 503 fail-closed).
    - **Quest FHIR / lab connections** (SMART-on-FHIR OAuth PKCE in `smartAuth.ts`, encrypted `LabConnection` tokens `accessTokenEncrypted`/`refreshTokenEncrypted` in PHI_FIELDS (`encryption.ts:559-560`), `fhir/urlSafety.ts` `assertAllowedFhirUrl` SSRF allowlist (`urlSafety.ts:64-99`)). No drift here — still accurate.
    - **Plan gating / billing tiers** (`planGating`, `config/plans.ts`).
-   - **Infrastructure / deploy** — migrations no longer run at container boot (`Dockerfile` CMD is `node dist/app.js`, `Dockerfile:86-93`); they run as the dedicated **`ownmyhealth-migrate` Cloud Run job**; deploy is gated on full **CI** (`needs: ci` — lint+test+build+gitleaks+`npm audit` high + RLS regression; `deploy.yml:57-66,106-161`, `ci.yml:106-149,155-213`).
+   - **Infrastructure / deploy** — migrations no longer run at container boot (`Dockerfile` CMD is `node dist/app.js`, `Dockerfile:86-93`); they run as the dedicated **`ownmyhealth-migrate` Cloud Run job**; deploy is gated on full **CI** (`needs: ci` — lint+test+build+gitleaks+`npm audit` high + RLS regression; `deploy.yml:61-70,106-161`, `ci.yml:112-155,155-213`).
 6. **BAA inventory** — table (vendor, service, status, date).
 7. **Incidents** — any security incidents since prior cycle + what was learned.
 8. **Compliance status** — GCP / Anthropic BAA, HIPAA technical safeguards, SOC 2 roadmap.

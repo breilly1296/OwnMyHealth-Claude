@@ -1,0 +1,124 @@
+{
+  "known": [
+    {
+      "file": "backend/src/controllers/settingsController.ts",
+      "model": "biomarker",
+      "count": 1,
+      "reason": "Account data export: whole-account by design (the user owns and is entitled to every row)."
+    },
+    {
+      "file": "backend/src/controllers/settingsController.ts",
+      "model": "costAnalysis",
+      "count": 1,
+      "reason": "Account data export: whole-account by design."
+    },
+    {
+      "file": "backend/src/controllers/settingsController.ts",
+      "model": "expenseActual",
+      "count": 1,
+      "reason": "Account data export: whole-account by design."
+    },
+    {
+      "file": "backend/src/controllers/settingsController.ts",
+      "model": "expenseProjection",
+      "count": 1,
+      "reason": "Account data export: whole-account by design."
+    },
+    {
+      "file": "backend/src/controllers/settingsController.ts",
+      "model": "healthGoal",
+      "count": 1,
+      "reason": "Account data export: whole-account by design."
+    },
+    {
+      "file": "backend/src/controllers/settingsController.ts",
+      "model": "healthNeed",
+      "count": 1,
+      "reason": "Account data export: whole-account by design."
+    },
+    {
+      "file": "backend/src/controllers/settingsController.ts",
+      "model": "insurancePlan",
+      "count": 1,
+      "reason": "Account data export: whole-account by design."
+    },
+    {
+      "file": "backend/src/controllers/settingsController.ts",
+      "model": "providerPatient",
+      "count": 1,
+      "reason": "Account data export: whole-account by design."
+    },
+    {
+      "file": "backend/src/controllers/settingsController.ts",
+      "model": "userFile",
+      "count": 3,
+      "reason": "Export (1) and the two account-deletion paths (2): every storage key must be enumerated before the cascade delete or PHI blobs are orphaned (C-6 'GCS first, fail hard')."
+    },
+    {
+      "file": "backend/src/maintenance/backfillGoalValues.ts",
+      "model": "healthGoal",
+      "count": 1,
+      "reason": "One-off maintenance job run by an operator, not a request path. Follow-up: chunk by user."
+    },
+    {
+      "file": "backend/src/maintenance/backfillGoalValues.ts",
+      "model": "user",
+      "count": 1,
+      "reason": "One-off maintenance job run by an operator, not a request path. Follow-up: chunk."
+    },
+    {
+      "file": "backend/src/maintenance/backfillUserFileNames.ts",
+      "model": "user",
+      "count": 1,
+      "reason": "One-off maintenance job run by an operator, not a request path. Follow-up: chunk."
+    },
+    {
+      "file": "backend/src/maintenance/backfillUserFileNames.ts",
+      "model": "userFile",
+      "count": 1,
+      "reason": "One-off maintenance job run by an operator, not a request path. Follow-up: chunk by user."
+    },
+    {
+      "file": "backend/src/maintenance/consolidateBiomarkerSeries.ts",
+      "model": "biomarker",
+      "count": 1,
+      "reason": "One-off maintenance job run by an operator; the consolidation needs the user's full series."
+    },
+    {
+      "file": "backend/src/maintenance/consolidateBiomarkerSeries.ts",
+      "model": "user",
+      "count": 1,
+      "reason": "One-off maintenance job run by an operator, not a request path. Follow-up: chunk."
+    },
+    {
+      "file": "backend/src/schedulers/emailScheduler.ts",
+      "model": "healthGoal",
+      "count": 1,
+      "reason": "Scheduler sweep, not a request path. Follow-up: batch by user id cursor before any multi-thousand-user deploy."
+    },
+    {
+      "file": "backend/src/schedulers/emailScheduler.ts",
+      "model": "user",
+      "count": 3,
+      "reason": "Scheduler sweeps over opted-in users, not a request path. Follow-up: batch by user id cursor before any multi-thousand-user deploy."
+    },
+    {
+      "file": "backend/src/services/authService.ts",
+      "model": "revokedAccessToken",
+      "count": 1,
+      "reason": "Security-critical: token verification must see EVERY unexpired revoked jti for the user; a cap here would let a revoked token through. Rows expire with the access-token TTL, so the set is small by construction."
+    },
+    {
+      "file": "backend/src/services/fhir/labSyncService.ts",
+      "model": "biomarker",
+      "count": 1,
+      "reason": "Lab-sync dedupe pre-fetch must compare against the user's whole existing set (id, name, date, value only)."
+    },
+    {
+      "file": "backend/src/services/fhir/labSyncService.ts",
+      "model": "labConnection",
+      "count": 1,
+      "reason": "Account deletion revokes every connection; the set is bounded by supported providers."
+    }
+  ]
+}

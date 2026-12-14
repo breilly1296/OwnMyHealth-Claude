@@ -321,6 +321,43 @@ describe('createHealthGoal', () => {
     expect(payload.data.startValue).toBe(170);
   });
 
+  it('seeds the baseline from the linked biomarker when no start value is sent (OF-40)', async () => {
+    // The manual goal form links a biomarker but sends no startValue. The
+    // baseline must come from that biomarker's current reading — not from the
+    // target, which made the first progress log auto-complete the goal.
+    mockTx.biomarker.findFirst.mockResolvedValue({ valueEncrypted: 'enc:180' });
+    mockTx.healthGoal.create.mockResolvedValue(goalFixture({ progress: 0 }));
+
+    const req = createMockRequest({
+      user: { id: USER_ID, email: 'test@example.com', role: 'PATIENT' },
+      body: {
+        name: 'Lower Total Cholesterol',
+        category: 'Lipids',
+        targetValue: 170,
+        unit: 'mg/dL',
+        direction: 'DECREASE',
+        relatedBiomarkerId: '11111111-1111-4111-8111-111111111111',
+        startDate: '2026-09-01',
+        targetDate: '2026-09-02',
+      },
+    });
+    const res = createMockResponse();
+
+    await createHealthGoal(req, res);
+
+    expect(mockTx.biomarker.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: '11111111-1111-4111-8111-111111111111', userId: USER_ID },
+      })
+    );
+    const data = mockTx.healthGoal.create.mock.calls[0][0].data;
+    expect(data.startValueEncrypted).toBe('enc:180');
+    expect(data.currentValueEncrypted).toBe('enc:180');
+    expect(data.progress).toBe(0);
+    // A seeded baseline is a real initial reading → initial history row
+    expect(mockTx.goalProgressHistory.create).toHaveBeenCalledTimes(1);
+  });
+
   it('sets initial progress to 0 when no currentValue is supplied', async () => {
     mockTx.healthGoal.create.mockResolvedValue(goalFixture({ progress: 0, currentValue: null }));
 
@@ -425,6 +462,59 @@ describe('updateGoalProgress', () => {
     expect(data.progress).toBeCloseTo(50, 5);
     expect(data.status).toBe('ACTIVE'); // preserved, not ACHIEVED
     expect(data.completedAt).toBeNull();
+  });
+
+  it('DECREASE with a degenerate baseline (start == target, pre-OF-40 rows): a reading ABOVE target is 0%, not ACHIEVED (QA D-5)', async () => {
+    // Before OF-40 a goal created without a start value stored the TARGET as its
+    // baseline; the first progress log then compared start == target and the
+    // old `totalChange <= 0 → 100` branch marked the goal Achieved from a
+    // reading that had moved the wrong way.
+    const existing = goalFixture({
+      direction: 'DECREASE',
+      startValue: 170,
+      targetValue: 170,
+      currentValue: null,
+      progress: 0,
+    });
+    wireUpdateGoal(existing);
+
+    const req = createMockRequest({
+      user: { id: USER_ID, email: 'test@example.com', role: 'PATIENT' },
+      params: { id: 'goal-1' },
+      body: { value: 176 },
+    });
+    const res = createMockResponse();
+
+    await updateGoalProgress(req, res);
+
+    const data = mockTx.healthGoal.update.mock.calls[0][0].data;
+    expect(data.progress).toBe(0);
+    expect(data.status).toBe('ACTIVE');
+    expect(data.completedAt).toBeNull();
+  });
+
+  it('DECREASE with a degenerate baseline: a reading AT/BELOW target is still 100% and ACHIEVED', async () => {
+    const existing = goalFixture({
+      direction: 'DECREASE',
+      startValue: 170,
+      targetValue: 170,
+      currentValue: null,
+      progress: 0,
+    });
+    wireUpdateGoal(existing);
+
+    const req = createMockRequest({
+      user: { id: USER_ID, email: 'test@example.com', role: 'PATIENT' },
+      params: { id: 'goal-1' },
+      body: { value: 165 },
+    });
+    const res = createMockResponse();
+
+    await updateGoalProgress(req, res);
+
+    const data = mockTx.healthGoal.update.mock.calls[0][0].data;
+    expect(data.progress).toBe(100);
+    expect(data.status).toBe('ACHIEVED');
   });
 
   it('DECREASE: start=200, target=100, new=150 → progress=50, not ACHIEVED', async () => {

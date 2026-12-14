@@ -25,6 +25,7 @@ import {
   type UserHealthProfile,
 } from '../../services/api';
 import { renderMarkdown } from '../../utils/renderMarkdown';
+import { ignoreError } from '../../utils/errorHelpers';
 
 /** Error codes from /ai/chat that mean "don't bother retrying". */
 const TERMINAL_ERROR_CODES = new Set(['SERVICE_UNAVAILABLE', 'PLAN_LIMIT_EXCEEDED']);
@@ -113,8 +114,8 @@ export default function HealthGuidePage({
       try {
         const profile = await settingsApi.getHealthProfile();
         if (!cancelled) setHealthProfile(profile);
-      } catch {
-        // swallow — the profile indicator is a nice-to-have
+      } catch (err) {
+        ignoreError(err, 'health profile indicator is optional');
       }
     })();
     return () => {

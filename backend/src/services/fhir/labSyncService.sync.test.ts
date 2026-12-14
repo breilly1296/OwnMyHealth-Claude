@@ -235,3 +235,74 @@ describe('syncLabResults — engagement notifications (FHIR parity with PDF uplo
     expect(mocks.notifyOutOfRange).not.toHaveBeenCalled();
   });
 });
+
+describe('importObservations — untrusted Observation value/id are type-validated (OF-37)', () => {
+  // The FHIR payload is parsed from an external HTTP response; the FHIRQuantity
+  // `value: number` type is a claim, not a guarantee. Anything that is not a
+  // finite number must be skipped, never encrypted into the biomarker series.
+  const withValue = (id: string, value: unknown) => ({
+    ...chol(id, 'final', 0),
+    valueQuantity: { value, unit: 'mg/dL' },
+  });
+
+  it('skips a string value instead of encrypting "abc" into the series', async () => {
+    mocks.observations = [withValue('obs-str', 'abc')];
+
+    const result = await syncLabResults('u1', 'quest');
+
+    expect(mocks.upsert).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ imported: 0, skipped: 1 });
+  });
+
+  it('skips ±Infinity and NaN', async () => {
+    mocks.observations = [
+      withValue('obs-inf', Infinity),
+      withValue('obs-ninf', -Infinity),
+      withValue('obs-nan', NaN),
+    ];
+
+    const result = await syncLabResults('u1', 'quest');
+
+    expect(mocks.upsert).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ imported: 0, skipped: 3 });
+  });
+
+  it('still imports a legitimate zero (the falsy guard it replaces must not regress)', async () => {
+    mocks.observations = [withValue('obs-zero', 0)];
+
+    const result = await syncLabResults('u1', 'quest');
+
+    expect(mocks.upsert).toHaveBeenCalledTimes(1);
+    expect(result.imported).toBe(1);
+  });
+
+  it('skips a missing or blank id rather than collapsing it onto "fhir:quest:undefined"', async () => {
+    const noId = { ...chol('x', 'final', 150) } as Record<string, unknown>;
+    delete noId.id;
+    mocks.observations = [noId, chol('   ', 'final', 150)];
+
+    const result = await syncLabResults('u1', 'quest');
+
+    expect(mocks.upsert).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ imported: 0, skipped: 2 });
+  });
+
+  it('treats a non-numeric reference-range bound as "no bound", not a NaN comparison', async () => {
+    mocks.observations = [
+      {
+        ...chol('obs-range', 'final', 150),
+        referenceRange: [{ low: { value: '100' }, high: { value: 200 } }],
+      },
+    ];
+
+    const result = await syncLabResults('u1', 'quest');
+
+    expect(result.imported).toBe(1);
+    expect(mocks.upsert).toHaveBeenCalledWith(
+      expect.anything(),
+      'u1',
+      // low is unusable → persisted as the "no bound" default; high survives.
+      expect.objectContaining({ normalRangeMin: 0, normalRangeMax: 200, isOutOfRange: false })
+    );
+  });
+});

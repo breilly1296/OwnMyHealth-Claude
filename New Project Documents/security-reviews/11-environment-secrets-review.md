@@ -27,7 +27,7 @@ No hardcoded secrets, no committed credential/cert files, no real secrets in any
 
 ### F-2 — `backend/.dockerignore` excludes `.env`/`.env.local`/`.env.*.local` but not `.env.staging` or `.env.production` — **Low** (latent / defense-in-depth)
 - **Location:** `backend/.dockerignore:10-12`
-- **Observation:** The Docker build context is `backend/` (`deploy.yml:102-103` `cd backend; docker build ... .`). `.dockerignore` excludes only `.env`, `.env.local`, `.env.*.local`. It does **not** exclude `.env.staging`, `.env.production`, or the bare `.env.<name>` shapes that the deploy templates reference. Today this is harmless because no `backend/.env.staging` / `backend/.env.production` file exists (only `*.example` variants, and `*.md` is already stripped at `:30` so the examples themselves are excluded too). It is a latent gap: if an operator ever drops a real `backend/.env.production` (a shape the repo's own production checklist discusses), it would be copied into the image layer by the `COPY ... ./` steps and baked into a HIPAA backend image.
+- **Observation:** The Docker build context is `backend/` (`deploy.yml:106-107` `cd backend; docker build ... .`). `.dockerignore` excludes only `.env`, `.env.local`, `.env.*.local`. It does **not** exclude `.env.staging`, `.env.production`, or the bare `.env.<name>` shapes that the deploy templates reference. Today this is harmless because no `backend/.env.staging` / `backend/.env.production` file exists (only `*.example` variants, and `*.md` is already stripped at `:30` so the examples themselves are excluded too). It is a latent gap: if an operator ever drops a real `backend/.env.production` (a shape the repo's own production checklist discusses), it would be copied into the image layer by the `COPY ... ./` steps and baked into a HIPAA backend image.
 - **Impact:** Potential future secret-in-image exposure (DATABASE_URL, PHI key, JWT secrets) if a non-`.local` dotenv file is created in the backend dir. Currently dormant — no such file exists — so Low.
 - **Fix:** Broaden `backend/.dockerignore` to a catch-all `*.env` / `.env*` (keeping `!*.example` if any example must ship, though none do — `*.md` already excludes the doc-style examples). Mirrors the root `.gitignore` intent.
 - **Evidence:** `.dockerignore:10-12` = `.env` / `.env.local` / `.env.*.local`; the Dockerfile `COPY package*.json ./` + `COPY prisma ./prisma/` + `COPY --from=builder /app/dist ./dist` build from the un-pruned `backend/` context.
@@ -49,21 +49,21 @@ No hardcoded secrets, no committed credential/cert files, no real secrets in any
 ## Checks passed
 
 **1. Secret Manager inventory / config wiring**
-- [x] `DATABASE_URL` read for the pool and required in prod/staging — `database.ts:58`, `config/index.ts:425-433`.
-- [x] `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` via `requireEnv` (no fallback, any env) — `config/index.ts:120,124`, helper at `:18-28`.
-- [x] `PHI_ENCRYPTION_KEY` required in prod/staging, 64+ hex, insecure-key blocklist — `config/index.ts:436-464`.
-- [x] `AUDIT_LOG_SALT` required (min 16) at boot in every env — `config/index.ts:357-367`.
-- [x] `ANTHROPIC_API_KEY` lazy, read in shared client — `config/index.ts:241`, `anthropicClient.ts:49`.
-- [x] `SENDGRID_API_KEY` drives `email.enabled` — `config/index.ts:209-210`.
-- [x] `GOOGLE_APPLICATION_CREDENTIALS` plumbed — `config/index.ts:231`.
-- [x] `AUDIT_CLEANUP_TOKEN` gates the internal endpoint (404 when unset) — `config/index.ts:196`, `internalRoutes.ts:43-52`, `auditLog.ts:674`.
-- [x] `QUEST_FHIR_CLIENT_SECRET` from env, only sent to allowlisted hosts — `config/index.ts:267`, `smartAuth.ts:216-217,256-257,333-334`, allowlist `urlSafety.ts:64-99`.
-- [x] Config vars (`NODE_ENV`, `PORT`, `CORS_ORIGIN`, `FRONTEND_URL`, `GCS_BUCKET_NAME`, `GCP_PROJECT_ID`, `EMAIL_FROM`, `EMAIL_FROM_NAME`, `SENDGRID_SANDBOX_MODE`, `REDIS_URL`) all loaded once into the `config` object — `config/index.ts:97-293`.
+- [x] `DATABASE_URL` read for the pool and required in prod/staging — `database.ts:58`, `config/envSchema.ts:224-233`.
+- [x] `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` via `requireEnv` (no fallback, any env) — `config/index.ts:95,99`, helper at `:18-28`.
+- [x] `PHI_ENCRYPTION_KEY` required in prod/staging, 64+ hex, insecure-key blocklist — `config/envSchema.ts:271-280`.
+- [x] `AUDIT_LOG_SALT` required (min 16) at boot in every env — `config/envSchema.ts:248-251`.
+- [x] `ANTHROPIC_API_KEY` lazy, read in shared client — `config/index.ts:215`, `anthropicClient.ts:49`.
+- [x] `SENDGRID_API_KEY` drives `email.enabled` — `config/index.ts:183-184`.
+- [x] `GOOGLE_APPLICATION_CREDENTIALS` plumbed — `config/index.ts:205`.
+- [x] `AUDIT_CLEANUP_TOKEN` gates the internal endpoint (404 when unset) — `config/index.ts:170`, `internalRoutes.ts:43-52`, `auditLog.ts:674`.
+- [x] `QUEST_FHIR_CLIENT_SECRET` from env, only sent to allowlisted hosts — `config/index.ts:241`, `smartAuth.ts:216-217,256-257,333-334`, allowlist `urlSafety.ts:64-99`.
+- [x] Config vars (`NODE_ENV`, `PORT`, `CORS_ORIGIN`, `FRONTEND_URL`, `GCS_BUCKET_NAME`, `GCP_PROJECT_ID`, `EMAIL_FROM`, `EMAIL_FROM_NAME`, `SENDGRID_SANDBOX_MODE`, `REDIS_URL`) all loaded once into the `config` object — `config/index.ts:81-263`.
 - [x] `GCP_PROCESSOR_ID` / `GCP_LOCATION` read via `process.env` in OCR service (not config object), as documented — `ocrService.ts:87,117,118`.
-- [x] BAA gates: `ANTHROPIC_BAA_ACTIVE` / `GOOGLE_BAA_ACTIVE` parsed and enforced — `config/index.ts:236,245`.
-- [x] AI spend caps `AI_DAILY_BUDGET_USD` / `AI_USER_DAILY_BUDGET_USD` parsed safely (NaN/negative → warn + default, breaker stays ON) — `config/index.ts:66-76,256-257`.
-- [x] Quest FHIR vars (`CLIENT_ID`, `BASE_URL`, `REDIRECT_URI`, `SUCCESS_REDIRECT`, `AUTH_HOSTS`) all loaded — `config/index.ts:265-284`.
-- [x] Cookie/JWT/rate-limit/demo config all loaded — `config/index.ts:115-205`.
+- [x] BAA gates: `ANTHROPIC_BAA_ACTIVE` / `GOOGLE_BAA_ACTIVE` parsed and enforced — `config/index.ts:210,220`.
+- [x] AI spend caps `AI_DAILY_BUDGET_USD` / `AI_USER_DAILY_BUDGET_USD` parsed safely (NaN/negative → warn + default, breaker stays ON) — `config/index.ts:81-81`.
+- [x] Quest FHIR vars (`CLIENT_ID`, `BASE_URL`, `REDIRECT_URI`, `SUCCESS_REDIRECT`, `AUTH_HOSTS`) all loaded — `config/index.ts:239-257`.
+- [x] Cookie/JWT/rate-limit/demo config all loaded — `config/index.ts:89-180`.
 
 **2. No hardcoded secrets**
 - [x] No `sk-ant`, `AIza`, `-----BEGIN`, or literal `client_secret=`/`password=` constants in production source — Grep across `backend/src/**/*.ts`: every `clientSecret`/`password`/`secret` hit is either a `process.env` read, a config-object property, a prose comment, or a `*.test.ts` fixture.
@@ -74,25 +74,25 @@ No hardcoded secrets, no committed credential/cert files, no real secrets in any
 **3. Environment documentation / drift**
 - [x] Every var read by `config/index.ts` appears in `backend/.env.example`, incl. the previously-omitted set (SendGrid, EMAIL_*, GCS/GCP, GOOGLE_BAA_ACTIVE, AI budgets, QUEST_FHIR_AUTH_HOSTS) — verified `backend/.env.example:197-300`.
 - [x] `DATABASE_POOL_SIZE` documented — `backend/.env.example:32-34`; read at `database.ts:108`.
-- [x] `BCRYPT_ROUNDS` default `13` in code and template (in sync) — `config/index.ts:160`, `backend/.env.example:113`, `backend/.env.production.example:75`.
+- [x] `BCRYPT_ROUNDS` default `13` in code and template (in sync) — `config/index.ts:134`, `backend/.env.example:113`, `backend/.env.production.example:75`.
 - [x] JWT expiry documented as integer SECONDS, PHI key as 64 hex — `backend/.env.example:46-58,64-82`.
 - [x] No CMS/OpenAI dead-integration cruft in either `.env.example` — confirmed absent (Grep).
 - [x] Frontend `.env.example` "External Services" block lists only optional Supabase vars — `.env.example:27-33`.
 
 **4. Secret rotation / no secrets in image**
-- [x] Migrations run as the `ownmyhealth-migrate` Cloud Run job, NOT at container boot — `Dockerfile:86-93` `CMD ["node","dist/app.js"]`; `deploy.yml:106-161`.
-- [x] DATABASE_URL reaches the migrate job the same way as the service (`--set-secrets DATABASE_URL=DATABASE_URL:latest`, same Cloud SQL instance, service runtime SA) — `deploy.yml:143-145,125-134`; no migrate-specific secret.
-- [x] No secrets baked into the image — `Dockerfile` only sets non-secret `ENV NODE_ENV`/`OMH_DEPLOY_ENFORCE_PROD`/dummy DATABASE_URL; secrets are injected at the Cloud Run service level out-of-band (`deploy.yml:179-191` uses `--update-env-vars=NODE_ENV` only). (`.dockerignore` `.env` exclusion noted as F-2 for latent completeness.)
-- [x] PHI key / audit salt documented as non-rotatable-in-place (rotation breaks decryption) — `config/index.ts:102-112,353-366`, `backend/.env.example:84-90`.
+- [x] Migrations run as the `ownmyhealth-migrate` Cloud Run job, NOT at container boot — `Dockerfile:86-93` `CMD ["node","dist/app.js"]`; `deploy.yml:110-165`.
+- [x] DATABASE_URL reaches the migrate job the same way as the service (`--set-secrets DATABASE_URL=DATABASE_URL:latest`, same Cloud SQL instance, service runtime SA) — `deploy.yml:147-149,125-134`; no migrate-specific secret.
+- [x] No secrets baked into the image — `Dockerfile` only sets non-secret `ENV NODE_ENV`/`OMH_DEPLOY_ENFORCE_PROD`/dummy DATABASE_URL; secrets are injected at the Cloud Run service level out-of-band (`deploy.yml:183-195` uses `--update-env-vars=NODE_ENV` only). (`.dockerignore` `.env` exclusion noted as F-2 for latent completeness.)
+- [x] PHI key / audit salt documented as non-rotatable-in-place (rotation breaks decryption) — `config/index.ts:81-86`, `backend/.env.example:84-90`.
 
 **5. CI/CD secrets**
-- [x] `GCP_SA_KEY` is the only repo secret referenced — `deploy.yml:79,259,310`, `deploy-staging.yml:50,114`, `maintenance.yml:64`.
-- [x] `PROJECT_ID`/`REGION`/`SERVICE`/`REPOSITORY`/`FRONTEND_BUCKET`/`MIGRATE_JOB`/`CLOUDSQL_INSTANCE` are workflow `env:` values, not secrets — `deploy.yml:37-46`.
-- [x] Deploy gated on CI — `deploy.yml:57-58` `uses: ./.github/workflows/ci.yml`, `build-and-stage` `needs: ci` (`:66`), `promote` `needs: [build-and-stage, smoke-test]` (`:253`), `deploy-frontend` `needs: [ci, promote]` (`:301`). A failed `ci` blocks all downstream jobs.
-- [x] Secret-hygiene gate lives in `ci.yml` security job — gitleaks `--no-git --source . --config .gitleaks.toml` (`ci.yml:123-127`), `npm audit --audit-level=high` ×2 (`:138-143`), RLS-wrapper guard (`:148-149`).
+- [x] `GCP_SA_KEY` is the only repo secret referenced — `deploy.yml:83,259,310`, `deploy-staging.yml:50,114`, `maintenance.yml:64`.
+- [x] `PROJECT_ID`/`REGION`/`SERVICE`/`REPOSITORY`/`FRONTEND_BUCKET`/`MIGRATE_JOB`/`CLOUDSQL_INSTANCE` are workflow `env:` values, not secrets — `deploy.yml:41-50`.
+- [x] Deploy gated on CI — `deploy.yml:61-62` `uses: ./.github/workflows/ci.yml`, `build-and-stage` `needs: ci` (`:66`), `promote` `needs: [build-and-stage, smoke-test]` (`:253`), `deploy-frontend` `needs: [ci, promote]` (`:301`). A failed `ci` blocks all downstream jobs.
+- [x] Secret-hygiene gate lives in `ci.yml` security job — gitleaks `--no-git --source . --config .gitleaks.toml` (`ci.yml:129-133`), `npm audit --audit-level=high` ×2 (`:138-143`), RLS-wrapper guard (`:148-149`).
 - [x] Third-party actions pinned to 40-char SHAs with version comments — `actions/checkout@34e11487…` , `setup-node@49933ea5…`, `auth@c200f369…`, `setup-gcloud@e427ad8a…` across `deploy.yml`/`deploy-staging.yml`/`maintenance.yml`/`ci.yml`; no tag-only action introduced.
-- [x] Least-privilege `permissions: contents: read` on every workflow — `ci.yml:14-15`, `deploy.yml:25-26`, `deploy-staging.yml:12-13`, `maintenance.yml:41-42`.
-- [x] Secrets not echoed — workflows print SHAs/URLs/counts only; gitleaks runs `--redact` (`ci.yml:127`).
+- [x] Least-privilege `permissions: contents: read` on every workflow — `ci.yml:14-15`, `deploy.yml:29-30`, `deploy-staging.yml:12-13`, `maintenance.yml:41-42`.
+- [x] Secrets not echoed — workflows print SHAs/URLs/counts only; gitleaks runs `--redact` (`ci.yml:133`).
 - [x] `maintenance.yml` clones service env+secret mounts into the job (master key never leaves Secret Manager), defaults to dry run (`apply=false`) — `maintenance.yml:30-34,99-114,118`.
 
 **6. Local development**
@@ -102,19 +102,19 @@ No hardcoded secrets, no committed credential/cert files, no real secrets in any
 - [x] Local setup instructions present — `backend/.env.example` header + production checklist (`:302-323`).
 
 **7. Secret access patterns**
-- [x] Secrets loaded once into the frozen `config` object — `config/index.ts:97-293` (`as const`).
+- [x] Secrets loaded once into the frozen `config` object — `config/index.ts:81-263` (`as const`).
 - [x] Lazy Anthropic client construction (boot doesn't crash when key unset) — `anthropicClient.ts:46-60`; `getDocumentAIClient` lazy too — `ocrService.ts:82-90`.
-- [x] Missing required secrets throw at module load with actionable messages — `requireEnv` (`config/index.ts:18-28`) + all hard-fail blocks.
+- [x] Missing required secrets throw at module load with actionable messages — `requireEnv` (`config/index.ts:48-50`) + all hard-fail blocks.
 - [x] CSRF disable flag is dev-gated in both call sites — `csrf.ts:159` (`config.isDevelopment && process.env.DISABLE_CSRF === 'true'`), `app.ts:215`.
 
 **8. Startup validation hard-fails (each confirmed + unit-tested)**
-- [x] JWT secrets missing/empty/whitespace/placeholder/<32 → throw, every env — `config/index.ts:18-28,315-351`; tests `config/index.test.ts:60-114`.
-- [x] `AUDIT_LOG_SALT` missing or <16 → throw — `config/index.ts:357-367`.
-- [x] prod/staging require `DATABASE_URL` + `PHI_ENCRYPTION_KEY`; PHI key 64+ hex, not insecure placeholder — `config/index.ts:422-464`.
-- [x] prod requires `GCS_BUCKET_NAME` (F-28); forbids `DEMO_ACCOUNT_ENABLED=true`; forbids `SENDGRID_SANDBOX_MODE=true` — `config/index.ts:480-508`.
-- [x] BAA gates throw in prod (key/processor set without BAA flag); dev/staging warn — `config/index.ts:381-414`; runtime backstops `ocrService.ts:276-282`, claude/sbc extraction gates.
-- [x] prod/staging non-fatal warnings for unset `ANTHROPIC_API_KEY`/`SENDGRID_API_KEY`/`GCP_PROJECT_ID` — `config/index.ts:512-520`.
-- [x] M7 cookie invariant: SameSite=None without Secure → throw, every env — `config/index.ts:301-307`; RT-H1 deployed-image-at-dev-tier hard-fail — `:53-60`.
+- [x] JWT secrets missing/empty/whitespace/placeholder/<32 → throw, every env — `config/index.ts:48-50`; tests `config/index.test.ts:60-114`.
+- [x] `AUDIT_LOG_SALT` missing or <16 → throw — `config/envSchema.ts:248-251`.
+- [x] prod/staging require `DATABASE_URL` + `PHI_ENCRYPTION_KEY`; PHI key 64+ hex, not insecure placeholder — `config/envSchema.ts:224-233`.
+- [x] prod requires `GCS_BUCKET_NAME` (F-28); forbids `DEMO_ACCOUNT_ENABLED=true`; forbids `SENDGRID_SANDBOX_MODE=true` — `config/envSchema.ts:294-296`.
+- [x] BAA gates throw in prod (key/processor set without BAA flag); dev/staging warn — `config/envSchema.ts:203-223`; runtime backstops `ocrService.ts:277-283`, claude/sbc extraction gates.
+- [x] prod/staging non-fatal warnings for unset `ANTHROPIC_API_KEY`/`SENDGRID_API_KEY`/`GCP_PROJECT_ID` — `config/envSchema.ts:298-306`.
+- [x] M7 cookie invariant: SameSite=None without Secure → throw, every env — `config/index.ts:271-277`; RT-H1 deployed-image-at-dev-tier hard-fail — `:53-60`.
 
 **9. SSRF / egress allowlists**
 - [x] `QUEST_FHIR_AUTH_HOSTS` allowlist enforced before token/client_secret egress; empty ⇒ must be on FHIR base host; blocks private/loopback/metadata IPs and cleartext-to-public — `urlSafety.ts:28-99`, called from `smartAuth.ts:46,142`.
@@ -122,8 +122,8 @@ No hardcoded secrets, no committed credential/cert files, no real secrets in any
 
 ## Unverifiable
 - Whether `ANTHROPIC_BAA_ACTIVE` / `GOOGLE_BAA_ACTIVE` are actually set to `true` in the live prod Cloud Run service (vs PHI egress being blocked by the runtime gate) — requires `gcloud run services describe`, not in the static tree.
-- Whether `QUEST_FHIR_AUTH_HOSTS`, `REDIS_URL`, and `AI_*_BUDGET_USD` are sized/provisioned correctly for the live `--max-instances=3` — runtime/infra state (the per-instance accumulator + `--max-instances=3` bound are documented at `deploy.yml:171-174`, `config/index.ts:248-258`).
-- Whether any secret exists in deeper Git history before HEAD — the CI gitleaks gate runs `--no-git` (current tree only) by design (`ci.yml:127`); a history scan was out of scope for this static review.
+- Whether `QUEST_FHIR_AUTH_HOSTS`, `REDIS_URL`, and `AI_*_BUDGET_USD` are sized/provisioned correctly for the live `--max-instances=3` — runtime/infra state (the per-instance accumulator + `--max-instances=3` bound are documented at `deploy.yml:175-178`, `config/index.ts:222-232`).
+- Whether any secret exists in deeper Git history before HEAD — the CI gitleaks gate runs `--no-git` (current tree only) by design (`ci.yml:133`); a history scan was out of scope for this static review.
 - Actual values in the live Secret Manager / Cloud Run env (DATABASE_URL, JWT secrets, PHI key) — not present in the repo (correct).
 
 ## Out of scope

@@ -45,7 +45,7 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import cookieParser from 'cookie-parser';
 import compression from 'compression';
-import { config } from './config/index.js';
+import { config, getConfigReport } from './config/index.js';
 import routes from './routes/index.js';
 import internalRoutes from './routes/internalRoutes.js';
 import { standardLimiter } from './middleware/rateLimiter.js';
@@ -53,6 +53,9 @@ import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { csrfProtection, csrfTokenHandler } from './middleware/csrf.js';
 import { requireJsonContentType } from './middleware/validation.js';
 import { initializeDatabase, disconnectDatabase, checkDatabaseHealth, getPrismaClient } from './services/database.js';
+import { getAIProviderStatus } from './services/aiProviderError.js';
+import { requestId } from './middleware/requestId.js';
+import { assertModelPricing } from './services/aiCostTracker.js';
 import { initializeDemoUser, startSessionCleanup, stopSessionCleanup } from './services/authService.js';
 import { startAuditCleanup, stopAuditCleanup } from './services/auditLog.js';
 import { startEmailScheduler, stopEmailScheduler } from './schedulers/emailScheduler.js';
@@ -119,6 +122,11 @@ const app = express();
 // The value '1' means trust the first proxy hop (Cloud Run's load balancer)
 app.set('trust proxy', 1);
 
+// Request correlation id — first, so every later middleware, log line and
+// error envelope carries it (analysis F7). Accepts a well-formed
+// X-Request-Id or mints one; echoed on every response.
+app.use(requestId);
+
 // Security middleware
 // When using cross-domain cookies (COOKIE_DOMAIN set), we need to relax some policies
 const isCrossDomain = !!config.cookie.domain;
@@ -174,10 +182,23 @@ const corsOptions: cors.CorsOptions = {
   credentials: true, // Required for cross-domain cookies
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-CSRF-Token'],
-  // No exposedHeaders: the CSRF token is delivered via the csrf_token cookie
-  // (read by the frontend via document.cookie), never echoed in a response
-  // header. Listing 'X-CSRF-Token' in exposedHeaders advertised an interface
-  // the server doesn't implement and was removed in the F-19 fix.
+  // Expose the rate-limit headers. express-rate-limit (`standardHeaders: true`)
+  // emits RateLimit-* on every limited route and Retry-After on a 429, but a
+  // cross-origin page cannot read them unless they are listed here — so the
+  // SPA's Retry-After-aware back-off could never see the server's window and
+  // fell back to blind retries (QA 2026-09-01 D-1, I-9; OF-38). The CSRF token
+  // is still NOT exposed: it travels in the csrf_token cookie (read via
+  // document.cookie), never a response header — listing 'X-CSRF-Token' here
+  // advertised an interface the server doesn't implement (removed, F-19).
+  exposedHeaders: [
+    // Correlation id — the client shows it in error toasts (F7).
+    'X-Request-Id',
+    'Retry-After',
+    'RateLimit-Limit',
+    'RateLimit-Remaining',
+    'RateLimit-Reset',
+    'RateLimit-Policy',
+  ],
   // Ensure preflight requests are handled properly
   preflightContinue: false,
   optionsSuccessStatus: 204,
@@ -241,8 +262,9 @@ morgan.token('urlpath', (req) => {
   return (r.originalUrl || r.url || '').split('?')[0];
 });
 
+morgan.token('rid', (req) => (req as unknown as { requestId?: string }).requestId ?? '-');
 const PROD_LOG_FORMAT =
-  ':remote-addr - :remote-user [:date[clf]] ":method :urlpath HTTP/:http-version" :status :res[content-length] ":user-agent"';
+  ':remote-addr - :remote-user [:date[clf]] ":method :urlpath HTTP/:http-version" :status :res[content-length] ":user-agent" rid=:rid';
 
 if (config.isDevelopment) {
   // Dev runs locally; query strings in the terminal are useful for debugging
@@ -308,6 +330,11 @@ app.get('/', (_req, res) => {
 // This endpoint does NOT require authentication
 app.get('/health', async (_req, res) => {
   const dbHealth = await checkDatabaseHealth();
+  // Remembered from the last provider call, never probed (a probe is a paid
+  // call). Degraded AI does not make the service unhealthy — the rest of the
+  // app works without it — but the operator can see it here.
+  const aiProvider = getAIProviderStatus();
+  const configReport = getConfigReport();
   const isHealthy = dbHealth.connected;
 
   res.status(isHealthy ? 200 : 503).json({
@@ -315,7 +342,12 @@ app.get('/health', async (_req, res) => {
     timestamp: new Date().toISOString(),
     checks: {
       database: dbHealth.connected ? 'connected' : 'disconnected',
+      ai: aiProvider.status,
     },
+    ai: aiProvider,
+    // Boot-time configuration report (Tier 1, item 6): tier and the KEYS
+    // that produced warnings — never values.
+    config: { tier: configReport.tier, warnings: configReport.warnings.map((w) => w.key) },
   });
 });
 
@@ -355,6 +387,17 @@ async function startServer() {
     // Start engagement email scheduler (weekly summary + goal reminders on
     // Mondays 8am UTC, daily plan-expiring sweep).
     startEmailScheduler();
+
+    // Every configured model must have a pricing row, or its spend is costed
+    // at the fallback rate without a log line. Fatal in production; loud
+    // elsewhere.
+    const unpricedModels = assertModelPricing(Object.values(config.ai.models));
+    if (unpricedModels.length > 0) {
+      logger.error('Configured AI models have no pricing row', { data: { models: unpricedModels } });
+      if (config.nodeEnv === 'production') {
+        process.exit(1);
+      }
+    }
 
     const server = app.listen(config.port, () => {
       // Log cookie configuration for debugging cross-domain issues

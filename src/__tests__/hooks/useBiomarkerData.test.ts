@@ -15,6 +15,19 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
+import { createElement, type ReactNode } from 'react';
+import { QueryClient, QueryClientProvider, notifyManager } from '@tanstack/react-query';
+
+// The hook is a thin set of mutations over the query cache (F3); each render
+// gets its own client so tests cannot see each other's cache. Retries are
+// off (a rejected mock should fail now, not after a back-off) and observer
+// notifications are delivered synchronously so `result.current` is fresh
+// right after an `act`.
+notifyManager.setScheduler((cb) => cb());
+function queryWrapper() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client }, children);
+}
 
 vi.mock('../../services/api', () => ({
   biomarkersApi: {
@@ -279,9 +292,9 @@ describe('useBiomarkerData create payload contracts', () => {
   const user = { id: 'user-1', email: 'test@example.com', role: 'PATIENT' };
 
   function renderBiomarkerHook(onError = vi.fn()) {
-    return renderHook(() =>
-      useBiomarkerData({ user, initialBiomarkers: [], onError })
-    );
+    return renderHook(() => useBiomarkerData({ user, initialBiomarkers: [], onError }), {
+      wrapper: queryWrapper(),
+    });
   }
 
   // Parser-realistic extraction item (convertToBiomarkers output shape),
@@ -459,7 +472,9 @@ describe('useBiomarkerData handleInsurancePlanExtracted (SBC import)', () => {
   const user = { id: 'user-1', email: 'test@example.com', role: 'PATIENT' };
 
   function renderBiomarkerHook(onError = vi.fn()) {
-    return renderHook(() => useBiomarkerData({ user, initialBiomarkers: [], onError }));
+    return renderHook(() => useBiomarkerData({ user, initialBiomarkers: [], onError }), {
+      wrapper: queryWrapper(),
+    });
   }
 
   // Minimal record transformPlanForDisplay accepts (it guards every optional field).

@@ -18,12 +18,12 @@ Project: `ownmyhealth-prod` · Region: `us-central1` · Domains: `ownmyhealth.io
 
 ## How deploys happen (the normal path)
 
-Routine releases are automated by **`.github/workflows/deploy.yml`** (prod) and **`.github/workflows/deploy-staging.yml`** (staging). You do **not** run `gcloud` by hand for a normal release.
+Releases run through **`.github/workflows/deploy.yml`** (prod) and **`.github/workflows/deploy-staging.yml`** (staging). You do **not** run `gcloud` by hand for a normal release.
 
-- **Prod**: push / merge to `master` → `deploy.yml` runs.
+- **Prod**: manual only: Actions → *Deploy to Cloud Run* → **Run workflow** (`deploy.yml`). Until 2026-12-13 every push or merge to `master` ran it; that trigger is off while there is no deploy target (sandbox posture, `OPEN_FINDINGS.md` §Posture). Restore it with the target, after OF-01.
 - **Staging**: push to `staging` → `deploy-staging.yml` runs.
 
-Both are gated on the reusable CI workflow (**`ci.yml`**): frontend lint + test + build, backend lint + test + build, gitleaks secret scan, High/Critical `npm audit`, the RLS-wrapper guard, and the NOBYPASSRLS tenant-isolation suite against a real Postgres. **If CI fails, nothing is built or shipped.**
+Both are gated on the reusable CI workflow (**`ci.yml`**): frontend lint + type check + test + build, backend lint + test + build, gitleaks secret scan, High/Critical `npm audit`, the RLS-wrapper guard, and the NOBYPASSRLS tenant-isolation suite against a real Postgres. **If CI fails, nothing is built or shipped.**
 
 Prod deploy stages (each fails closed — a failure leaves production untouched):
 

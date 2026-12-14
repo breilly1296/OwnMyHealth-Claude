@@ -116,8 +116,8 @@ Overall the file-storage surface is in good shape: the signed-read-URL egress ve
 - [x] Upload rejected before processing on validation failure — `validateUploadFile` throws `ValidationError` (`shared.ts:138-148`) before `processDocument`/`extractSBCData`.
 
 ### 2. Google Cloud Storage Security
-- [x] `GCS_BUCKET_NAME` from env via `config` — `storageService.ts:25` reads `config.gcp.bucketName` (`config/index.ts:228`), with a production hard-fail if unset (`config/index.ts:480-486`).
-- [x] `GOOGLE_APPLICATION_CREDENTIALS` not in code — read from env in `ocrService.ts:91-107` and `config/index.ts:231`; storage client uses ADC (`storageService.ts:16-18`).
+- [x] `GCS_BUCKET_NAME` from env via `config` — `storageService.ts:25` reads `config.gcp.bucketName` (`config/index.ts:202`), with a production hard-fail if unset (`config/envSchema.ts:294-296`).
+- [x] `GOOGLE_APPLICATION_CREDENTIALS` not in code — read from env in `ocrService.ts:91-107` and `config/index.ts:205`; storage client uses ADC (`storageService.ts:16-18`).
 
 ### 3. Download Egress Security (stream proxy)
 - [x] No signed `read` URLs anywhere — Grep for `getSignedUrl` / `action: 'read'` in `backend/src` returns only the explanatory deletion comments (`storageService.ts:97`, `fileController.ts:132`); no live mint site.
@@ -132,15 +132,15 @@ Overall the file-storage surface is in good shape: the signed-read-URL egress ve
 
 ### 4. File Processing Security
 - [x] PDF parsing routed through `secureParsePdf` on both paths — `pdfTextExtraction.ts:46` (primary Claude path) and `pdfParser.ts:892,1344` (regex SBC/lab fallback); Grep confirms no bare `pdfParse(buffer)` bypass (the only `pdfParse` import is wrapped in `secureParsePdf`, `pdfTextExtraction.ts:18,46`).
-- [x] PDF-bomb DoS guards present — header/version (`securePdfParsing.ts:70-119`), 30s timeout (`PDF_PARSE_TIMEOUT_MS`, `:18,183-187`), 100MB heap cap (`MAX_MEMORY_INCREASE_BYTES`, `:21,194-204`), compression-ratio logging (`:230-242`), 50-page hard cap → `PdfPageLimitError` (`:27,219-228`), with hard-reject re-throw (not OCR degrade) at `pdfTextExtraction.ts:70-72` and `ocrService.ts:414-416`.
+- [x] PDF-bomb DoS guards present — header/version (`securePdfParsing.ts:70-119`), 30s timeout (`PDF_PARSE_TIMEOUT_MS`, `:18,183-187`), 100MB heap cap (`MAX_MEMORY_INCREASE_BYTES`, `:21,194-204`), compression-ratio logging (`:230-242`), 50-page hard cap → `PdfPageLimitError` (`:27,219-228`), with hard-reject re-throw (not OCR degrade) at `pdfTextExtraction.ts:70-72` and `ocrService.ts:415-417`.
 - [x] Multer uses memory storage (no temp files) — `multer.memoryStorage()` (`uploadRoutes.ts:31,48`); Grep for `writeFile|createWriteStream|tmpdir|os.tmpdir` in `backend/src` returns zero hits.
 - [x] PDF content not logged — extractors log only sizes/page counts/timings/fired-pattern-names; raw values explicitly omitted (`pdfParser.ts:51-57,147-154,1590`; `ocrService.ts:224-229`).
-- [x] PHI redacted before AI on the text path — `extractTextFromPDF` → `redactPHI` then `delimitDocumentForPrompt` before send, `stripPHIFromText` on the response (`claudeExtraction.ts:118-185`; same for SBC `sbcExtraction.ts:779-839`). No Claude Vision fallback — scanned PDFs are rejected to OCR (`claudeExtraction.ts:124-133`).
+- [x] PHI redacted before AI on the text path — `extractTextFromPDF` → `redactPHI` then `delimitDocumentForPrompt` before send, `stripPHIFromText` on the response (`claudeExtraction.ts:121-192`; same for SBC `sbcExtraction.ts:779-839`). No Claude Vision fallback — scanned PDFs are rejected to OCR (`claudeExtraction.ts:127-136`).
 - [x] `pdfRedaction.ts` / `redactPatientBanner` fully removed — Grep across the repo finds no `backend/src` hits (only docs/prompts noting the deletion); `claudeExtraction.ts:14` imports only `redactPHI` / `stripPHIFromText`.
-- [x] BAA gating enforced — Claude text calls hard-throw unless `config.anthropic.baaActive` (`claudeExtraction.ts:107-112`, `sbcExtraction.ts:768-773`); Document AI image OCR hard-throws unless `config.gcp.documentAiBaaActive` (`ocrService.ts:276-282`); prod config hard-fails if a key/processor is set without the matching BAA flag (`config/index.ts:381-411`).
-- [x] Extraction errors don't expose file content — categorized generic messages in `secureParsePdf` (`securePdfParsing.ts:259-303`), `claudeExtraction.ts:246-272`, `ocrService.ts:451-484`.
+- [x] BAA gating enforced — Claude text calls hard-throw unless `config.anthropic.baaActive` (`claudeExtraction.ts:110-115`, `sbcExtraction.ts:768-773`); Document AI image OCR hard-throws unless `config.gcp.documentAiBaaActive` (`ocrService.ts:277-283`); prod config hard-fails if a key/processor is set without the matching BAA flag (`config/envSchema.ts:203-223`).
+- [x] Extraction errors don't expose file content — categorized generic messages in `secureParsePdf` (`securePdfParsing.ts:259-303`), `claudeExtraction.ts:262-288`, `ocrService.ts:452-485`.
 - [x] Malformed PDFs handled gracefully — `BadRequestError` vs `InternalServerError` categorization (`securePdfParsing.ts:259-302`); text path degrades to "no usable text" instead of 5xx (`pdfTextExtraction.ts:73-88`).
-- [x] Processing timeouts present — 30s PDF parse (`securePdfParsing.ts:18`), 60s Document AI (`ocrService.ts:300`), Anthropic client timeout handling (`claudeExtraction.ts:249-251`).
+- [x] Processing timeouts present — 30s PDF parse (`securePdfParsing.ts:18`), 60s Document AI (`ocrService.ts:301`), Anthropic client timeout handling (`claudeExtraction.ts:265-267`).
 
 ### 5. Client-Side Processing
 - [x] Tesseract.js OCR runs in-browser — `createWorker('eng')` + `worker.recognize(file)` locally (`src/utils/documents/documentParser.ts:356-364`); no network send.
@@ -168,7 +168,7 @@ Overall the file-storage surface is in good shape: the signed-read-URL egress ve
 - [x] `sensitiveLimiter` (10/hr) on the download endpoint — `fileRoutes.ts:61`.
 - [x] `requirePlanLimit('pdfUploadsPerMonth')` on each upload; `requirePlanLimit('maxBiomarkers')` also on lab-report + OCR (M12) — `uploadRoutes.ts:84,88,106,137,139`; planGating fails CLOSED to FREE on DB error (`planGating.ts:76-88`) and enforces `planExpiresAt` downgrade (`:73-75`).
 - [x] Per-upload biomarker overshoot truncated at the shared insert site — `createBiomarkersFromOCRResult` caps to remaining quota (`shared.ts:206-231`).
-- [x] `blockDemoAI` on all three upload routes — `uploadRoutes.ts:83,105,136`; impl `demoProtection.ts:164-175`.
+- [x] `blockDemoAI` on all three upload routes — `uploadRoutes.ts:83,105,136`; impl `demoProtection.ts:81-175`.
 - [x] Limiters share a Redis store when `REDIS_URL` set — `createRateLimitStore` per-limiter (`rateLimiter.ts:8,67,89,...`); falls back to per-instance MemoryStore otherwise (`rateLimitStore.ts`, documented N×limit ceiling at `rateLimiter.ts:56-63`).
 
 ### 9. Audit Logging

@@ -13,7 +13,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   messagesCreate: vi.fn(),
   extractTextFromPDF: vi.fn(),
-  config: { anthropic: { baaActive: true, apiKey: 'test-key' } },
+  config: { anthropic: { baaActive: true, apiKey: 'test-key' }, ai: { models: { chat: 'claude-haiku-4-5-20251001', guidance: 'claude-haiku-4-5-20251001', labExtraction: 'claude-haiku-4-5-20251001', sbcExtraction: 'claude-sonnet-4-5-20250929', costAnalysis: 'claude-sonnet-4-5-20250929' } } },
 }));
 
 vi.mock('@anthropic-ai/sdk', () => ({
@@ -114,5 +114,38 @@ describe('extractInsuranceFromSBC (C-7)', () => {
     ).rejects.toThrow(/scanned|readable text/i);
 
     expect(mocks.messagesCreate).not.toHaveBeenCalled();
+  });
+  it('parses 5-digit amounts — a family out-of-pocket max is not a ZIP code', async () => {
+    mocks.extractTextFromPDF.mockResolvedValue({
+      text: Array.from({ length: 10 }, (_, i) => `SBC line ${i}: coverage detail`).join('\n') + '\n' + 'y'.repeat(300),
+      pageCount: 5,
+      usable: true,
+      isLikelyScanned: false,
+    });
+    mocks.messagesCreate.mockResolvedValue({
+      model: 'claude-sonnet-4-5-20250929',
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify({
+            planName: 'Family Gold PPO',
+            insurerName: 'Test Insurer',
+            deductibleIndividual: 3000,
+            deductibleFamily: 6000,
+            oopMaxIndividual: 6000,
+            oopMaxFamily: 12000,
+            oopMaxFamilyOutOfNetwork: 24000,
+            benefits: [],
+          }),
+        },
+      ],
+      usage: { input_tokens: 100, output_tokens: 50 },
+    });
+
+    const result = await extractInsuranceFromSBC(Buffer.from('fake'), 'user_abc');
+
+    expect(result.planName).toBe('Family Gold PPO');
+    expect(result.oopMaxFamily).toBe(12000);
+    expect(result.oopMaxFamilyOutOfNetwork).toBe(24000);
   });
 });

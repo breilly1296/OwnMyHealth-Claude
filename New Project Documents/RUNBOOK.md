@@ -1,7 +1,29 @@
 # RUNBOOK.md — OwnMyHealth Operator's Reference
 
-> **Last verified:** 2026-06-01 against the live codebase.
+> **Last verified:** 2026-08-01 against `master` @ `12b45ae` (previous verification: 2026-06-01).
 > **Audience:** on-call / operator. Every command below is meant to run verbatim.
+> **Posture:** sandbox — no GCP (billing disabled ~2026-07-12; no deployment target, founder/test data only), declared 2026-07-14. See [`OPEN_FINDINGS.md` §Posture](./OPEN_FINDINGS.md).
+>
+> ## ⚠️ Read this before running anything below
+>
+> **There is no production to operate.** GCP billing was disabled ~2026-07-12; the Cloud Run backend,
+> Cloud SQL prod database, and GCS buckets are suspended, and deploys fail at image push. Sections
+> covering deploy, rollback, Cloud SQL, GCS, Secret Manager, and Cloud Run scaling are the
+> **launch/restore** runbook. They are accurate as a plan and untested as current operations.
+>
+> **What still applies today** (sandbox operations):
+> - Local Postgres provisioning and `prisma migrate deploy` — see [`LOCAL_DEV.md`](./LOCAL_DEV.md).
+> - File storage: `STORAGE_BACKEND=local` writes AES-256-GCM-sealed blobs to `backend/.local-storage`.
+>   To reset local file state, delete that directory; blobs are unreadable without `PHI_ENCRYPTION_KEY`
+>   and the directory is gitignored (`backend/.gitignore:49`).
+> - CI: `ci.yml` (5 jobs — `frontend`, `backend`, `security`, `rls`, `e2e`) and the nightly
+>   `secret-history-scan.yml`. Both still gate merges and still need triage when red.
+>
+> **Restore-from-suspension preconditions.** Before GCP billing is re-enabled, **OF-01 must be closed**:
+> the `ocr-service@ownmyhealth-prod` private key (key id `109ec48b…`) is recoverable from commit
+> `202f2dd` and re-enabling billing silently re-arms it. Deleting that key in GCP IAM is free, works
+> with billing disabled, and takes ~5 minutes. Re-enabling billing without it is the single highest-risk
+> action available in this project. Full gate: [`OPEN_FINDINGS.md`](./OPEN_FINDINGS.md) OF-01.
 > **Source of truth:** `.github/workflows/deploy.yml` + `deploy-staging.yml` (project/region/service/bucket), `backend/Dockerfile` (runtime), `backend/src/app.ts` (boot), `backend/src/config/index.ts` (env validation). `DEPLOY.md` describes a **Railway** deploy that is no longer how prod ships — treat it as stale except for the domain/DNS table.
 
 This doc passes the five `_doc-quality.md` tests (question-answering, path-and-line, snippet, diagram, reproducibility). See [`## Acceptance questions`](#acceptance-questions) at the end for the self-check.
@@ -12,15 +34,15 @@ This doc passes the five `_doc-quality.md` tests (question-answering, path-and-l
 
 | Thing | Value | Source |
 |---|---|---|
-| GCP project (prod + staging) | `ownmyhealth-prod` | `.github/workflows/deploy.yml:21`, `deploy-staging.yml:15` |
-| Region | `us-central1` | `deploy.yml:22`, `deploy-staging.yml:16` |
-| Prod Cloud Run service | `ownmyhealth-backend` (`--max-instances=3`) | `deploy.yml:23,88` |
+| GCP project (prod + staging) | `ownmyhealth-prod` | `.github/workflows/deploy.yml:25`, `deploy-staging.yml:15` |
+| Region | `us-central1` | `deploy.yml:26`, `deploy-staging.yml:16` |
+| Prod Cloud Run service | `ownmyhealth-backend` (`--max-instances=3`) | `deploy.yml:27,88` |
 | Staging Cloud Run service | `ownmyhealth-backend-staging` | `deploy-staging.yml:17` |
-| Artifact Registry repo | `ownmyhealth` | `deploy.yml:24` |
-| Backend image | `us-central1-docker.pkg.dev/ownmyhealth-prod/ownmyhealth/ownmyhealth-backend:<sha>` | `deploy.yml:63-64` |
-| Prod frontend bucket | `ownmyhealth-frontend` | `deploy.yml:25` |
+| Artifact Registry repo | `ownmyhealth` | `deploy.yml:28` |
+| Backend image | `us-central1-docker.pkg.dev/ownmyhealth-prod/ownmyhealth/ownmyhealth-backend:<sha>` | `deploy.yml:67-68` |
+| Prod frontend bucket | `ownmyhealth-frontend` | `deploy.yml:29` |
 | Staging frontend bucket | `ownmyhealth-frontend-staging` | `deploy-staging.yml:19` |
-| Prod backend URL | `https://api.ownmyhealth.io` | `deploy.yml:176` |
+| Prod backend URL | `https://api.ownmyhealth.io` | `deploy.yml:180` |
 | Staging backend URL | `https://api-staging.ownmyhealth.io` | `deploy-staging.yml:73` |
 | Prod frontend URL | `https://ownmyhealth.io`, `https://app.ownmyhealth.io` | `app.ts:65-68` (hardcoded CORS), `docs/STAGING.md:12` |
 | Staging frontend URL | `https://staging.ownmyhealth.io` | `docs/STAGING.md:12` |
@@ -34,19 +56,19 @@ This doc passes the five `_doc-quality.md` tests (question-answering, path-and-l
 
 | Property | Local | Staging | Prod | Source |
 |---|---|---|---|---|
-| Branch | (any) | `staging` | `main` / `master` | `deploy-staging.yml:4`, `deploy.yml:17` |
-| `NODE_ENV` | `development` (default) | `staging` | `production` | `config/index.ts:34-36`, `docs/STAGING.md:53` |
-| Deploy trigger | manual (`npm run dev`) | push to `staging` → `deploy-staging.yml` | push to `main`/`master` → `deploy.yml` (canary → smoke → promote) | workflows |
-| Frontend URL | `http://localhost:5173` | `https://staging.ownmyhealth.io` | `https://ownmyhealth.io` / `https://app.ownmyhealth.io` | `config/index.ts:153`, `docs/STAGING.md:12`, `app.ts:65-68` |
-| Backend URL | `http://localhost:3001` | `https://api-staging.ownmyhealth.io` | `https://api.ownmyhealth.io` | `config/index.ts:41`, `deploy-staging.yml:73`, `deploy.yml:176` |
-| GCP project | n/a | `ownmyhealth-prod` | `ownmyhealth-prod` | `deploy-staging.yml:15`, `deploy.yml:21` |
+| Branch | (any) | `staging` | `main` / `master` | `deploy-staging.yml:4`, `deploy.yml:21` |
+| `NODE_ENV` | `development` (default) | `staging` | `production` | `config/index.ts:80-80`, `docs/STAGING.md:53` |
+| Deploy trigger | manual (`npm run dev`) | push to `staging` → `deploy-staging.yml` | manual run of `deploy.yml` (canary → smoke → promote); its push-to-`main`/`master` trigger is off since 2026-12-13 (no deploy target) | workflows |
+| Frontend URL | `http://localhost:5173` | `https://staging.ownmyhealth.io` | `https://ownmyhealth.io` / `https://app.ownmyhealth.io` | `config/index.ts:127`, `docs/STAGING.md:12`, `app.ts:65-68` |
+| Backend URL | `http://localhost:3001` | `https://api-staging.ownmyhealth.io` | `https://api.ownmyhealth.io` | `config/index.ts:80`, `deploy-staging.yml:73`, `deploy.yml:180` |
+| GCP project | n/a | `ownmyhealth-prod` | `ownmyhealth-prod` | `deploy-staging.yml:15`, `deploy.yml:25` |
 | Cloud Run service | n/a | `ownmyhealth-backend-staging` | `ownmyhealth-backend` | workflows |
 | Frontend bucket | n/a | `ownmyhealth-frontend-staging` | `ownmyhealth-frontend` | workflows |
 | Cloud SQL instance | n/a | TBD (external: instance name lives in GCP Console project `ownmyhealth-prod`; add here once confirmed) | TBD (external: instance name lives in GCP Console project `ownmyhealth-prod`; the C-8 runbook leaves it as `<cloud-sql-instance-name>` at `docs/c-8-part-c-runbook.md:37`) |
 | Database name | `ownmyhealth_dev` (dev convention) | `ownmyhealth_staging` | `ownmyhealth` (per `docs/STAGING.md:16`) / `verifymyprovider` (per CLAUDE.md) — reconcile in GCP | `docs/STAGING.md:16,77`, CLAUDE.md |
-| Service account | n/a | uses `GCP_SA_KEY` secret | uses `GCP_SA_KEY` secret | `deploy.yml:43`, `deploy-staging.yml:31` |
+| Service account | n/a | uses `GCP_SA_KEY` secret | uses `GCP_SA_KEY` secret | `deploy.yml:47`, `deploy-staging.yml:31` |
 
-**Staging carveouts vs prod** (`config/index.ts:31-36`, `docs/STAGING.md:50-58`): Claude calls blocked (`ANTHROPIC_BAA_ACTIVE=false`), SendGrid sandboxed (no real email), demo account allowed. Staging is otherwise production-like (same CORS/encryption validation in `config/index.ts:341`).
+**Staging carveouts vs prod** (`config/index.ts:80-80`, `docs/STAGING.md:50-58`): Claude calls blocked (`ANTHROPIC_BAA_ACTIVE=false`), SendGrid sandboxed (no real email), demo account allowed. Staging is otherwise production-like (same CORS/encryption validation in `config/envSchema.ts:236-245`).
 
 > Note: `docs/STAGING.md:16` lists the **prod** DB as `ownmyhealth` while project memory (CLAUDE.md) records `verifymyprovider`. These conflict; the live Cloud Run `DATABASE_URL` secret is authoritative. Logged in [§Prompt drift log](#prompt-drift-log).
 
@@ -56,7 +78,7 @@ This doc passes the five `_doc-quality.md` tests (question-answering, path-and-l
 
 ```mermaid
 flowchart LR
-  dev[Developer push to main/master] --> gh[GitHub Actions deploy.yml]
+  dev["Manual run (workflow_dispatch)"] --> gh[GitHub Actions deploy.yml]
   gh --> img["Artifact Registry:\nus-central1-docker.pkg.dev/ownmyhealth-prod/ownmyhealth/ownmyhealth-backend:&lt;sha&gt;"]
   gh --> fe[gsutil rsync -d -r dist/ -> GCS ownmyhealth-frontend]
   img --> cr["Cloud Run: ownmyhealth-backend (us-central1, max-instances=3)"]
@@ -85,9 +107,9 @@ So the **container itself runs `prisma migrate deploy` on every boot, then start
 
 ## 4. Deploy: backend
 
-### 4.1 Automatic (the real path)
+### 4.1 Through the workflow (the real path)
 
-Push to `main`/`master` triggers `.github/workflows/deploy.yml`, which runs **three sequential jobs**:
+A manual run of `.github/workflows/deploy.yml` (Actions → *Deploy to Cloud Run* → Run workflow) runs **three sequential jobs**. Until 2026-12-13 a push to `main`/`master` started it; that trigger is off while there is no deploy target (sandbox posture), and comes back with one.
 
 ```
 build-and-stage ──▶ smoke-test ──▶ promote
@@ -95,10 +117,10 @@ build-and-stage ──▶ smoke-test ──▶ promote
     tagged revision)    on tagged URL)       --to-revisions)
 ```
 
-1. **`build-and-stage`** (`deploy.yml:30-108`): builds `…:${{ github.sha }}`, pushes to Artifact Registry, then `gcloud run deploy … --no-traffic --max-instances=3 --tag "staging-<shortsha>"`. Nothing in prod shifts.
+1. **`build-and-stage`** (`deploy.yml:34-112`): builds `…:${{ github.sha }}`, pushes to Artifact Registry, then `gcloud run deploy … --no-traffic --max-instances=3 --tag "staging-<shortsha>"`. Nothing in prod shifts.
 
    ```bash
-   # Source: deploy.yml:82-89
+   # Source: deploy.yml:86-93
    gcloud run deploy ownmyhealth-backend \
      --image "$IMAGE" \
      --region "us-central1" \
@@ -109,12 +131,12 @@ build-and-stage ──▶ smoke-test ──▶ promote
      --tag "$TAG"
    ```
 
-2. **`smoke-test`** (`deploy.yml:114-139`): curls the tagged 0%-traffic URL `${staging_url}/api/v1/health`, retrying 6× to absorb cold-start; passes only on HTTP 200 with `"success":true` in the body.
+2. **`smoke-test`** (`deploy.yml:118-143`): curls the tagged 0%-traffic URL `${staging_url}/api/v1/health`, retrying 6× to absorb cold-start; passes only on HTTP 200 with `"success":true` in the body.
 
-3. **`promote`** (`deploy.yml:149-191`): shifts 100% traffic with explicit `--to-revisions` (not `--to-latest`), re-probes `https://api.ownmyhealth.io/api/v1/health` 3×, then removes the staging tag.
+3. **`promote`** (`deploy.yml:153-195`): shifts 100% traffic with explicit `--to-revisions` (not `--to-latest`), re-probes `https://api.ownmyhealth.io/api/v1/health` 3×, then removes the staging tag.
 
    ```bash
-   # Source: deploy.yml:168-171
+   # Source: deploy.yml:172-175
    gcloud run services update-traffic ownmyhealth-backend \
      --region "us-central1" \
      --project "ownmyhealth-prod" \
@@ -174,15 +196,15 @@ gcloud run deploy ownmyhealth-backend-staging \
 
 ### 5.1 Automatic
 
-`deploy.yml:193-235` builds the Vite SPA with `VITE_API_URL=https://api.ownmyhealth.io/api/v1` and rsyncs to the bucket:
+`deploy.yml:304-347` builds the Vite SPA with `VITE_API_URL=https://api.ownmyhealth.io/api/v1` and rsyncs to the bucket:
 
 ```bash
-# Source: deploy.yml:234-235
+# Source: deploy.yml:346-347
 gsutil -m rsync -d -r dist/ gs://ownmyhealth-frontend/
 gsutil setmeta -h "Cache-Control:no-cache, no-store, must-revalidate" gs://ownmyhealth-frontend/index.html
 ```
 
-`rsync -d -r` uploads changed files first, then deletes orphans — no 404 window (F-31, `deploy.yml:225-232`). Staging still uses the older `rm -r` + `cp -r` shape (`deploy-staging.yml:117-119`), which has a brief gap, acceptable for staging.
+`rsync -d -r` uploads changed files first, then deletes orphans — no 404 window (F-31, `deploy.yml:337-344`). Staging still uses the older `rm -r` + `cp -r` shape (`deploy-staging.yml:117-119`), which has a brief gap, acceptable for staging.
 
 ### 5.2 Manual
 
@@ -273,7 +295,7 @@ This is a metadata-only traffic shift (seconds), and because the prior revision 
 
 ### 6.2 The traffic-pin gotcha (read before any env-var change)
 
-**`gcloud run services update --update-env-vars=…` creates a NEW revision but keeps it at 0% traffic** when the service was previously promoted with explicit `--to-revisions=…` (which `deploy.yml:168-171` always does). Detection signal: `status.latestReadyRevisionName != status.latestCreatedRevisionName`. Fix by shifting traffic explicitly:
+**`gcloud run services update --update-env-vars=…` creates a NEW revision but keeps it at 0% traffic** when the service was previously promoted with explicit `--to-revisions=…` (which `deploy.yml:172-175` always does). Detection signal: `status.latestReadyRevisionName != status.latestCreatedRevisionName`. Fix by shifting traffic explicitly:
 
 ```bash
 # After any `gcloud run services update --update-env-vars=…`:
@@ -284,7 +306,7 @@ gcloud run services describe ownmyhealth-backend --region=us-central1 --project=
   --format='value(status.latestReadyRevisionName, status.latestCreatedRevisionName)'
 ```
 
-This is documented in project memory `cloud-run-env-update-pinning.md` (2026-04-17 `ANTHROPIC_BAA_ACTIVE` flip postmortem) and reproduced in `docs/INFRA_REDIS_AND_SCHEDULER.md:54-61`. The pinning is **intentional** — it forces every prod traffic shift through the smoke-tested promote step (`deploy.yml:141-148`).
+This is documented in project memory `cloud-run-env-update-pinning.md` (2026-04-17 `ANTHROPIC_BAA_ACTIVE` flip postmortem) and reproduced in `docs/INFRA_REDIS_AND_SCHEDULER.md:54-61`. The pinning is **intentional** — it forces every prod traffic shift through the smoke-tested promote step (`deploy.yml:145-152`).
 
 ### 6.3 Frontend rollback
 
@@ -333,7 +355,7 @@ gcloud secrets versions access latest --secret=DATABASE_URL --project=ownmyhealt
 
 ### 7.2 Migrations
 
-Migrations apply via `npx prisma migrate deploy`, run automatically on container boot (`backend/Dockerfile:51`) and by CI's RLS job (`ci.yml:186-189`). To apply manually against prod (use the **superuser** URL, not `omh_app`):
+Migrations apply via `npx prisma migrate deploy`, run automatically on container boot (`backend/Dockerfile:51`) and by CI's RLS job (`ci.yml:192-200`). To apply manually against prod (use the **superuser** URL, not `omh_app`):
 
 ```bash
 DATABASE_URL="postgresql://postgres:***@127.0.0.1:5432/<db-name>" \
@@ -375,18 +397,18 @@ Prod + staging secrets live in **GCP Secret Manager** (staging variants use a `-
 
 | Secret env var | Consumer (file:line) | Update / rotate notes |
 |---|---|---|
-| `JWT_ACCESS_SECRET` | `config/index.ts:61` (signs access tokens) | `requireEnv` — boot fails if unset; min 32 chars (`:264`). Rotating invalidates all access tokens. |
-| `JWT_REFRESH_SECRET` | `config/index.ts:65` (signs refresh tokens) | Same; rotating logs everyone out at next refresh. |
-| `PHI_ENCRYPTION_KEY` | `config/index.ts:355`; `encryption.ts` (PHI cipher) | 64 hex chars, prod-validated (`:358-369`). **Load-bearing — see [§8.3](#83-rotating-phi_encryption_key-load-bearing).** |
-| `AUDIT_LOG_SALT` | `config/index.ts:54,284` (audit-log PHI salt) | Min 16 chars; boot **hard-fails** if unset/short (`:284-293`). **Rotating destroys all historic audit-log decryptability — see [§8.4](#84-audit_log_salt-do-not-rotate-casually).** |
-| `ANTHROPIC_API_KEY` | `config/index.ts:181` | Optional; if set, prod also requires `ANTHROPIC_BAA_ACTIVE=true` (`:300-306`) or boot fails. |
-| `ANTHROPIC_BAA_ACTIVE` | `config/index.ts:185`; gate in `claudeExtraction.ts:106` | `"true"` asserts a signed BAA. Toggling it is the 2026-04-17 pinning-gotcha case. |
-| `SENDGRID_API_KEY` | `config/index.ts:150` | Optional; absence disables email (warn at `:434`). |
-| `REDIS_URL` | `config/index.ts:126`; `rateLimitStore.ts:33` | Optional; enables shared rate-limit store — see [§12](#12-redis-rate-limit-store). |
-| `AUDIT_CLEANUP_TOKEN` | `config/index.ts:136`; `internalRoutes.ts:43` | Optional; enables Cloud Scheduler audit cleanup — see [§11](#11-cloud-scheduler--internal-endpoint). |
-| `QUEST_FHIR_CLIENT_ID` / `_CLIENT_SECRET` / `_BASE_URL` / `_REDIRECT_URI` / `_SUCCESS_REDIRECT` / `_AUTH_HOSTS` | `config/index.ts:206-223` | Optional; Quest SMART-on-FHIR. Feature off unless `clientId` set. |
-| `GCS_BUCKET_NAME` | `config/index.ts:168`; prod hard-fail if unset (`:399-405`) | Names the PHI uploads bucket (`ownmyhealth-user-files`). |
-| `GOOGLE_BAA_ACTIVE` | `config/index.ts:176` | `"true"` to allow Document AI OCR; prod boot fails if `GCP_PROCESSOR_ID` set but flag unset (`:320-333`). |
+| `JWT_ACCESS_SECRET` | `config/envSchema.ts:192-200` (signs access tokens) | `requireEnv` — boot fails if unset; min 32 chars (`:264`). Rotating invalidates all access tokens. |
+| `JWT_REFRESH_SECRET` | `config/index.ts:81` (signs refresh tokens) | Same; rotating logs everyone out at next refresh. |
+| `PHI_ENCRYPTION_KEY` | `config/envSchema.ts:248-251`; `encryption.ts` (PHI cipher) | 64 hex chars, prod-validated (`:358-369`). **Load-bearing — see [§8.3](#83-rotating-phi_encryption_key-load-bearing).** |
+| `AUDIT_LOG_SALT` | `config/envSchema.ts:192-200` (audit-log PHI salt) | Min 16 chars; boot **hard-fails** if unset/short (`:284-293`). **Rotating destroys all historic audit-log decryptability — see [§8.4](#84-audit_log_salt--do-not-rotate-casually).** |
+| `ANTHROPIC_API_KEY` | `config/index.ts:155` | Optional; if set, prod also requires `ANTHROPIC_BAA_ACTIVE=true` (`:300-306`) or boot fails. |
+| `ANTHROPIC_BAA_ACTIVE` | `config/index.ts:159`; gate in `claudeExtraction.ts:109` | `"true"` asserts a signed BAA. Toggling it is the 2026-04-17 pinning-gotcha case. |
+| `SENDGRID_API_KEY` | `config/index.ts:124` | Optional; absence disables email (warn at `:434`). |
+| `REDIS_URL` | `config/index.ts:100`; `rateLimitStore.ts:33` | Optional; enables shared rate-limit store — see [§12](#12-redis-rate-limit-store). |
+| `AUDIT_CLEANUP_TOKEN` | `config/index.ts:110`; `internalRoutes.ts:43` | Optional; enables Cloud Scheduler audit cleanup — see [§11](#11-cloud-scheduler--internal-endpoint). |
+| `QUEST_FHIR_CLIENT_ID` / `_CLIENT_SECRET` / `_BASE_URL` / `_REDIRECT_URI` / `_SUCCESS_REDIRECT` / `_AUTH_HOSTS` | `config/index.ts:180-197` | Optional; Quest SMART-on-FHIR. Feature off unless `clientId` set. |
+| `GCS_BUCKET_NAME` | `config/index.ts:142`; prod hard-fail if unset (`:399-405`) | Names the PHI uploads bucket (`ownmyhealth-user-files`). |
+| `GOOGLE_BAA_ACTIVE` | `config/index.ts:150` | `"true"` to allow Document AI OCR; prod boot fails if `GCP_PROCESSOR_ID` set but flag unset (`:320-333`). |
 
 Full env reference: [`ENV_VARS.md`](./ENV_VARS.md).
 
@@ -425,24 +447,26 @@ gcloud run services update-traffic ownmyhealth-backend \
 
 ### 8.4 `AUDIT_LOG_SALT` — do not rotate casually
 
-`AUDIT_LOG_SALT` salts the AES key for audit-log PHI snapshots (`previousValueEncrypted`/`newValueEncrypted`). Audit logs are retained 7 years and survive account deletion, so the salt **must be stable for the life of the data**. Two hard rules from `config/index.ts:279-293`:
+`AUDIT_LOG_SALT` salts the AES key for audit-log PHI snapshots (`previousValueEncrypted`/`newValueEncrypted`). Audit logs are retained 7 years and survive account deletion, so the salt **must be stable for the life of the data**. Two hard rules from `config/envSchema.ts:224-233` (evaluated with every other boot rule and reported together — Tier 1 item 6):
 
 ```ts
-// Source: backend/src/config/index.ts:284-293
-const MIN_AUDIT_SALT_LENGTH = 16;
-if (!config.auditSalt || config.auditSalt.length < MIN_AUDIT_SALT_LENGTH) {
-  throw new Error(
-    `AUDIT_LOG_SALT must be set and at least ${MIN_AUDIT_SALT_LENGTH} characters. ` +
-    `Historic audit logs are encrypted with this salt — rotating it breaks decryption. ` +
-    ...
-  );
-}
+// Source: backend/src/config/envSchema.ts:224-233
+  if (!isSet(env.AUDIT_LOG_SALT) || env.AUDIT_LOG_SALT.length < MIN_AUDIT_SALT_LENGTH) {
+    error(
+      'AUDIT_LOG_SALT',
+      `AUDIT_LOG_SALT must be set and at least ${MIN_AUDIT_SALT_LENGTH} characters. ` +
+        'Historic audit logs are encrypted with this salt — rotating it breaks decryption. ' +
+        'For new environments, generate with: openssl rand -hex 32. ' +
+        'For existing production envs, extract the plaintext salt from ' +
+        'system_config.audit_encryption_salt (decrypt with PHI_ENCRYPTION_KEY) before setting AUDIT_LOG_SALT.'
+    );
+  }
 ```
 
 - Boot **hard-fails** if unset or shorter than 16 chars — so a missing salt is a crash-loop, not a silent error.
 - Rotating it makes **every pre-existing audit log's PHI undecryptable**.
 
-**Migration path for existing prod** (`config/index.ts:46-54`, `:289-291`): the historic salt is stored encrypted in `system_config.audit_encryption_salt`. Extract it (decrypt with `PHI_ENCRYPTION_KEY`) and write that *exact plaintext* into `AUDIT_LOG_SALT` in Secret Manager before deploying the env-var-based code. Procedure: `docs/STAGING.md` "Audit salt migration" referenced from `config/index.ts:51-52`, and the C-8 cutover context in `docs/c-8-part-c-runbook.md`.
+**Migration path for existing prod** (`config/index.ts:81-81`, `:289-291`): the historic salt is stored encrypted in `system_config.audit_encryption_salt`. Extract it (decrypt with `PHI_ENCRYPTION_KEY`) and write that *exact plaintext* into `AUDIT_LOG_SALT` in Secret Manager before deploying the env-var-based code. Procedure: `docs/STAGING.md` "Audit salt migration" referenced from `config/index.ts:81-81`, and the C-8 cutover context in `docs/c-8-part-c-runbook.md`.
 
 ---
 
@@ -503,7 +527,7 @@ All three in-process schedulers are booted from `app.ts startServer()` (`app.ts:
 | Audit retention cleanup (in-process) | `auditLog.ts` `startAuditCleanup` (`:582`) | every 24h (`setInterval(…, 24*60*60*1000)`, `:601-610`) — **disabled when `AUDIT_CLEANUP_TOKEN` set** (`:587-592`) | `cleanupOldLogs()` deletes `audit_logs` older than `RETENTION_DAYS = 2555` (~7y, `:10,532-533`) |
 | Email engagement | `schedulers/emailScheduler.ts` `startEmailScheduler` (`:311`) | hourly tick (`setInterval(…, ONE_HOUR_MS)`, `:313-315`) | Each tick (`runTick`, `:282-309`): Mon 08:00 UTC → weekly summaries; once/UTC-day → goal-reminder sweep; once/UTC-day → plan-expiry sweep |
 | Audit cleanup via Cloud Scheduler | `routes/internalRoutes.ts` `POST /audit-cleanup` (`:40`) | external, when `AUDIT_CLEANUP_TOKEN` set | Same `cleanupOldLogs()` delete, triggered by `X-Cleanup-Token` (see [§11](#11-cloud-scheduler--internal-endpoint)) |
-| RLS wrapper sanity check | `scripts/check-rls-wrappers.sh` | manual / CI (`ci.yml:130-131`) | Fails build if a controller/service calls bare `prisma.<model>.<verb>(` instead of `tx.*` |
+| RLS wrapper sanity check | `scripts/check-rls-wrappers.sh` | manual / CI (`ci.yml:136-137`) | Fails build if a controller/service calls bare `prisma.<model>.<verb>(` instead of `tx.*` |
 
 ```ts
 // Source: backend/src/services/auditLog.ts:587-592
@@ -587,9 +611,9 @@ A `401` means header/secret mismatch; a `404` means `AUDIT_CLEANUP_TOKEN` isn't 
 
 ## 12. Redis rate-limit store
 
-Eight named rate limiters live in `rateLimiter.ts` (`standardLimiter:17`, `authLimiter:37`, `strictAuthLimiter:53`, `uploadLimiter:76`, `sensitiveLimiter:92`, `aiLimiter:108`, `providerAccessRequestLimiter:133`, `bulkOperationLimiter:157`). By default they use express-rate-limit's per-instance `MemoryStore`, so on Cloud Run the effective ceiling is N×limit across N instances (`rateLimitStore.ts:1-14`) — bounded today by `--max-instances=3` (`deploy.yml:88`).
+Eight named rate limiters live in `rateLimiter.ts` (`standardLimiter:17`, `authLimiter:37`, `strictAuthLimiter:53`, `uploadLimiter:76`, `sensitiveLimiter:92`, `aiLimiter:108`, `providerAccessRequestLimiter:133`, `bulkOperationLimiter:157`). By default they use express-rate-limit's per-instance `MemoryStore`, so on Cloud Run the effective ceiling is N×limit across N instances (`rateLimitStore.ts:1-14`) — bounded today by `--max-instances=3` (`deploy.yml:92`).
 
-**Setting `REDIS_URL`** switches all limiters to a **shared Memorystore Redis store** so counters are consistent across instances (`config/index.ts:121-127`, `rateLimitStore.ts:32-64`):
+**Setting `REDIS_URL`** switches all limiters to a **shared Memorystore Redis store** so counters are consistent across instances (`config/index.ts:95-102`, `rateLimitStore.ts:32-64`):
 
 ```ts
 // Source: backend/src/middleware/rateLimitStore.ts (intervening lines elided)
@@ -636,7 +660,7 @@ Confirm boot log `✓ Rate limiters using shared Redis store` (`rateLimitStore.t
 
 **Symptoms**: every request returns 401 across all users; logs show `JsonWebTokenError: invalid signature`.
 
-**Likely cause**: `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` rotated but the running revision didn't pick up the new value, or a new revision didn't receive traffic (pinning gotcha §6.2). Note: both go through `requireEnv` (`config/index.ts:61,65`), so a *missing* secret is a **boot crash-loop**, a distinct signal from `invalid signature`.
+**Likely cause**: `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` rotated but the running revision didn't pick up the new value, or a new revision didn't receive traffic (pinning gotcha §6.2). Note: both go through `requireEnv` (`config/envSchema.ts:192-200`), so a *missing* secret is a **boot crash-loop**, a distinct signal from `invalid signature`.
 
 **Diagnosis**:
 1. `gcloud run services describe ownmyhealth-backend --region=us-central1 --project=ownmyhealth-prod --format='value(status.latestReadyRevisionName, status.latestCreatedRevisionName, spec.traffic)'`
@@ -666,10 +690,10 @@ Confirm boot log `✓ Rate limiters using shared Redis store` (`rateLimitStore.t
 
 ### Playbook: Claude API outage / BAA misconfiguration
 
-**Symptoms**: AI features (biomarker guidance, SBC/lab extraction, cost analysis) fail. If `ANTHROPIC_BAA_ACTIVE` is not `"true"`, the runtime gate throws *before* any Claude call (`claudeExtraction.ts:106-110`).
+**Symptoms**: AI features (biomarker guidance, SBC/lab extraction, cost analysis) fail. If `ANTHROPIC_BAA_ACTIVE` is not `"true"`, the runtime gate throws *before* any Claude call (`claudeExtraction.ts:109-113`).
 
 **Diagnosis**:
-1. Confirm BAA flag: `gcloud run services describe ownmyhealth-backend … --format='value(spec.template.spec.containers[0].env)'` → look for `ANTHROPIC_BAA_ACTIVE=true`. Prod **won't boot** with `ANTHROPIC_API_KEY` set but flag false (`config/index.ts:300-306`).
+1. Confirm BAA flag: `gcloud run services describe ownmyhealth-backend … --format='value(spec.template.spec.containers[0].env)'` → look for `ANTHROPIC_BAA_ACTIVE=true`. Prod **won't boot** with `ANTHROPIC_API_KEY` set but flag false (`config/index.ts:271-276`).
 2. If the flag was just flipped and AI still fails: check the pinning gotcha (this is exactly the 2026-04-17 incident — `cloud-run-env-update-pinning.md`). **(proven)**
 3. If Anthropic itself is down: logs show upstream 5xx/timeouts from the SDK.
 
@@ -693,7 +717,7 @@ Confirm boot log `✓ Rate limiters using shared Redis store` (`rateLimitStore.t
 
 ### Playbook: GCS outage / bucket-permission error
 
-**Symptoms**: lab-report / SBC uploads and signed-URL downloads fail; logs reference `ownmyhealth-user-files` (`config/index.ts:168`). Prod boot hard-fails if `GCS_BUCKET_NAME` is unset (`config/index.ts:399-405`).
+**Symptoms**: lab-report / SBC uploads and signed-URL downloads fail; logs reference `ownmyhealth-user-files` (`config/index.ts:142`). Prod boot hard-fails if `GCS_BUCKET_NAME` is unset (`config/envSchema.ts:203-223`).
 
 **Diagnosis (derived)**:
 1. `gsutil ls gs://ownmyhealth-user-files/` as the Cloud Run runtime SA → permission error ⇒ IAM regression.
@@ -712,7 +736,7 @@ Confirm boot log `✓ Rate limiters using shared Redis store` (`rateLimitStore.t
 
 **Diagnosis (derived)**:
 1. Grep logs for `labSync` / FHIR errors; check `LabConnection.syncError`.
-2. Verify `QUEST_FHIR_*` config present (`config/index.ts:206-223`); if `clientId` unset the feature is simply off.
+2. Verify `QUEST_FHIR_*` config present (`config/index.ts:180-197`); if `clientId` unset the feature is simply off.
 
 **Remediation (derived)**:
 1. Revoked/expired token: the user must **re-connect** Quest (re-runs the OAuth handshake in `fhir/smartAuth.ts`); a revoked token cannot be programmatically restored. Account deletion revokes via `revokeAllUserConnections` (`labSyncService.ts:424-427`).
@@ -736,7 +760,7 @@ Confirm boot log `✓ Rate limiters using shared Redis store` (`rateLimitStore.t
 2. Determine source: the prod morgan format strips query strings (`app.ts:231-244`) and `phiRedaction.ts` scrubs app text — a leak implies a code path that bypassed both.
 
 **Remediation (derived)**:
-1. Patch the offending logger call to route through `stripPHIFromText`/`redactPHI` (`phiRedaction.ts:86,97`) or remove the field.
+1. Patch the offending logger call to route through `stripPHIFromText`/`redactPHI` (`phiRedaction.ts:87,97`) or remove the field.
 2. Purge the affected Cloud Logging entries (Logs Router / log-based exclusion + delete) — a GCP-Console operation. TBD (external: log-purge is performed in GCP Console; capture the exact steps in HIPAA_CHECKLIST.md).
 3. Record an audit-log entry of the incident; assess breach-notification obligations per [`HIPAA_CHECKLIST.md`](./HIPAA_CHECKLIST.md).
 
@@ -745,14 +769,14 @@ Confirm boot log `✓ Rate limiters using shared Redis store` (`rateLimitStore.t
 **Symptoms**: spike in `jsonPayload.code="RATE_LIMIT_EXCEEDED"` (§9); elevated 429s; one IP/user dominating logs.
 
 **Remediation (derived)**:
-1. Tighten the relevant limiter (`rateLimiter.ts`) or lower `RATE_LIMIT_MAX_REQUESTS` (`config/index.ts:118`) — env update + §6.2.
+1. Tighten the relevant limiter (`rateLimiter.ts`) or lower `RATE_LIMIT_MAX_REQUESTS` (`config/index.ts:92`) — env update + §6.2.
 2. For consistent multi-instance enforcement, enable `REDIS_URL` (§12) so a single abuser can't get N× the limit.
 3. Block at the edge: Cloud Armor / load-balancer rule on the offending IP. TBD (external: no Cloud Armor policy or external HTTPS load balancer is defined in any repo file — Cloud Run is hit directly; provision a load balancer + Cloud Armor policy in the GCP Console for project `ownmyhealth-prod`, then record the IP-deny-rule command here).
 4. `trust proxy` is on (`app.ts:120`) so `req.ip` is the real client IP for limiting/audit.
 
 ### Playbook: Runaway migration (failed midway)
 
-**Symptoms**: deploy fails during `npx prisma migrate deploy` (container boot, `Dockerfile:51`, or CI `ci.yml:186-189`); a migration is recorded as failed in `_prisma_migrations`.
+**Symptoms**: deploy fails during `npx prisma migrate deploy` (container boot, `Dockerfile:51`, or CI `ci.yml:192-200`); a migration is recorded as failed in `_prisma_migrations`.
 
 **Remediation (derived)**:
 1. **Do not auto-retry blindly.** Inspect: `psql … -c "SELECT * FROM _prisma_migrations ORDER BY started_at DESC LIMIT 5;"`.
@@ -768,7 +792,7 @@ This is the **pinning gotcha** (§6.2) — see the dedicated [§6.2](#62-the-tra
 
 ## 14. Smoke test after deploy
 
-The deploy pipeline already smoke-tests `/api/v1/health` on the 0%-traffic revision (`deploy.yml:114-139`) and re-probes prod post-promote (`deploy.yml:173-183`). For a manual smoke after any deploy/rollback:
+The deploy pipeline already smoke-tests `/api/v1/health` on the 0%-traffic revision (`deploy.yml:118-143`) and re-probes prod post-promote (`deploy.yml:177-187`). For a manual smoke after any deploy/rollback:
 
 ```bash
 # 1. Docker/Cloud Run liveness (exercises Cloud SQL connectivity)
@@ -784,7 +808,7 @@ Endpoint shapes:
 - `/api/health/db` → `{ success, data:{ connected, latency } }`, 200/503 (`app.ts:318-324`).
 - `/api/v1/health` → `{ success:true, data:{ status:"healthy", timestamp } }` (`routes/index.ts:42-51`).
 
-**Critical-path check (manual, against staging or with a throwaway account):** register → verify email → login → create a biomarker → list biomarkers. The full register→login→biomarker flow is exercised by the Playwright e2e specs (`e2e/*.spec.ts`, currently CI-deferred per `ci.yml:197-221`). See [`TESTING_PATTERNS.md`](./TESTING_PATTERNS.md) and [`LOCAL_DEV.md`](./LOCAL_DEV.md).
+**Critical-path check (manual, against staging or with a throwaway account):** register → verify email → login → create a biomarker → list biomarkers. The full register→login→biomarker flow is exercised by the Playwright e2e specs (`e2e/*.spec.ts`, currently CI-deferred per `ci.yml:208-232`). See [`TESTING_PATTERNS.md`](./TESTING_PATTERNS.md) and [`LOCAL_DEV.md`](./LOCAL_DEV.md).
 
 ---
 
@@ -807,14 +831,14 @@ Re-verify the [Acceptance questions](#acceptance-questions) quarterly per `_doc-
 2. **Why might an env-var update not take effect?** The service is promoted with explicit `--to-revisions`, so `services update --update-env-vars` makes a new revision at 0% traffic; fix with `update-traffic --to-latest`. Signal: `latestReady != latestCreated` — [§6.2](#62-the-traffic-pin-gotcha-read-before-any-env-var-change).
 3. **Audit cleanup cadence / what it deletes / when disabled?** 24h in-process interval, deletes `audit_logs` older than 2555 days (~7y), disabled when `AUDIT_CLEANUP_TOKEN` is set (Cloud Scheduler takes over) — [§10](#10-schedulers), [§11](#11-cloud-scheduler--internal-endpoint).
 4. **Connect to prod Cloud SQL from laptop?** `gcloud sql connect <instance> --user=postgres --project=ownmyhealth-prod`, or Cloud SQL Auth Proxy + psql — [§7.1](#71-connect-to-prod-cloud-sql-from-your-laptop).
-5. **Which script validates `withRLSContext` wrapping, and where?** `scripts/check-rls-wrappers.sh` at the repo root (run in `ci.yml:130-131`) — [§10](#check-rls-wrapperssh).
+5. **Which script validates `withRLSContext` wrapping, and where?** `scripts/check-rls-wrappers.sh` at the repo root (run in `ci.yml:136-137`) — [§10](#check-rls-wrapperssh).
 6. **Staging vs prod deploy trigger + prod canary flow?** Staging: push to `staging` → straight to 100%. Prod: push to `main`/`master` → build-and-stage (0%, tagged) → smoke-test `/api/v1/health` → promote (100% via `--to-revisions`) — [§2](#2-environments), [§4](#4-deploy-backend).
-7. **Rotate `PHI_ENCRYPTION_KEY` end-to-end; why is `AUDIT_LOG_SALT` dangerous?** PHI key needs a per-row decrypt-with-old / re-encrypt-with-new migration before the env swap (no in-repo tool yet) — [§8.3](#83-rotating-phi_encryption_key-load-bearing). `AUDIT_LOG_SALT` rotation makes all historic audit-log PHI undecryptable and boot hard-fails if unset/short — [§8.4](#84-audit_log_salt-do-not-rotate-casually).
+7. **Rotate `PHI_ENCRYPTION_KEY` end-to-end; why is `AUDIT_LOG_SALT` dangerous?** PHI key needs a per-row decrypt-with-old / re-encrypt-with-new migration before the env swap (no in-repo tool yet) — [§8.3](#83-rotating-phi_encryption_key-load-bearing). `AUDIT_LOG_SALT` rotation makes all historic audit-log PHI undecryptable and boot hard-fails if unset/short — [§8.4](#84-audit_log_salt--do-not-rotate-casually).
 8. **Where are prod secrets, and how to update both JWT secrets (real names)?** GCP Secret Manager; `gcloud secrets versions add jwt-access-secret`/`jwt-refresh-secret`, then `run services update --update-secrets=…:latest` + `update-traffic --to-latest` — [§8.1](#81-where-secrets-live)/[§8.3](#83-update-a-secret-example-both-jwt-secrets).
 9. **Post-deploy smoke test + endpoints?** `/health`, `/api/health/db`, `/api/v1/health` (the CI target) — [§14](#14-smoke-test-after-deploy).
 10. **Log filter for RLS-denied in last hour?** `resource.type="cloud_run_revision" jsonPayload.rls_denied=true` with `--freshness=1h` — [§9](#9-log-access--filtering).
 11. **Claude outage playbook + AI budget exhaustion?** Claude: check `ANTHROPIC_BAA_ACTIVE` + pinning gotcha, flip flag + `--to-latest`. Budget: 503 from `aiSpendGuard`; raise `AI_DAILY_BUDGET_USD`/`AI_USER_DAILY_BUDGET_USD` or suspend the abuser; clears at UTC rollover — [§13](#playbook-claude-api-outage--baa-misconfiguration).
-12. **Three in-process schedulers + cadence?** Session cleanup (10 min, `authService.ts:1408`), audit retention (24h, `auditLog.ts:582`), email engagement (hourly, `emailScheduler.ts:311`) — [§10](#10-schedulers).
+12. **Three in-process schedulers + cadence?** Session cleanup (10 min, `authService.ts:1407`), audit retention (24h, `auditLog.ts:582`), email engagement (hourly, `emailScheduler.ts:311`) — [§10](#10-schedulers).
 13. **How is the Cloud Scheduler endpoint authed + 404 behavior?** `X-Cleanup-Token` shared secret, constant-time compared; `404` when `AUDIT_CLEANUP_TOKEN` unset, `401` on bad token, `200 {deletedCount}` on success — [§11](#11-cloud-scheduler--internal-endpoint).
 14. **What does `REDIS_URL` change + fallback?** Switches all 8 limiters from per-instance MemoryStore to shared Memorystore; unset (or ioredis load failure) → MemoryStore fallback — [§12](#12-redis-rate-limit-store).
 
@@ -836,6 +860,9 @@ Re-verify the [Acceptance questions](#acceptance-questions) quarterly per `_doc-
 ---
 
 ## Prompt drift log
+
+
+> **These entries are a historical record of the 2026-06-16 generation run (HEAD `fb2cd32`), not a description of the current repo.** They were written to log where the *generating prompt* disagreed with the code at that time. Several cite counts that have since moved — as of the 2026-08-01 refresh the live figures are **34 migrations**, **66 backend / 33 frontend / 6 e2e tests**, **75 `.tsx` across 15 dirs**, **19 API modules**, **5 workflows**. Where an entry below conflicts with the body of this document, **the body is current and this log is not**. The prompt-side corrections were applied in `prompts/_drift-audit-2026-08-01.md`.
 
 - **Migration count:** the spec (`15-runbook-doc.md:45`) says "22 dirs"; the live `backend/prisma/migrations/` directory holds **22 migration dirs + `migration_lock.toml`** (confirmed: `00000000000000_initial_schema` … `20260601_add_email_change`). Count matches.
 - **Prod DB name conflict:** `docs/STAGING.md:16` lists the prod DB as `ownmyhealth`, while CLAUDE.md/project memory records `verifymyprovider`, and the spec's environments table (`15-runbook-doc.md:120`) repeats `verifymyprovider`. These three disagree; the authoritative value is the live Cloud Run `DATABASE_URL` secret. Documented as a reconcile-in-GCP TBD in [§2](#2-environments).

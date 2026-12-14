@@ -13,6 +13,8 @@
     "moduleDetection": "force",
     "noEmit": true,
     "jsx": "react-jsx",
+    /* Browser code: no Node globals. vite/client comes from src/vite-env.d.ts. */
+    "types": [],
 
     /* Linting */
     "strict": true,
@@ -21,5 +23,5 @@
     "noFallthroughCasesInSwitch": true
   },
   "include": ["src"],
-  "exclude": ["**/* (1)*", "**/* (2)*", "**/* copy*"]
+  "exclude": ["src/__tests__", "**/* (1)*", "**/* (2)*", "**/* copy*"]
 }

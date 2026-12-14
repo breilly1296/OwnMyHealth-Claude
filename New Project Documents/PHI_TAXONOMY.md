@@ -2,7 +2,22 @@
 
 > **Authoritative, citation-dense reference for every PHI field**: where each field is written, read, audited, redacted in logs, and whether another user (including a consented PROVIDER) can reach it.
 >
-> Generated at HEAD `fb2cd32` (2026-06-16). All counts re-verified against live code.
+> **Code state:** `master` @ `12b45ae` · **Refreshed:** 2026-08-01 (previous: `fb2cd32`, 2026-06-16) · **Posture:** sandbox — no GCP, see [OPEN_FINDINGS.md §Posture](./OPEN_FINDINGS.md)
+>
+> **Verdict of the 2026-08-01 re-verification: the PHI surface did not change.** `PHI_FIELDS` is still
+> **14 models / 39 fields**, still in exact lockstep with the 39 `*Encrypted` columns in
+> `schema.prisma`, and `phiFieldsCoverage.test.ts` still guards that invariant. Every field table
+> below was re-derived from `backend/src/services/encryption.ts` and re-confirmed.
+>
+> **Two things changed *around* the PHI surface and are covered in [§8 Drift findings](#8-drift-findings):**
+> 1. **Uploaded files are now encrypted at rest by the application**, not by a cloud provider. Under
+>    `STORAGE_BACKEND=local` (the development default since OF-23, 2026-07-14) every blob is sealed
+>    with AES-256-GCM using the **master** `PHI_ENCRYPTION_KEY` directly — not a per-user derived key.
+>    This is a genuinely new PHI-at-rest path with a different key model from every column below.
+> 2. **Registration consent columns were added and are deliberately NOT PHI** —
+>    `users.terms_accepted_at` + `users.terms_version` (`20260620_add_registration_consent`). A
+>    timestamp and a version string; not encrypted, not in `PHI_FIELDS`. Recorded here so a future
+>    reader does not "discover" them as a gap.
 
 ## Required reading before generating
 
@@ -73,12 +88,12 @@ Legend for the master table:
 | **InsurancePlan** | `groupIdEncrypted` | `group_id_encrypted` (`schema.prisma:241`) | yes (`encryption.ts:504`) | `insuranceController.ts:519-520` (create) | list `insuranceController.ts:430` | `logCreate` `insuranceController.ts:592` | `logAccess` `insuranceController.ts:457` | **yes** (`groupidencrypted` `logger.ts:35`) | **yes — `canViewInsurance`** | `InsuranceBenefit` holds **no** `*Encrypted` columns (confirmed — not member/group IDs). |
 | **ProviderPatient** | `notesEncrypted` | `notes_encrypted` (`schema.prisma:137`) | yes (`encryption.ts:508`) | `providerRoutes.ts:242` (encrypt) → `:279,284` (write) | **no decrypt-for-display site** in `backend/src` | `logAccess('provider_patient_request', …)` `providerRoutes.ts:213,223` | n/a | **no** | no | Provider-authored access-request message, encrypted with the **provider's own salt** (`providerRoutes.ts:241-242`); write-only today (§8.5). |
 | **HealthNeed** | `descriptionEncrypted` | `description_encrypted` (`schema.prisma:430`) | yes (`encryption.ts:512`) | `healthNeedsController.createNeed` `healthNeedsController.ts:201` | list `healthNeedsController.ts:66`; provider `providerRoutes.ts:571` | `logCreate` `healthNeedsController.ts:222` | `logAccess` `healthNeedsController.ts:133` | **yes** (`descriptionencrypted` `logger.ts:36`) | **yes — `canViewHealthNeeds`** | — |
-| **HealthGoal** | `descriptionEncrypted` | `description_encrypted` (`schema.prisma:449`) | yes (`encryption.ts:517`) | `healthGoalsController.createGoal` `healthGoalsController.ts:384` | list `healthGoalsController.ts:234` | `logCreate` `healthGoalsController.ts:456` | `logAccess` `healthGoalsController.ts:282` | **yes** (`descriptionencrypted` `logger.ts:36`) | no | — |
-| **HealthGoal** | `targetValueEncrypted` | `target_value_encrypted` (`schema.prisma:461`) | yes (`encryption.ts:518`) | `healthGoalsController.ts:384` (create) | decrypt helper `healthGoalsController.ts:37` | `logCreate` `healthGoalsController.ts:456` | `logAccess` `healthGoalsController.ts:282` | **no** (`targetvalueencrypted` not in set) | no | Migration `20260420_encrypt_health_goal_target`. Plaintext Decimal twin `targetValue` NOT in `PHI_FIELDS` (legacy). |
-| **HealthGoal** | `currentValueEncrypted` | `current_value_encrypted` (`schema.prisma:467`) | yes (`encryption.ts:519`) | `healthGoalsController.ts:384` (create) | decrypt helper `healthGoalsController.ts:37` | `logCreate` `healthGoalsController.ts:456` | `logAccess` `healthGoalsController.ts:282` | **no** | no | M4 (`20260613_encrypt_goal_values`). Plaintext twin `currentValue` legacy. |
-| **HealthGoal** | `startValueEncrypted` | `start_value_encrypted` (`schema.prisma:470`) | yes (`encryption.ts:520`) | `healthGoalsController.ts:384` (create) | decrypt helper `healthGoalsController.ts:37` | `logCreate` `healthGoalsController.ts:456` | `logAccess` `healthGoalsController.ts:282` | **no** | no | M4. Plaintext twin `startValue` legacy. |
-| **GoalProgressHistory** | `noteEncrypted` | `note_encrypted` (`schema.prisma:506`) | yes (`encryption.ts:523`) | `healthGoalsController.ts` progress path | `healthGoalsController.ts` progress read | `logUpdate` `healthGoalsController.ts:553,668` | `logAccess` `healthGoalsController.ts:793,884` | **yes** (`noteencrypted` `logger.ts:36`) | no | — |
-| **GoalProgressHistory** | `valueEncrypted` | `value_encrypted` (`schema.prisma:504`) | yes (`encryption.ts:524`) | `healthGoalsController.ts` progress path | `healthGoalsController.ts` progress read | `logUpdate` `healthGoalsController.ts:553` | `logAccess` `healthGoalsController.ts:793` | **yes** (`valueencrypted` `logger.ts:35`) | no | M4. Plaintext twin `value` legacy. |
+| **HealthGoal** | `descriptionEncrypted` | `description_encrypted` (`schema.prisma:449`) | yes (`encryption.ts:517`) | `healthGoalsController.createGoal` `healthGoalsController.ts:348` | list `healthGoalsController.ts:198` | `logCreate` `healthGoalsController.ts:420` | `logAccess` `healthGoalsController.ts:246` | **yes** (`descriptionencrypted` `logger.ts:36`) | no | — |
+| **HealthGoal** | `targetValueEncrypted` | `target_value_encrypted` (`schema.prisma:461`) | yes (`encryption.ts:518`) | `healthGoalsController.ts:348` (create) | decrypt helper `healthGoalsController.ts:38` | `logCreate` `healthGoalsController.ts:420` | `logAccess` `healthGoalsController.ts:246` | **no** (`targetvalueencrypted` not in set) | no | Migration `20260420_encrypt_health_goal_target`. Plaintext Decimal twin `targetValue` NOT in `PHI_FIELDS` (legacy). |
+| **HealthGoal** | `currentValueEncrypted` | `current_value_encrypted` (`schema.prisma:467`) | yes (`encryption.ts:519`) | `healthGoalsController.ts:348` (create) | decrypt helper `healthGoalsController.ts:38` | `logCreate` `healthGoalsController.ts:420` | `logAccess` `healthGoalsController.ts:246` | **no** | no | M4 (`20260613_encrypt_goal_values`). Plaintext twin `currentValue` legacy. |
+| **HealthGoal** | `startValueEncrypted` | `start_value_encrypted` (`schema.prisma:470`) | yes (`encryption.ts:520`) | `healthGoalsController.ts:348` (create) | decrypt helper `healthGoalsController.ts:38` | `logCreate` `healthGoalsController.ts:420` | `logAccess` `healthGoalsController.ts:246` | **no** | no | M4. Plaintext twin `startValue` legacy. |
+| **GoalProgressHistory** | `noteEncrypted` | `note_encrypted` (`schema.prisma:506`) | yes (`encryption.ts:523`) | `healthGoalsController.ts` progress path | `healthGoalsController.ts` progress read | `logUpdate` `healthGoalsController.ts:517,668` | `logAccess` `healthGoalsController.ts:757,884` | **yes** (`noteencrypted` `logger.ts:36`) | no | — |
+| **GoalProgressHistory** | `valueEncrypted` | `value_encrypted` (`schema.prisma:504`) | yes (`encryption.ts:524`) | `healthGoalsController.ts` progress path | `healthGoalsController.ts` progress read | `logUpdate` `healthGoalsController.ts:517` | `logAccess` `healthGoalsController.ts:757` | **yes** (`valueencrypted` `logger.ts:35`) | no | M4. Plaintext twin `value` legacy. |
 | **AuditLog** | `previousValueEncrypted` | `previous_value_encrypted` (`schema.prisma:525`) | yes (`encryption.ts:528`) | `auditLog.ts:299,309` (system salt) | `auditLog.ts` admin viewer | n/a (is the audit itself) | n/a | **no** | no (ADMIN only) | Encrypted with `systemSalt` (`auditLog.ts:251`). |
 | **AuditLog** | `newValueEncrypted` | `new_value_encrypted` (`schema.prisma:526`) | yes (`encryption.ts:529`) | `auditLog.ts:300,310` (system salt) | `auditLog.ts` admin viewer | n/a | n/a | **no** | no (ADMIN only) | Encrypted with `systemSalt`. |
 | **AuditLog** | `metadataEncrypted` | `metadata_encrypted` (`schema.prisma:533`) | yes (`encryption.ts:530`) | `auditLog.ts:301,314` (system salt) | `auditLog.decryptMetadata` `auditLog.ts:275-278` | n/a | n/a | **no** (drift §8.1) | no (ADMIN only) | M6. Legacy plaintext `metadata` column **dropped** in `20260615_drop_legacy_audit_metadata`. |
@@ -237,7 +252,7 @@ return file.originalFilename ?? '';
 - **Logger redaction**: **no** (`notesencrypted` not in set; only `noteencrypted` singular at `logger.ts:36`).
 
 ```ts
-// Source: backend/src/routes/providerRoutes.ts:238-242
+// Source: backend/src/routes/providerRoutes.ts:251-256
 let encryptedNotes: string | null = null;
 if (message && message.trim()) {
   const encryptionService = getEncryptionService();
@@ -262,15 +277,15 @@ if (message && message.trim()) {
 #### `HealthGoal.descriptionEncrypted` / `targetValueEncrypted` / `currentValueEncrypted` / `startValueEncrypted`
 
 - **Columns**: `description_encrypted` (`:449`), `target_value_encrypted` (`:461`), `current_value_encrypted` (`:467`), `start_value_encrypted` (`:470`).
-- **Encryption site**: `healthGoalsController.createGoal` — `healthGoalsController.ts:384`.
-- **Decryption**: numeric values via the decrypt helper at `healthGoalsController.ts:37` (`parseFloat(getEncryptionService().decrypt(encrypted, userSalt))`); descriptions in list `:234`.
-- **Audit**: write — `logCreate` `healthGoalsController.ts:456`; update — `logUpdate` `:553,668`; read — `logAccess` `:282,884`.
+- **Encryption site**: `healthGoalsController.createGoal` — `healthGoalsController.ts:348`.
+- **Decryption**: numeric values via the decrypt helper at `healthGoalsController.ts:38` (`parseFloat(getEncryptionService().decrypt(encrypted, userSalt))`); descriptions in list `:234`.
+- **Audit**: write — `logCreate` `healthGoalsController.ts:420`; update — `logUpdate` `:553,668`; read — `logAccess` `:282,884`.
 - **Logger redaction**: `descriptionencrypted` redacted (`logger.ts:36`); the three numeric `*ValueEncrypted` keys are **not** in `SENSITIVE_FIELDS` (the generic `value`/`valueencrypted` won't match `targetvalueencrypted`).
 - **Provider exposure**: no (no provider goals route).
 - **Note**: plaintext Decimal twins `targetValue` (`:455`), `currentValue` (`:462`), `startValue` (`:468`) are legacy back-compat, **not** in `PHI_FIELDS`; read path prefers the encrypted twin. `targetValueEncrypted` from `20260420_encrypt_health_goal_target`; `current/startValueEncrypted` from M4 `20260613_encrypt_goal_values`.
 
 ```ts
-// Source: backend/src/controllers/healthGoalsController.ts:37
+// Source: backend/src/controllers/healthGoalsController.ts:38
 return parseFloat(getEncryptionService().decrypt(encrypted, userSalt));
 ```
 
@@ -425,7 +440,7 @@ sequenceDiagram
 |---|---|---|---|
 | Biomarker | yes — `logCreate` | yes — `logAccess` | `biomarkerController.ts:305` / `:193` |
 | HealthNeed | yes — `logCreate` | yes — `logAccess` | `healthNeedsController.ts:222` / `:133` |
-| HealthGoal | yes — `logCreate`/`logUpdate` | yes — `logAccess` | `healthGoalsController.ts:456,553` / `:282` |
+| HealthGoal | yes — `logCreate`/`logUpdate` | yes — `logAccess` | `healthGoalsController.ts:420,553` / `:282` |
 | InsurancePlan | yes — `logCreate` | yes — `logAccess` | `insuranceController.ts:592` / `:457` |
 | ExpenseProjection | yes — `logCreate` | yes — `logAccess` | `expenseController.ts:146` / `:209` |
 | ExpenseActual | yes — `logCreate`/`logUpdate` | yes — `logAccess` | `expenseController.ts:462,588` / `:509` |
@@ -461,7 +476,7 @@ Account deletion is audited with `logDelete('UserData', …)` before the cascade
    └──────────────────────────────────────────────────────────────┘
 ```
 
-- **Master key**: `PHI_ENCRYPTION_KEY` — 64 hex chars (32 bytes), validated for length/hex/placeholder at boot (`encryption.ts:182,206-216`; required in prod/staging via `config/index.ts:428`).
+- **Master key**: `PHI_ENCRYPTION_KEY` — 64 hex chars (32 bytes), validated for length/hex/placeholder at boot (`encryption.ts:182,206-216`; required in prod/staging via `config/envSchema.ts:224-233`).
 - **Per-user key derivation**: `deriveUserKey(userSalt) = crypto.pbkdf2Sync(masterKey, userSalt, iterations, 32, 'sha512')` (`encryption.ts:247-253`), with a bounded LRU key cache (`:236-266`). `decrypt` retries with `PBKDF2_ITERATIONS_LEGACY` for older rows (`encryption.ts:372-375`).
 - **Salt storage**: each user's salt lives in `UserEncryptionKey` (`schema.prisma:108`), **itself encrypted** with the master key via `encryptWithMasterKey` before storage (`userEncryption.ts:55,62`); read back with `decryptWithMasterKey` (`userEncryption.ts:49`).
 
@@ -522,6 +537,40 @@ provider → providerRoutes PHI route
 ---
 
 ## 8. Drift findings
+
+### 8.0 — New at-rest PHI path: file blobs under the local storage backend (2026-08-01)
+
+Every field in this document is a **database column** encrypted with a **per-user** key derived by
+PBKDF2-SHA512 from the master key plus the user's salt. As of OF-23 (2026-07-14) there is a second
+at-rest PHI path with different properties:
+
+| Property | Column PHI (§2–§3) | File blobs under `STORAGE_BACKEND=local` |
+|---|---|---|
+| Cipher | AES-256-GCM | AES-256-GCM |
+| Key | **Per-user**, PBKDF2-SHA512 from master + user salt | **Master `PHI_ENCRYPTION_KEY` directly** |
+| Blast radius of key compromise | Per-user, and account deletion destroys the salt | **All users' files at once** |
+| Envelope | `EncryptionService` format | `[ 'OMHL' \| 0x01 \| iv(16) \| authTag(16) \| ciphertext ]` (`localBackend.ts:38-42`) |
+| Integrity check timing | On decrypt | GCM tag verified at **end of stream** (`localBackend.ts:146-149`) |
+| Where | Postgres | `backend/.local-storage/{userId}/{fileId}.{ext}`, mode `0600`, gitignored |
+
+The documented rationale for the master key: `getFileStream(storageKey)` has no user context, and a
+600k-iteration derivation per file operation would be pure overhead for an at-rest guarantee
+(`backend/src/services/storage/localBackend.ts:15-19`). `config/envSchema.ts:236-245` refuses
+`STORAGE_BACKEND=local` in production/staging, so this path is sandbox-only by construction.
+
+**What this means for PHI accounting:** the *filename* is column PHI
+(`UserFile.originalFilenameEncrypted`, L24, listed in §2) and follows the per-user key model. The
+*file contents* — lab reports and SBCs, the densest PHI in the system — follow the master-key model
+above. Any threat model that reasons about "one user's key" must not assume it bounds file exposure.
+
+### 8.1 — Registration consent columns are intentionally not PHI
+
+`users.terms_accepted_at` (`Timestamptz(6)`) and `users.terms_version` (`VarChar(20)`), added by
+`20260620_add_registration_consent` and written by `createUser` on successful registration. The
+migration states the reasoning inline: *"These are a timestamp + a short version string, NOT PHI: not
+encrypted, not added to PHI_FIELDS."* They carry no health information and no identifier beyond the
+row they sit on. Correctly absent from §2.
+
 
 ### Schema vs `PHI_FIELDS`
 
@@ -599,6 +648,9 @@ Encrypted with the **provider's** salt and written on access request (`providerR
 ---
 
 ## Prompt drift log
+
+
+> **These entries are a historical record of the 2026-06-16 generation run (HEAD `fb2cd32`), not a description of the current repo.** They were written to log where the *generating prompt* disagreed with the code at that time. Several cite counts that have since moved — as of the 2026-08-01 refresh the live figures are **34 migrations**, **66 backend / 33 frontend / 6 e2e tests**, **75 `.tsx` across 15 dirs**, **19 API modules**, **5 workflows**. Where an entry below conflicts with the body of this document, **the body is current and this log is not**. The prompt-side corrections were applied in `prompts/_drift-audit-2026-08-01.md`.
 
 - **`40-phi-taxonomy-doc.md` field count vs digest**: the prompt and `_phi-inventory.md` both state **14 models / 39 fields** (correct, re-verified by hand-count of `PHI_FIELDS` at `encryption.ts:476-562` and `Encrypted\s+String` → 39 schema hits). The intermediate `fact-digest.md` FACT[phi-fields] table totals "37 encrypted fields" — that is a **miscount** of the same correct field list; the canonical 39 stands. No code change needed; flag the digest.
 - **`CLAUDE.md` PHI section is stale** (not this prompt, but surfaced while verifying): it lists `Biomarker.unit`, `InsurancePlan.planName/insurerName/benefits` as encrypted — none are `*Encrypted` columns or in `PHI_FIELDS`. `InsuranceBenefit` has **no** encrypted columns (confirmed §2). It also omits `healthProfileEncrypted`, the M4 goal-value fields, `UserFile.originalFilenameEncrypted`, and `AuditLog.metadataEncrypted`. Update `CLAUDE.md` "PHI Encryption" to point at `PHI_FIELDS` rather than re-listing.

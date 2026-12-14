@@ -4,7 +4,16 @@
 >
 > The **middleware-chain lens** (security stack per route) lives in [`ROUTING_TABLE.md`](./ROUTING_TABLE.md); the two docs cross-link heavily. The **per-field PHI lens** lives in [`PHI_TAXONOMY.md`](./PHI_TAXONOMY.md).
 >
-> Source HEAD: `fb2cd32` (2026-06-15). Every non-trivial claim cites `file:line`.
+> **Code state:** `master` @ `12b45ae` · **Refreshed:** 2026-08-01 (previous: `fb2cd32`, 2026-06-15)
+> **Posture:** sandbox — no GCP (billing disabled ~2026-07-12; no deployment target, founder/test data only), declared 2026-07-14. See [`OPEN_FINDINGS.md` §Posture](./OPEN_FINDINGS.md).
+>
+> **Re-verified 2026-08-01 — the HTTP contract did not change.** Two notes:
+> 1. `POST /api/v1/auth/register` now requires a validated `acceptedTerms` boolean at the API boundary
+>    (OMH-L03, `0456c50`); the server stamps `users.terms_accepted_at` and `users.terms_version` on success.
+> 2. `GET /api/v1/files/:id/download` is unchanged as a contract, but the bytes now come from whichever
+>    storage backend is active (`gcs` or the local encrypted disk — OF-23). It remains a backend stream
+>    proxy for both; there is still no signed-URL egress path. See
+>    [`ARCHITECTURE.md`](./ARCHITECTURE.md) §13.0. Every non-trivial claim cites `file:line`.
 
 ---
 
@@ -26,9 +35,9 @@ This doc passes the five tests in `_doc-quality.md` (question-answering, path-an
 
 | Env | Base URL | Source |
 |---|---|---|
-| Production | `https://api.ownmyhealth.io/api/v1` | `.github/workflows/deploy.yml:279` (health probe) + `:330` (`VITE_API_URL`) |
+| Production | `https://api.ownmyhealth.io/api/v1` | `.github/workflows/deploy.yml:283` (health probe) + `:330` (`VITE_API_URL`) |
 | Staging | `https://api-staging.ownmyhealth.io/api/v1` | `.github/workflows/deploy-staging.yml:94` |
-| Local dev | `http://localhost:3001/api/v1` | `PORT` default `3001` (`config/index.ts:100`); frontend default `VITE_API_URL=http://localhost:3001` (`.env.example:15`) |
+| Local dev | `http://localhost:3001/api/v1` | `PORT` default `3001` (`config/index.ts:81`); frontend default `VITE_API_URL=http://localhost:3001` (`.env.example:15`) |
 
 All routes are mounted under `/api/${config.apiVersion}` where `apiVersion` is `v1` — `app.ts:265` (`app.use(\`/api/${config.apiVersion}\`, routes)`). The internal/maintenance router is mounted separately at `/api/v1/internal` — `app.ts:269`.
 
@@ -38,11 +47,11 @@ OwnMyHealth uses **HTTP-only cookies** for the browser SPA and supports a **Bear
 
 | Cookie | httpOnly | Set by | Lifetime | Purpose |
 |---|---|---|---|---|
-| `access_token` | yes | login/refresh | 15 min (`config/index.ts:121,149`) | Access JWT (HS256, `JWT_ACCESS_SECRET`) |
-| `refresh_token` | yes | login/refresh | 7 days (30 days demo) (`config/index.ts:125,152`) | Refresh JWT; DB-backed `sessions` row keyed by its `jti` |
+| `access_token` | yes | login/refresh | 15 min (`config/index.ts:95,123`) | Access JWT (HS256, `JWT_ACCESS_SECRET`) |
+| `refresh_token` | yes | login/refresh | 7 days (30 days demo) (`config/index.ts:99,126`) | Refresh JWT; DB-backed `sessions` row keyed by its `jti` |
 | `csrf_token` | **no** (JS-readable) | login/refresh/`/csrf-token` | tied to refresh lifetime (`csrf.ts:47-51`) | CSRF double-submit value |
 
-`secure` and `sameSite` are resolved together: `sameSite` = explicit `COOKIE_SAME_SITE` → else `'none'` if `COOKIE_DOMAIN` set → else `'strict'` in production same-domain → else `'lax'` in dev (`config/index.ts:88-90, 140-147`); `secure` is forced `true` in production/staging/`sameSite==='none'`/any `COOKIE_DOMAIN` deploy (`config/index.ts:91-95, 138`). See [`ARCHITECTURE.md#auth-flow`](./ARCHITECTURE.md) and [`ENV_VARS.md`](./ENV_VARS.md).
+`secure` and `sameSite` are resolved together: `sameSite` = explicit `COOKIE_SAME_SITE` → else `'none'` if `COOKIE_DOMAIN` set → else `'strict'` in production same-domain → else `'lax'` in dev (`config/index.ts:81-81, 140-147`); `secure` is forced `true` in production/staging/`sameSite==='none'`/any `COOKIE_DOMAIN` deploy (`config/index.ts:81-81, 138`). See [`ARCHITECTURE.md#auth-flow`](./ARCHITECTURE.md) and [`ENV_VARS.md`](./ENV_VARS.md).
 
 ### 1.3 How `X-CSRF-Token` flows (double-submit cookie)
 
@@ -225,15 +234,15 @@ All 111 endpoints (one row each; the `GET /ai/chat` line is an annotation, not a
 | GET | `/files/:id` | yes | no(GET) | `standardLimiter` | — | tx | `fileController.getFile:138` | `logAccess`→READ | **yes (filename)** |
 | GET | `/files/:id/download` | yes | no(GET) | `sensitiveLimiter` | — | tx | `fileController.getFileDownloadUrl:212` | `logExport`→EXPORT | **yes (file bytes)** |
 | DELETE | `/files/:id` | yes | yes | `standardLimiter` | — | tx | `fileController.deleteFile:310` | `logDelete`→DELETE | none |
-| GET | `/provider/patients` | yes | no(GET) | `standardLimiter` | **PROVIDER/ADMIN** | ctx | `providerRoutes.ts:53` (inline) | `logAccess`→READ | patient email |
+| GET | `/provider/patients` (`?page&limit`, default 50, max 100) | yes | no(GET) | `standardLimiter` | **PROVIDER/ADMIN** | ctx | `providerRoutes.ts:53` (inline) | `logAccess`→READ | patient email |
 | POST | `/provider/patients/request` | yes | yes | `providerAccessRequestLimiter` | **PROVIDER/ADMIN** | ctx | `providerRoutes.ts:171` (inline) | `logCreate`→CREATE | none (uniform) |
 | GET | `/provider/patients/:patientId` | yes | no(GET) | `standardLimiter` | **PROVIDER/ADMIN** | ctx | `providerRoutes.ts:319` (inline) | `logAccess`→READ | patient email |
 | GET | `/provider/patients/:patientId/biomarkers` | yes | no(GET) | `standardLimiter` | **PROVIDER/ADMIN** | ctx | `providerRoutes.ts:442` (inline) | `logAccess`→PHI_ACCESS | **yes** |
 | GET | `/provider/patients/:patientId/health-needs` | yes | no(GET) | `standardLimiter` | **PROVIDER/ADMIN** | ctx | `providerRoutes.ts:526` (inline) | `logAccess`→PHI_ACCESS | **yes** |
 | GET | `/provider/patients/:patientId/insurance` | yes | no(GET) | `standardLimiter` | **PROVIDER/ADMIN** | ctx | `providerRoutes.ts:602` (inline) | `logAccess`→PHI_ACCESS | **yes** |
 | DELETE | `/provider/patients/:patientId` | yes | yes | `standardLimiter` | **PROVIDER/ADMIN** | ctx | `providerRoutes.ts:659` (inline) | `logDelete`→DELETE | none |
-| GET | `/patient/providers` | yes | no(GET) | `standardLimiter` | **PATIENT** | ctx | `patientRoutes.ts:30` (inline) | `logAccess`→READ | provider email |
-| GET | `/patient/providers/pending` | yes | no(GET) | `standardLimiter` | **PATIENT** | ctx | `patientRoutes.ts:109` (inline) | `logAccess`→READ | provider email |
+| GET | `/patient/providers` (`?page&limit`, default 50, max 100) | yes | no(GET) | `standardLimiter` | **PATIENT** | ctx | `patientRoutes.ts:30` (inline) | `logAccess`→READ | provider email |
+| GET | `/patient/providers/pending` (`?page&limit`, default 50, max 100) | yes | no(GET) | `standardLimiter` | **PATIENT** | ctx | `patientRoutes.ts:109` (inline) | `logAccess`→READ | provider email |
 | POST | `/patient/providers/:id/approve` | yes | yes | `standardLimiter` | **PATIENT** | ctx | `patientRoutes.ts:180` (inline) | `logUpdate`→UPDATE | none |
 | POST | `/patient/providers/:id/deny` | yes | yes | `standardLimiter` | **PATIENT** | ctx | `patientRoutes.ts:273` (inline) | `logUpdate`→UPDATE | none |
 | PATCH | `/patient/providers/:id` | yes | yes | `standardLimiter` | **PATIENT** | ctx | `patientRoutes.ts:330` (inline) | `logUpdate`→UPDATE | none |
@@ -288,7 +297,7 @@ Authenticate by email + password; sets `access_token`, `refresh_token`, `csrf_to
 2. **Middleware** (in order): `authLimiter` (router), `strictAuthLimiter`, `validate(schemas.auth.login)`, `asyncHandler(login)`.
 3. **Controller**: `authController.login` (`authController.ts:270`).
 4. **RLS wrap**: none (auth lookups run via `attemptLogin` in `authService`).
-5. **Request (Zod)** — `validation.ts:355-358`:
+5. **Request (Zod)** — `validation.ts:314-317`:
    ```ts
    login: z.object({ email: email, password: z.string().min(1, 'Password is required').max(128) })
    ```
@@ -333,13 +342,13 @@ sequenceDiagram
   Note over C: access_token expires after 15 min
   C->>R: POST /auth/refresh (cookie: refresh_token, X-CSRF-Token)
   R->>Ctl: refreshToken (NOT CSRF-exempt — csrf.ts:114)
-  Ctl->>S: refreshTokens(refresh, meta) — rotate single-use (authService.ts:700-853)
+  Ctl->>S: refreshTokens(refresh, meta) — rotate single-use (authService.ts:699-852)
   S-->>Ctl: { tokens, isDemo } | null
   Ctl-->>C: 200 { data: { token } } + rotated cookies
   Note over S: token reuse outside 10s grace → revokeAllUserTokens (family revoke)
 ```
 
-`POST /auth/refresh` rotates the refresh token atomically (`SELECT … FOR UPDATE`, delete, insert — `authService.ts:730-744`) and returns `{ success:true, data:{ token } }` (`authController.ts:425-430`) plus fresh cookies. A reused refresh token outside the 10s grace window triggers `revokeAllUserTokens` (`authService.ts:795-806`) and a `LOGIN_FAILED` audit row.
+`POST /auth/refresh` rotates the refresh token atomically (`SELECT … FOR UPDATE`, delete, insert — `authService.ts:729-743`) and returns `{ success:true, data:{ token } }` (`authController.ts:425-430`) plus fresh cookies. A reused refresh token outside the 10s grace window triggers `revokeAllUserTokens` (`authService.ts:794-805`) and a `LOGIN_FAILED` audit row.
 
 ### Other auth endpoints (request → response)
 
@@ -373,7 +382,7 @@ Create a biomarker reading. Writes go through the **time-series merge** service 
 2. **Middleware**: `authenticate` (router), `requirePlanLimit('maxBiomarkers')`, `validate(schemas.biomarker.create)`, `asyncHandler(createBiomarker)`.
 3. **Controller**: `biomarkerController.createBiomarker` (`biomarkerController.ts:260`).
 4. **RLS wrap**: `withRLSTransaction(userId, async (tx) => upsertBiomarkerReading(tx, …))` — `biomarkerController.ts:283-300`.
-5. **Request (Zod)** — `validation.ts:403-419` (note: field is `date`, and `normalRange` is an object — there is no `measuredAt`/`measurementDate` in the body):
+5. **Request (Zod)** — `validation.ts:362-368` (note: field is `date`, and `normalRange` is an object — there is no `measuredAt`/`measurementDate` in the body):
    ```ts
    create: z.object({
      name: sanitizedString(1,100), value: finiteNumber.pipe(z.number().min(0)),
@@ -406,7 +415,7 @@ Create a biomarker reading. Writes go through the **time-series merge** service 
 List the user's biomarkers (paginated), values decrypted in the response.
 
 - **Route**: `biomarkerRoutes.ts:51`; **Controller**: `getBiomarkers` (`biomarkerController.ts:143`); **RLS**: `withRLSTransaction` count+findMany (history included oldest-first).
-- **Request (Zod)**: `schemas.biomarker.listQuery` (`validation.ts:460-464`): `category?`, `page?`, `limit?`.
+- **Request (Zod)**: `schemas.biomarker.listQuery` (`contracts/biomarkers.ts:67-94`): `category?`, `page?`, `limit?`.
 - **Response (200)**: `{ data: Array<{ id, value, unit, notes?, date, category, history[] }>, pagination }` — decrypted via `toResponse` (`biomarkerController.ts:91`).
 - **Audit**: `logAccess`→`READ`. **PHI**: `value`, `notes` — see [`PHI_TAXONOMY.md#biomarker`](./PHI_TAXONOMY.md).
 
@@ -430,7 +439,7 @@ AI educational guidance for one biomarker (Claude Haiku). Inline handler in the 
 | `GET /biomarkers/categories` | none | `{ data: string[] }` (`getCategories`) |
 | `GET /biomarkers/:id` | `uuidParam` | single `BiomarkerResponse` |
 | `GET /biomarkers/:id/history` | `uuidParam` | `{ data: { date, value }[] }` |
-| `POST /biomarkers/batch` | `schemas.biomarker.batchCreate` (`validation.ts:437-458`, 1–100 items) | created/merged series (gated `bulkOperationLimiter` 30/hr) |
+| `POST /biomarkers/batch` | `schemas.biomarker.batchCreate` (`contracts/biomarkers.ts:60-65`, 1–100 items) | created/merged series (gated `bulkOperationLimiter` 30/hr) |
 | `PATCH /biomarkers/:id` | `uuidParam` + `schemas.biomarker.update` | updated `BiomarkerResponse` (old value rolled to history) |
 | `DELETE /biomarkers/:id` | `uuidParam` | `{ success:true }` |
 
@@ -461,7 +470,7 @@ Upload + Claude-extract a Summary of Benefits & Coverage PDF into an insurance p
 |---|---|---|
 | `GET /insurance/plans` | none | `{ data: InsurancePlan[] }` decrypted (`insurancePlanToResponse`) |
 | `GET /insurance/plans/:id` | `uuidParam` | single plan |
-| `POST /insurance/plans` | `schemas.insurancePlan.create` (`validation.ts:487`) | 201 plan (`insuranceController.ts:603`); gated `requirePlanLimit('insurancePlans')` |
+| `POST /insurance/plans` | `schemas.insurancePlan.create` (`contracts/insurance.ts:45`) | 201 plan (`insuranceController.ts:603`); gated `requirePlanLimit('insurancePlans')` |
 | `PATCH /insurance/plans/:id` | `uuidParam` + `insurancePlan.update` | updated plan |
 | `DELETE /insurance/plans/:id` | `uuidParam` | `{ success:true }` |
 | `POST /insurance/compare` | `{ planIds: uuid[2..5] }` (`insuranceRoutes.ts:54-56`) | side-by-side comparison |
@@ -646,7 +655,7 @@ Export the full decrypted health record as JSON (HIPAA data-portability).
 Permanently delete the account and all data (re-auth via password).
 
 - **Route**: `settingsRoutes.ts:107`; **Controller**: `deleteAccount` (`settingsController.ts:939`).
-- **Request (Zod)**: `schemas.settings.deleteAccount` (`validation.ts:828-830`): `{ password }`.
+- **Request (Zod)**: `schemas.settings.deleteAccount` (`validation.ts:600-602`): `{ password }`.
 - **Response (200)**: `{ success: true }` (`settingsController.ts:1050-1054`) — cascade-deletes the `User` row inside `withRLSTransaction` (`settingsController.ts:1045`).
 - **Errors**: 422 `VALIDATION_ERROR` (no password), 401/403 (wrong password / demo block), 429 `SENSITIVE_RATE_LIMIT_EXCEEDED`.
 - **Audit**: `logDelete`→`DELETE` (`settingsController.ts:~1039`).
@@ -728,7 +737,7 @@ sequenceDiagram
   API-->>B: { import summary }
 ```
 
-**Gating env vars** (`config/index.ts:266-280`): `QUEST_FHIR_CLIENT_ID` (feature off unless set), `QUEST_FHIR_CLIENT_SECRET`, `QUEST_FHIR_BASE_URL`, `QUEST_FHIR_REDIRECT_URI` (default `https://api.ownmyhealth.io/api/v1/fhir/callback`), `QUEST_FHIR_SUCCESS_REDIRECT`, `QUEST_FHIR_AUTH_HOSTS` (SSRF allowlist). The callback is public-but-safe because PKCE + a 24-byte random `state` with a 10-minute single-use TTL bind it to the initiating user (`fhirRoutes.ts:17-23`, `smartAuth.ts:361-414`). See [`ENV_VARS.md`](./ENV_VARS.md).
+**Gating env vars** (`config/index.ts:241-254`): `QUEST_FHIR_CLIENT_ID` (feature off unless set), `QUEST_FHIR_CLIENT_SECRET`, `QUEST_FHIR_BASE_URL`, `QUEST_FHIR_REDIRECT_URI` (default `https://api.ownmyhealth.io/api/v1/fhir/callback`), `QUEST_FHIR_SUCCESS_REDIRECT`, `QUEST_FHIR_AUTH_HOSTS` (SSRF allowlist). The callback is public-but-safe because PKCE + a 24-byte random `state` with a 10-minute single-use TTL bind it to the initiating user (`fhirRoutes.ts:17-23`, `smartAuth.ts:361-414`). See [`ENV_VARS.md`](./ENV_VARS.md).
 
 ---
 
@@ -742,7 +751,7 @@ Streaming conversational Health Guide (Server-Sent Events).
 
 - **Route**: `aiRoutes.ts:29`; **Middleware**: `requireBearerAuth` (router), `aiLimiter`, `aiSpendGuard`, `blockDemoAI`, `requirePlanLimit('aiChatsPerDay')`, `validate(schemas.ai.chat)`.
 - **Auth**: `Authorization: Bearer <access_token>` only (`auth.ts:197-243`). CSRF-exempt via the path allowlist (`csrf.ts:124-145`).
-- **Request (Zod)** — `validation.ts:773-786`: `{ message: string(1..2000), conversationHistory?: { role, content }[] (≤20) }`.
+- **Request (Zod)** — `validation.ts:534-547`: `{ message: string(1..2000), conversationHistory?: { role, content }[] (≤20) }`.
 - **Response (200)**: `Content-Type: text/event-stream` (`aiChatController.ts:221-225`), token frames `data: {…}\n\n` (`aiChatController.ts:131-132`), then `res.end()` (`:306`).
 - **Errors before the stream**: 429 `AI_RATE_LIMIT_EXCEEDED` (`aiLimiter`); **503 `SERVICE_UNAVAILABLE`** from `aiSpendGuard` (budget cap or Redis store error, fail-closed — `aiSpendGuard.ts:60-67`, surfaced `aiChatController.ts:156`); 403 `PLAN_LIMIT_EXCEEDED` (`requirePlanLimit('aiChatsPerDay')`); 403 `FORBIDDEN` (demo); 500 (`aiChatController.ts:175`).
 - **Working curl**:
@@ -753,7 +762,7 @@ Streaming conversational Health Guide (Server-Sent Events).
     -H "Accept: text/event-stream" \
     -d '{"message":"What does an elevated LDL mean?"}'
   ```
-- **Audit**: `logAccess`→`PHI_ACCESS`. **AI spend**: `aiSpendGuard` reserves `$0.05` then settles on `finish`/`close`; real token cost added by `trackAIUsage` (`aiCostTracker.ts:302-323`).
+- **Audit**: `logAccess`→`PHI_ACCESS`. **AI spend**: `aiSpendGuard` reserves `$0.05` then settles on `finish`/`close`; real token cost added by `trackAIUsage` (`aiCostTracker.ts:302-329`).
 
 ```
 POST /ai/chat
@@ -812,7 +821,7 @@ It is CSRF-exempt because a scheduler can't carry the double-submit cookie; the 
 | `GET /` | `app.ts:287` | none | `{ success:true, data:{ name:'OwnMyHealth API', version, environment, documentation } }` |
 | `GET /api/v1/csrf-token` | `app.ts:284` | none | `{ success:true, data:{ csrfToken } }` (`csrf.ts:217-226`) |
 
-The Cloud Run deploy probes `GET /api/v1/health` (`deploy.yml:279`); `GET /health` (top-level) is the container/liveness probe.
+The Cloud Run deploy probes `GET /api/v1/health` (`deploy.yml:283`); `GET /health` (top-level) is the container/liveness probe.
 
 ---
 
@@ -862,8 +871,11 @@ The Cloud Run deploy probes `GET /api/v1/health` (`deploy.yml:279`); `GET /healt
 
 ## Prompt drift log
 
+
+> **These entries are a historical record of the 2026-06-16 generation run (HEAD `fb2cd32`), not a description of the current repo.** They were written to log where the *generating prompt* disagreed with the code at that time. Several cite counts that have since moved — as of the 2026-08-01 refresh the live figures are **34 migrations**, **66 backend / 33 frontend / 6 e2e tests**, **75 `.tsx` across 15 dirs**, **19 API modules**, **5 workflows**. Where an entry below conflicts with the body of this document, **the body is current and this log is not**. The prompt-side corrections were applied in `prompts/_drift-audit-2026-08-01.md`.
+
 - **`./17-api-reference-doc.md` (and `_doc-quality.md` worked example) assume a 15-minute GCS signed URL on the Files endpoints** (acceptance Q9; the example "Which endpoint returns a signed GCS URL, and how long is it valid for?"). The signed-URL path was **removed**: `getFile` returns metadata only (`fileController.ts:128-137`) and `getFileDownloadUrl` now **proxies bytes through the backend** with `Cache-Control: no-store` (`fileController.ts:198-302`); `storageService.getSignedUrl(..., 'read')` is explicitly deprecated in favor of `getFileStream` (`storageService.ts:94-112`). No endpoint returns a signed URL — Q9 is answered as "none." Prompt author should update Q9.
-- **The prompt's per-endpoint biomarker example uses `"measuredAt":"…"` in the request body.** The real `schemas.biomarker.create` field is `date` (a `dateString`) with a nested `normalRange` object (`validation.ts:403-419`); there is no `measuredAt`. The curl in §6 uses the real shape.
+- **The prompt's per-endpoint biomarker example uses `"measuredAt":"…"` in the request body.** The real `schemas.biomarker.create` field is `date` (a `dateString`) with a nested `normalRange` object (`validation.ts:362-368`); there is no `measuredAt`. The curl in §6 uses the real shape.
 - **The prompt lists `internalRoutes.ts` as one of "18 non-test route files" but says the per-endpoint sections are "16 user-facing route-group files + 1 internal."** Confirmed: 18 route files = 16 user-facing modules + `internalRoutes.ts` + `index.ts` (aggregator/health, covered in §22). Counts match the digest.
 - **Endpoint count is 111, not the "~60" implied by CLAUDE.md** ("API route definitions (13 files, 60+ endpoints)"). Direct enumeration (`Grep "router\.(get|post|put|patch|delete)\("` over `backend/src/routes/**`) = 113 hits across 18 files; subtracting the 2 health/info handlers in `routes/index.ts` leaves 111 contract endpoints. The prompt's mega-table caption ("every endpoint, one row") is satisfied with 111 rows.
 - **CLAUDE.md is stale** on several auth points (still implies `/auth/refresh` and upload routes are CSRF-exempt, and lists 13 route files / `uploadController.ts`). The live code un-exempts both (`csrf.ts:114-152`); upload handlers live in `controllers/upload/`. Documented here from code, not CLAUDE.md.

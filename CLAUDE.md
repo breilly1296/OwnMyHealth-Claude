@@ -195,7 +195,7 @@ const biomarkers = await withRLSContext(userId, async () => {
 | `backend/src/config/index.ts` | All environment variables (20+) |
 | `src/contexts/AuthContext.tsx` | Frontend auth state management |
 | `src/services/api/client.ts` | Base HTTP client with auth headers |
-| `.github/workflows/deploy.yml` | CI/CD: Docker build → Cloud Run + GCS |
+| `.github/workflows/deploy.yml` | CI/CD: Docker build → Cloud Run + GCS (manual run only; no deploy on push while sandboxed) |
 
 ## Development Commands
 ```bash
@@ -232,6 +232,7 @@ npx prisma studio    # Database GUI
 - [ ] AI responses include educational disclaimers?
 
 ## Environment Variables
+Every variable the backend reads is described in `backend/src/config/envSchema.ts` (type, tier rule, feature switch). Boot validates the whole environment at once and refuses to start with the complete list of problems; `scripts/check-env-schema.mjs` (CI) fails when code reads a variable the schema does not know.
 ```
 # Critical Secrets
 DATABASE_URL=postgresql://...
@@ -273,6 +274,7 @@ DEMO_PASSWORD=<password>
 | ADMIN | 3 | + User management, audit log viewer, system health stats |
 
 ## Middleware Stack (Request Processing Order)
+0. Request ID (accept or mint `X-Request-Id`; echoed on every response and in error bodies; carried in AsyncLocalStorage for the logger)
 1. Helmet (security headers)
 2. CORS (origin validation)
 3. Cookie Parser

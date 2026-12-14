@@ -13,9 +13,10 @@ import { getPrismaClient, withRLSTransaction } from '../services/database.js';
 import { getEncryptionService } from '../services/encryption.js';
 import { getUserEncryptionSalt } from '../services/userEncryption.js';
 import { getAuditLogService } from '../services/auditLog.js';
-import { parseStringParam } from '../utils/queryHelpers.js';
+import { parseStringParam, LIST_CAPS } from '../utils/queryHelpers.js';
 import { logger } from '../utils/logger.js';
 import type { HealthGoal as PrismaHealthGoal, GoalProgressHistory, Prisma } from '../../generated/prisma/index.js';
+import type { HealthGoal, GoalMilestone as Milestone } from '../contracts/index.js';
 
 const RESOURCE_TYPE = 'HealthGoal';
 
@@ -55,45 +56,6 @@ function readTargetValue(
 }
 
 // Response types
-interface HealthGoalResponse {
-  id: string;
-  userId: string;
-  name: string;
-  description: string | null;
-  category: string;
-  targetValue: number;
-  currentValue: number | null;
-  startValue: number | null;
-  unit: string;
-  direction: string;
-  relatedBiomarkerId: string | null;
-  startDate: string;
-  targetDate: string;
-  status: string;
-  progress: number;
-  milestones: Milestone[] | null;
-  reminderFrequency: string | null;
-  createdAt: Date;
-  updatedAt: Date;
-  completedAt: Date | null;
-  progressHistory?: ProgressHistoryResponse[];
-}
-
-interface ProgressHistoryResponse {
-  id: string;
-  value: number;
-  progress: number;
-  note: string | null;
-  recordedAt: Date;
-}
-
-interface Milestone {
-  value: number;
-  label: string;
-  achieved: boolean;
-  achievedAt?: string;
-}
-
 /**
  * Parse a JSON milestones blob from the DB. Returns null on any failure
  * (missing input, invalid JSON, non-array) — matches the prior inline
@@ -115,7 +77,7 @@ function parseMilestones(raw: string | null | undefined): Milestone[] | null {
 function toResponse(
   goal: PrismaHealthGoal & { progressHistory?: GoalProgressHistory[] },
   userSalt: string
-): HealthGoalResponse {
+): HealthGoal {
   const encryptionService = getEncryptionService();
 
   // Per-field try/catch: a single corrupt ciphertext (missed key rotation,
@@ -135,7 +97,7 @@ function toResponse(
 
   const milestones = parseMilestones(goal.milestones);
 
-  const response: HealthGoalResponse = {
+  const response: HealthGoal = {
     id: goal.id,
     userId: goal.userId,
     name: goal.name,
@@ -153,9 +115,11 @@ function toResponse(
     progress: Number(goal.progress),
     milestones,
     reminderFrequency: goal.reminderFrequency,
-    createdAt: goal.createdAt,
-    updatedAt: goal.updatedAt,
-    completedAt: goal.completedAt,
+    // The wire carries ISO strings (contract); JSON.stringify made these
+    // strings before too — now the type says so.
+    createdAt: goal.createdAt.toISOString(),
+    updatedAt: goal.updatedAt.toISOString(),
+    completedAt: goal.completedAt ? goal.completedAt.toISOString() : null,
   };
 
   // Include progress history if available. Note decryption is wrapped
@@ -182,7 +146,7 @@ function toResponse(
         value: readEncryptedNumber(h.valueEncrypted, h.value, userSalt) ?? 0,
         progress: Number(h.progress),
         note,
-        recordedAt: h.recordedAt,
+        recordedAt: h.recordedAt.toISOString(),
       };
     });
   }
@@ -202,14 +166,21 @@ function calculateProgress(
   if (direction === 'DECREASE') {
     // For decrease goals (e.g., weight loss, lower cholesterol)
     const totalChange = startValue - targetValue;
-    if (totalChange <= 0) return 100; // Already at or below target
+    // Degenerate span — the start is already at/below the target, or (for rows
+    // created before OF-40) the start was silently seeded FROM the target.
+    // There is no distance to measure progress along, so judge the current
+    // reading against the target directly. Returning 100 unconditionally here
+    // marked a goal "Achieved" from a reading that moved the WRONG way
+    // (QA 2026-09-01 D-5).
+    if (totalChange <= 0) return currentValue <= targetValue ? 100 : 0;
     const actualChange = startValue - currentValue;
     const progress = (actualChange / totalChange) * 100;
     return Math.min(Math.max(progress, 0), 100);
   } else if (direction === 'INCREASE') {
     // For increase goals (e.g., HDL increase)
     const totalChange = targetValue - startValue;
-    if (totalChange <= 0) return 100; // Already at or above target
+    // Mirror of the DECREASE degenerate-span rule above.
+    if (totalChange <= 0) return currentValue >= targetValue ? 100 : 0;
     const actualChange = currentValue - startValue;
     const progress = (actualChange / totalChange) * 100;
     return Math.min(Math.max(progress, 0), 100);
@@ -289,7 +260,7 @@ export async function getHealthGoals(
     category: categoryFilter ?? 'all',
   });
 
-  const response: ApiResponse<HealthGoalResponse[]> = {
+  const response: ApiResponse<HealthGoal[]> = {
     success: true,
     data: decryptedGoals,
     pagination: {
@@ -333,7 +304,7 @@ export async function getHealthGoal(
   const auditService = getAuditLogService(prisma);
   await auditService.logAccess(RESOURCE_TYPE, id, { req, userId });
 
-  const response: ApiResponse<HealthGoalResponse> = {
+  const response: ApiResponse<HealthGoal> = {
     success: true,
     data: toResponse(goal, userSalt),
   };
@@ -398,27 +369,45 @@ export async function createHealthGoal(
   // Calculate initial progress. Use a presence check, NOT truthiness — an
   // initial value of 0 is a legitimate measurement (e.g. a DECREASE goal
   // already at 0 against a positive target should read 100%, not 0%).
-  const hasInitialValue = initialValue !== undefined && initialValue !== null;
-  // At creation the progress baseline IS the initial value (start == current),
-  // so progress starts at 0% until a later reading moves toward the target.
-  // Fall back to the target as a harmless baseline when no value was supplied.
-  const baselineValue = hasInitialValue ? initialValue : targetValue;
-  const progress = hasInitialValue
-    ? calculateProgress(baselineValue, initialValue, targetValue, direction || 'DECREASE')
-    : 0;
-
   // Encrypt all numeric PHI values at rest (M-6 targetValue + M4 current/start).
   // The plaintext Decimal columns are now nullable, so we write ONLY the
   // encrypted columns — no plaintext PHI persisted. Read paths prefer the
   // encrypted column and fall back to the legacy plaintext column for old rows.
   const targetValueEncrypted = encryptionService.encrypt(targetValue.toString(), userSalt);
-  const startValueEncrypted = encryptionService.encrypt(baselineValue.toString(), userSalt);
-  const currentValueEncrypted = hasInitialValue
-    ? encryptionService.encrypt(String(initialValue), userSalt)
-    : null;
 
   // Transaction ensures goal and initial history are created atomically
   const goal = await withRLSTransaction(userId, async (tx) => {
+    // Seed the baseline from the linked biomarker's current reading when the
+    // caller supplied none — the manual goal form links a biomarker but sends
+    // no startValue. Before OF-40 the baseline silently fell back to the
+    // TARGET, so the first progress log compared start == target and the
+    // goal auto-completed from a reading that had moved the wrong way
+    // (QA 2026-09-01 D-5). Runs inside the transaction so the read is under
+    // the user's RLS context.
+    let seededValue: number | null | undefined = initialValue;
+    if ((seededValue === undefined || seededValue === null) && relatedBiomarkerId) {
+      const linked = await tx.biomarker.findFirst({
+        where: { id: relatedBiomarkerId, userId },
+        select: { valueEncrypted: true },
+      });
+      const decoded = linked ? readEncryptedNumber(linked.valueEncrypted, null, userSalt) : null;
+      if (decoded !== null && Number.isFinite(decoded)) seededValue = decoded;
+    }
+
+    const hasInitialValue = seededValue !== undefined && seededValue !== null;
+    // At creation the progress baseline IS the initial value (start == current),
+    // so progress starts at 0% until a later reading moves toward the target.
+    // The target remains the last-resort baseline when nothing is known;
+    // calculateProgress no longer reads that degenerate span as "achieved".
+    const baselineValue = hasInitialValue ? (seededValue as number) : targetValue;
+    const progress = hasInitialValue
+      ? calculateProgress(baselineValue, seededValue as number, targetValue, direction || 'DECREASE')
+      : 0;
+    const startValueEncrypted = encryptionService.encrypt(baselineValue.toString(), userSalt);
+    const currentValueEncrypted = hasInitialValue
+      ? encryptionService.encrypt(String(seededValue), userSalt)
+      : null;
+
     const newGoal = await tx.healthGoal.create({
       data: {
         userId,
@@ -450,7 +439,7 @@ export async function createHealthGoal(
       await tx.goalProgressHistory.create({
         data: {
           goalId: newGoal.id,
-          valueEncrypted: encryptionService.encrypt(String(initialValue), userSalt),
+          valueEncrypted: encryptionService.encrypt(String(seededValue), userSalt),
           value: null,
           progress,
           noteEncrypted: encryptionService.encrypt('Initial value', userSalt),
@@ -470,7 +459,7 @@ export async function createHealthGoal(
     direction,
   }, { req, userId });
 
-  const response: ApiResponse<HealthGoalResponse> = {
+  const response: ApiResponse<HealthGoal> = {
     success: true,
     data: toResponse(goal, userSalt),
   };
@@ -569,7 +558,7 @@ export async function updateHealthGoal(
     fieldsUpdated: Object.keys(req.body),
   }, { req, userId });
 
-  const response: ApiResponse<HealthGoalResponse> = {
+  const response: ApiResponse<HealthGoal> = {
     success: true,
     data: toResponse(updated, userSalt),
   };
@@ -684,7 +673,7 @@ export async function updateGoalProgress(
     status: goalWithHistory ? goalWithHistory.status : goal.status,
   }, { req, userId });
 
-  const response: ApiResponse<HealthGoalResponse> = {
+  const response: ApiResponse<HealthGoal> = {
     success: true,
     data: toResponse(goalWithHistory!, userSalt),
   };
@@ -835,6 +824,8 @@ export async function suggestGoals(
         normalRangeMin: true,
         normalRangeMax: true,
       },
+      // Suggestions are a handful; the inputs need not be the whole set.
+      take: LIST_CAPS.SMALL,
     });
   });
 

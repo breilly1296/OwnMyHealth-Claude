@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // -- Hoisted mocks -------------------------------------------------------
 const mocks = vi.hoisted(() => ({
-  config: { anthropic: { baaActive: true, apiKey: 'test-key' } },
+  config: { anthropic: { baaActive: true, apiKey: 'test-key' }, ai: { models: { chat: 'claude-haiku-4-5-20251001', guidance: 'claude-haiku-4-5-20251001', labExtraction: 'claude-haiku-4-5-20251001', sbcExtraction: 'claude-sonnet-4-5-20250929', costAnalysis: 'claude-sonnet-4-5-20250929' } } },
   withRLSTransaction: vi.fn(),
   logAccess: vi.fn(),
   currentUserId: 'user-A',
@@ -239,6 +239,47 @@ describe('POST /biomarkers/:id/guidance (C-7 + F-3)', () => {
         expect.any(Object),
         expect.objectContaining({ operation: 'GUIDANCE_NOT_FOUND' })
       );
+    });
+  });
+
+  describe('provider failures (Tier 1 item 2)', () => {
+    const CREDIT_MESSAGE =
+      '400 {"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."}}';
+
+    it('maps an exhausted credit balance to 503 AI_PROVIDER_BILLING with a generic message', async () => {
+      mocks.currentUserId = 'user-A';
+      mocks.withRLSTransaction.mockImplementationOnce(async () => ({
+        biomarker: cannedBiomarkerRow(),
+        historyRows: [],
+      }));
+      mocks.messagesCreate.mockRejectedValue(Object.assign(new Error(CREDIT_MESSAGE), { status: 400 }));
+
+      const app = buildApp();
+      const res = await request(app).post(`/api/v1/biomarkers/${validUuid()}/guidance`).send({});
+
+      expect(res.status).toBe(503);
+      expect(res.body.success).toBe(false);
+      expect(res.body.error.code).toBe('AI_PROVIDER_BILLING');
+      // Billing is an operator matter — never printed on a patient's screen.
+      expect(res.body.error.message).not.toMatch(/credit|billing/i);
+      expect(mocks.messagesCreate).toHaveBeenCalledTimes(1);
+    });
+
+    it('maps a provider timeout to 504 AI_PROVIDER_TIMEOUT', async () => {
+      mocks.currentUserId = 'user-A';
+      mocks.withRLSTransaction.mockImplementationOnce(async () => ({
+        biomarker: cannedBiomarkerRow(),
+        historyRows: [],
+      }));
+      mocks.messagesCreate.mockRejectedValue(
+        Object.assign(new Error('Request timed out.'), { name: 'APIConnectionTimeoutError' })
+      );
+
+      const app = buildApp();
+      const res = await request(app).post(`/api/v1/biomarkers/${validUuid()}/guidance`).send({});
+
+      expect(res.status).toBe(504);
+      expect(res.body.error.code).toBe('AI_PROVIDER_TIMEOUT');
     });
   });
 

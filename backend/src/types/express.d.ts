@@ -29,6 +29,12 @@ declare global {
       sessionId?: string;
 
       /**
+       * Correlation id for this request (set by middleware/requestId.ts;
+       * also on the X-Request-Id response header and in error envelopes)
+       */
+      requestId?: string;
+
+      /**
        * User ID (may differ from req.user.id in provider access scenarios)
        */
       userId?: string;

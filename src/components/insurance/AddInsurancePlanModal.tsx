@@ -2,6 +2,7 @@ import React, { useState, useCallback } from 'react';
 import { X, Upload, FileText, Loader2, CheckCircle, AlertCircle } from 'lucide-react';
 import { insuranceApi } from '../../services/api/insurance';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { todayDateOnly } from '../../utils/format';
 
 interface AddInsurancePlanModalProps {
   isOpen: boolean;
@@ -47,7 +48,7 @@ const initialFormData: FormData = {
   insurerName: '',
   planType: 'PPO',
   planIdNumber: '',
-  effectiveDate: new Date().toISOString().split('T')[0],
+  effectiveDate: todayDateOnly(),
   terminationDate: '',
   premium: '',
   deductible: '',

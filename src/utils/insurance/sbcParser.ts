@@ -2,6 +2,7 @@ import * as pdfjsLib from 'pdfjs-dist';
 import type { TextItem } from 'pdfjs-dist/types/src/display/api';
 import type { InsurancePlan, InsuranceBenefit, InsuranceCost, SBCProcessingResult, CoverageDetails } from '../../types';
 import '../pdf/pdfWorker';
+import { todayDateOnly } from '../format';
 
 // SBC parsing patterns for different insurance elements
 const SBC_PATTERNS = {
@@ -262,7 +263,7 @@ export async function processSBCFile(file: File): Promise<SBCProcessingResult> {
       planName: planInfo.planName || 'Unknown Plan',
       insurerName: planInfo.insurerName || 'Unknown Insurer',
       planType: planInfo.planType || 'Other',
-      effectiveDate: planInfo.effectiveDate || new Date().toISOString().split('T')[0],
+      effectiveDate: planInfo.effectiveDate || todayDateOnly(),
       uploadDate: new Date().toISOString(),
       sourceFile: file.name,
       extractionConfidence: 0,

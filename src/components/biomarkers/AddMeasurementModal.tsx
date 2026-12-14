@@ -3,6 +3,7 @@ import { X, Edit2 } from 'lucide-react';
 import type { Biomarker, NormalRange } from '../../types';
 import { measurementOptions, normalRangeSources } from '../../data/measurementOptions';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { todayDateOnly } from '../../utils/format';
 
 /**
  * Props for the AddMeasurementModal component.
@@ -36,10 +37,19 @@ interface AddMeasurementModalProps {
  * @param props - The component props
  * @returns A modal dialog with the measurement entry form, or null if closed
  */
+/** Is `category` one of the catalog's real categories (vs. a nav label like "Overview")? */
+const isCatalogCategory = (category: string): boolean =>
+  Object.prototype.hasOwnProperty.call(measurementOptions, category);
+
 export default function AddMeasurementModal({ isOpen, onClose, category, onAdd }: AddMeasurementModalProps) {
+  // The dashboard opens this modal with its NAV category ("Overview"), which is
+  // not a catalog category — so the biomarker list was empty and a new user
+  // had no way to enter data from the dashboard (QA 2026-09-01 D-4, OF-41).
+  // When the incoming category isn't in the catalog, let the user pick one.
+  const [activeCategory, setActiveCategory] = useState(isCatalogCategory(category) ? category : '');
   const [selectedBiomarker, setSelectedBiomarker] = useState('');
   const [value, setValue] = useState('');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(todayDateOnly());
   const [notes, setNotes] = useState('');
   const [isEditingRange, setIsEditingRange] = useState(false);
   // Guard against double-click duplicates. The parent's onAdd triggers an
@@ -56,7 +66,14 @@ export default function AddMeasurementModal({ isOpen, onClose, category, onAdd }
   // WAI-ARIA dialog behavior (Escape, focus trap, focus restore, scroll-lock).
   const dialogRef = useFocusTrap<HTMLDivElement>(isOpen, onClose);
 
-  const categoryBiomarkers = measurementOptions[category] || [];
+  const categoryBiomarkers = measurementOptions[activeCategory] || [];
+
+  const handleCategoryChange = (next: string) => {
+    setActiveCategory(next);
+    setSelectedBiomarker('');
+    setIsEditingRange(false);
+    setNormalRange({ min: 0, max: 0, source: normalRangeSources[0] });
+  };
 
   const handleBiomarkerChange = (name: string) => {
     setSelectedBiomarker(name);
@@ -84,7 +101,7 @@ export default function AddMeasurementModal({ isOpen, onClose, category, onAdd }
         value: parseFloat(value),
         unit: biomarker.unit,
         date,
-        category: category as Biomarker['category'],
+        category: activeCategory as Biomarker['category'],
         notes: notes.trim() || undefined,
         normalRange: isEditingRange ? normalRange : biomarker.normalRange,
         description: biomarker.description
@@ -93,7 +110,7 @@ export default function AddMeasurementModal({ isOpen, onClose, category, onAdd }
       onClose();
       setSelectedBiomarker('');
       setValue('');
-      setDate(new Date().toISOString().split('T')[0]);
+      setDate(todayDateOnly());
       setNotes('');
       setIsEditingRange(false);
       setNormalRange({ min: 0, max: 0, source: normalRangeSources[0] });
@@ -124,6 +141,30 @@ export default function AddMeasurementModal({ isOpen, onClose, category, onAdd }
           </button>
         </div>
         <form onSubmit={handleSubmit}>
+          {!isCatalogCategory(category) && (
+            <div className="mb-4">
+              <label
+                htmlFor="add-measurement-category"
+                className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2"
+              >
+                Category
+              </label>
+              <select
+                id="add-measurement-category"
+                value={activeCategory}
+                onChange={(e) => handleCategoryChange(e.target.value)}
+                className="w-full border border-gray-300 dark:border-gray-600 rounded-md shadow-sm p-2 bg-white dark:bg-slate-700 text-gray-900 dark:text-white"
+                required
+              >
+                <option value="">Select a category</option>
+                {Object.keys(measurementOptions).map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="mb-4">
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
               Biomarker

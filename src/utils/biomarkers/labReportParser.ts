@@ -11,6 +11,7 @@ import { createWorker, Worker } from 'tesseract.js';
 import type { Biomarker, NormalRange } from '../../types';
 import { normalizeDateToISO } from './dateNormalizer';
 import '../pdf/pdfWorker';
+import { todayDateOnly } from '../format';
 
 // ============================================
 // Types
@@ -953,7 +954,7 @@ function convertToBiomarkers(
   // backend dateString validator only accepts ISO — one raw date would 422
   // the ENTIRE batch save. Normalize once; unparseable dates fall back to
   // today (matching the existing "Report date could not be determined" path).
-  const isoDate = normalizeDateToISO(reportDate) || new Date().toISOString().split('T')[0];
+  const isoDate = normalizeDateToISO(reportDate) || todayDateOnly();
 
   return extracted.map(data => {
     const mapping = findBiomarkerMapping(data.name);

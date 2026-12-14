@@ -450,41 +450,48 @@ export async function logout(
   // cookie can't pollute the audit trail with arbitrary user IDs.
   const refreshTokenValue = req.cookies?.refresh_token;
   let sessionUser: { id: string; email: string } | undefined;
-  if (refreshTokenValue) {
-    if (!authReq.user) {
-      const payload = await verifyRefreshToken(refreshTokenValue);
-      if (payload) {
-        sessionUser = { id: payload.id, email: payload.email };
+  // OF-42 (server half): the cookies are cleared in `finally`, so a failed
+  // revocation (DB down, 5xx) still leaves the browser without the
+  // credential — the error is reported to the client with the cookies
+  // already gone, rather than a "signed out" that signs back in on reload.
+  try {
+    if (refreshTokenValue) {
+      if (!authReq.user) {
+        const payload = await verifyRefreshToken(refreshTokenValue);
+        if (payload) {
+          sessionUser = { id: payload.id, email: payload.email };
+        }
+      }
+      await revokeRefreshToken(refreshTokenValue);
+    }
+
+    // Revoke the access token too. Access tokens are short-lived (15 min),
+    // but a logged-out user's token should stop working on this instance
+    // immediately. Extract from cookie OR Authorization header — either
+    // could be carrying the current session.
+    const accessTokenFromCookie = req.cookies?.access_token;
+    const authHeader = req.headers.authorization;
+    const accessTokenFromHeader = authHeader?.startsWith('Bearer ') ? authHeader.substring(7) : undefined;
+    const accessTokenValue = accessTokenFromCookie || accessTokenFromHeader;
+    if (accessTokenValue) {
+      // In-memory blacklist stops the token immediately on THIS instance.
+      revokeAccessToken(accessTokenValue);
+      // M1: record the token's jti in the DB so it also stops authenticating on
+      // the OTHER Cloud Run replicas — single-device logout can't stamp the
+      // per-user tokensValidAfter cutoff (that kills the user's other devices).
+      // Scoped to the verified identity (access token or refresh session), so a
+      // forged token can't seed revocations for someone else.
+      const verifiedUserId = authReq.user?.id ?? sessionUser?.id;
+      if (verifiedUserId) {
+        await revokeAccessTokenCrossInstance(accessTokenValue, verifiedUserId);
       }
     }
-    await revokeRefreshToken(refreshTokenValue);
+  } finally {
+    // Clear cookies — always, even when no session resolved or revocation
+    // threw, so logout is idempotent and a stale/unknown cookie set never
+    // survives a logout.
+    clearAuthCookies(res);
   }
-
-  // Revoke the access token too. Access tokens are short-lived (15 min),
-  // but a logged-out user's token should stop working on this instance
-  // immediately. Extract from cookie OR Authorization header — either
-  // could be carrying the current session.
-  const accessTokenFromCookie = req.cookies?.access_token;
-  const authHeader = req.headers.authorization;
-  const accessTokenFromHeader = authHeader?.startsWith('Bearer ') ? authHeader.substring(7) : undefined;
-  const accessTokenValue = accessTokenFromCookie || accessTokenFromHeader;
-  if (accessTokenValue) {
-    // In-memory blacklist stops the token immediately on THIS instance.
-    revokeAccessToken(accessTokenValue);
-    // M1: record the token's jti in the DB so it also stops authenticating on
-    // the OTHER Cloud Run replicas — single-device logout can't stamp the
-    // per-user tokensValidAfter cutoff (that kills the user's other devices).
-    // Scoped to the verified identity (access token or refresh session), so a
-    // forged token can't seed revocations for someone else.
-    const verifiedUserId = authReq.user?.id ?? sessionUser?.id;
-    if (verifiedUserId) {
-      await revokeAccessTokenCrossInstance(accessTokenValue, verifiedUserId);
-    }
-  }
-
-  // Clear cookies — always, even when no session resolved, so logout is
-  // idempotent and a stale/unknown cookie set never survives a logout.
-  clearAuthCookies(res);
 
   // Audit log: logout. Attributed via the access token when present, else
   // via the refresh-session lookup; unattributed when neither resolves.
@@ -515,11 +522,14 @@ export async function logoutAll(
     throw new UnauthorizedError('Not authenticated');
   }
 
-  // Revoke all refresh tokens for this user
-  await revokeAllUserTokens(authReq.user.id);
-
-  // Clear cookies
-  clearAuthCookies(res);
+  // Revoke all refresh tokens for this user. Cookies are cleared even when
+  // the revocation throws (OF-42): the browser must not keep a credential the
+  // user asked to end.
+  try {
+    await revokeAllUserTokens(authReq.user.id);
+  } finally {
+    clearAuthCookies(res);
+  }
 
   // Audit log: logout from all devices (security-relevant event)
   const auditService = getAuditService();

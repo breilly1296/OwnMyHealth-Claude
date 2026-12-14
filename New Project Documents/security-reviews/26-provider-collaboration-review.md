@@ -100,12 +100,12 @@ Overall: this is the most thoroughly hardened domain in the codebase. App-layer 
 - [x] Permission enforced at backend route handler AND RLS `has_provider_access(user_id,<perm>)`, holding under FORCE RLS. Verified handler choke point (`providerAccess.ts:67`) + RLS branches on `biomarkers_select`/`insurance_plans_select`/`health_needs_select` (`20260107_add_rls_policies/migration.sql:155, 222, 388`) + FORCE on all tables (`20260613_force_rls_and_audit_retention/migration.sql:14-31` + `20260613_revoked_access_tokens/migration.sql:27`).
 - [x] Consent columns DB-immutable to a provider's own UPDATE — BEFORE UPDATE trigger `provider_patients_guard_consent()` restores the 4 booleans to OLD unless writer is patient/admin. Verified `20260615_provider_consent_immutable_audit_insert_check/migration.sql:19-36`.
 - [x] Restrictive schema defaults — `canViewInsurance`/`canEditData` default `false`, `canViewBiomarkers`/`canViewHealthNeeds` default `true`. Verified `schema.prisma:129-132`.
-- [x] approve/updatePermissions accept only the 4 known booleans (no injection) — Zod `schemas.providerPatient.approve`/`updatePermissions` enumerate exactly those keys; `validate()` replaces `req.body` with the parsed output. Verified `validation.ts:672-685, 239-248`.
+- [x] approve/updatePermissions accept only the 4 known booleans (no injection) — Zod `schemas.providerPatient.approve`/`updatePermissions` enumerate exactly those keys; `validate()` replaces `req.body` with the parsed output. Verified `validation.ts:433-446, 239-248`.
 - [x] Permission changes logged with before/after — `logUpdate('provider_consent_permissions', …, previousPermissions, {new}, …, { operation: 'PERMISSIONS_UPDATED' })`. Verified `patientRoutes.ts:379-405`.
 
 ### 3. IDOR Prevention
 - [x] Provider access keyed on the compound unique `providerId_patientId` with ACTIVE+unexpired check. Verified `providerAccess.ts:56-57` and `schema.prisma:143`.
-- [x] `:patientId` validated (`schemas.patientIdParam`, UUID) and joined to the provider's own row each request. Verified `providerRoutes.ts:444, 528, 604, 661` + `validation.ts:342-344`.
+- [x] `:patientId` validated (`schemas.patientIdParam`, UUID) and joined to the provider's own row each request. Verified `providerRoutes.ts:444, 528, 604, 661` + `validation.ts:301-303`.
 - [x] Provider cannot enumerate non-related patients — `GET /provider/patients` lists only the provider's own `provider_patients` rows (`providerRoutes.ts:75-81`); email/createdAt disclosed only for ACTIVE-unexpired relationships (`providerRoutes.ts:83-120`); PENDING/expired disclose neither.
 - [x] `POST /provider/patients/request` returns a uniform generic body for not-found / not-PATIENT / valid-patient (real reason kept only in audit). Verified `providerRoutes.ts:204-230`.
 - [x] Provider cannot access data outside granted permissions — `resolveProviderAccess` returns `permission_denied` when the required flag is false (`providerAccess.ts:67-68`), backed by per-permission RLS branches.
@@ -133,8 +133,8 @@ Overall: this is the most thoroughly hardened domain in the codebase. App-layer 
 ### 6. Relationship Data Security
 - [x] `notesEncrypted` encrypted with the provider's salt before storage (AES-256-GCM). Verified `providerRoutes.ts:238-242` and `PHI_FIELDS` `ProviderPatient.notesEncrypted` (`_phi-inventory.md:71-73`).
 - [x] `@@unique([providerId, patientId])` enforced; request uses `upsert` on the compound key. Verified `schema.prisma:143` and `providerRoutes.ts:267-273`.
-- [x] `relationshipType` validated against the enum via Zod. Verified `validation.ts:668`.
-- [x] Patient email validated as email; message sanitized + capped at 500. Verified `validation.ts:666-669`.
+- [x] `relationshipType` validated against the enum via Zod. Verified `validation.ts:487`.
+- [x] Patient email validated as email; message sanitized + capped at 500. Verified `validation.ts:438-442`.
 - [x] Rate limiting on request endpoint — `providerAccessRequestLimiter` 10/hour, user-keyed, Redis-capable. Verified `rateLimiter.ts:211-237` and mount at `providerRoutes.ts:173`.
 
 ### 7. Frontend Authorization
@@ -161,5 +161,5 @@ Overall: this is the most thoroughly hardened domain in the codebase. App-layer 
 - **Encryption-service internals (AES-256-GCM, PBKDF2 key derivation, master-key handling).** Covered by `02-encryption.md`; this review only confirmed `notesEncrypted` and patient-salt usage at the call sites.
 - **CSRF mechanism deep-dive.** Confirmed the provider/patient mutations are protected app-wide; the double-submit design itself is covered by `04-csrf.md`.
 - **Generic rate-limiter store/Redis posture.** Confirmed `providerAccessRequestLimiter` exists, is user-keyed, and is mounted; the multi-instance MemoryStore-vs-Redis posture is covered by `08-rate-limiting.md`.
-- **Admin-route provider-relationship editing (`schemas.admin.updateProviderRelationship`).** Belongs to the admin-panel review; noted only that it is `.strict()` and enum-validated (`validation.ts:915-921`).
+- **Admin-route provider-relationship editing (`schemas.admin.updateProviderRelationship`).** Belongs to the admin-panel review; noted only that it is `.strict()` and enum-validated (`validation.ts:676-682`).
 - **AI/FHIR/expense PHI paths.** Out of the provider-collaboration surface.

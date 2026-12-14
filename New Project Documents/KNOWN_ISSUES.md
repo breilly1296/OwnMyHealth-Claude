@@ -1,8 +1,14 @@
 # KNOWN_ISSUES.md — Bug & Tech-Debt Ledger
 
-> **Scope**: the open-issue, tech-debt, and code-marker ledger for OwnMyHealth at HEAD `fb2cd32` (2026-06-15).
+> **Code state:** `master` @ `12b45ae` · **Refreshed:** 2026-08-01 (previous: `fb2cd32`, 2026-06-15) · **Posture:** sandbox — no GCP, see [OPEN_FINDINGS.md §Posture](./OPEN_FINDINGS.md)
+>
+> **Scope**: the open-issue, tech-debt, and code-marker ledger for OwnMyHealth.
 > **Audience**: a Claude Project reader who has only the `New Project Documents/` doc set (no repo access). Every non-trivial claim cites `file:line`. Use this doc to answer: *"is this a known issue? what's the workaround? where's the fix tracked?"*
-> **Authoritative security source (updated 2026-07-11)**: open findings and their severities are owned by [`OPEN_FINDINGS.md`](./OPEN_FINDINGS.md) — the single reconciled ledger (1 Critical / 3 High / 8 Medium / 8 Low at 2026-07-11; OF-02 closed same day). This doc's H-1/H-2/H-3 etc. severity labels predate the reconciliation; each entry below notes its canonical OF-nn id. Where this doc and `SECURITY_STATUS.md` disagreed, `OPEN_FINDINGS.md` resolves it.
+> **Authoritative security source (updated 2026-08-01)**: open findings and their severities are owned by [`OPEN_FINDINGS.md`](./OPEN_FINDINGS.md) — the single reconciled ledger. Current state after the 2026-07-14 sandbox re-triage: **Live: 0 Critical · 1 High · 0 Medium · 10 Low** (11 items; 7 Lows Accepted-with-trigger) **· Dormant (launch checklist): 7**. This doc's H-1/H-2/H-3 severity labels predate the reconciliation and are **not** current; each entry notes its canonical `OF-nn` id, and the ledger's number wins. Where this doc and `SECURITY_STATUS.md` disagree, the ledger resolves it.
+>
+> **Closed since this doc was written:** **OF-23** (file upload hard-depended on GCS — closed 2026-07-14 by the local encrypted-disk backend), **OF-11** (CI secret scan was working-tree-only — closed 2026-07-14 by `secret-history-scan.yml`), **OF-22** (refresh rotation broken under enforced RLS — found and fixed 2026-07-12), **OF-02** (Document AI OCR had no dollar cap — closed 2026-07-11). Do not carry any of these forward as open.
+>
+> **Added to the ledger 2026-08-01 — OF-24 through OF-27** (all Low under the sandbox posture): blocked/failed biomarker AI-guidance requests consume the user's `aiGuidancePerDay` quota (the L-35 fix exists on the chat path but was never mirrored to guidance — `biomarkerRoutes.ts:154,187`) · `revoked_access_tokens` has no RLS UPDATE policy but is written by `upsert` · two maintenance jobs UPDATE `biomarker_history` / `goal_progress_history`, which also have no UPDATE policy (potential irreversible PHI loss in consolidation — **High at launch**) · the plan gate issues six count queries per gated request. All four are the same story as OF-22 in three of the four cases: a policy set that omits UPDATE, invisible in dev because dev connects as BYPASSRLS. See [`OPEN_FINDINGS.md`](./OPEN_FINDINGS.md) and [`security-reviews/44-token-revocation-review.md`](./security-reviews/44-token-revocation-review.md).
 
 This doc was generated against live code per [`prompts/20-known-issues-doc.md`](../prompts/20-known-issues-doc.md) and the [`_doc-quality.md`](../prompts/_doc-quality.md) protocol.
 
@@ -57,7 +63,7 @@ The historical runtime Critical, **C-8 (runtime BYPASSRLS)**, remains **RESOLVED
 
 ### H-2 — SMART-on-FHIR (Quest) connect flow fails intermittently across Cloud Run instances
 - **Canonical**: [`OPEN_FINDINGS.md` OF-05](./OPEN_FINDINGS.md) — confirmed **High**.
-- **Severity**: High (availability of the FHIR lab-connect feature under autoscale). The feature is **off by default** (`QUEST_FHIR_CLIENT_ID` empty → disabled, `backend/src/config/index.ts:266`), which caps blast radius.
+- **Severity**: High (availability of the FHIR lab-connect feature under autoscale). The feature is **off by default** (`QUEST_FHIR_CLIENT_ID` empty → disabled, `backend/src/config/index.ts:241`), which caps blast radius.
 - **Symptom**: A patient who starts the Quest OAuth flow on one instance and is load-balanced to a *different* instance for the public `/fhir/callback` gets a failed connect — the PKCE `code_verifier` cannot be found.
 - **Root cause**: the PKCE challenge store is an in-memory per-process `Map` keyed by `state`; the callback may land on a replica that never stashed the verifier, so `consumeChallenge` returns null.
 - **Evidence**:
@@ -81,13 +87,13 @@ The historical runtime Critical, **C-8 (runtime BYPASSRLS)**, remains **RESOLVED
 - **Root cause**: the paid Document AI call has no `trackAIUsage` / Document-AI-specific cost tracking. The upload routes that reach it carry `aiSpendGuard`, but the guard only reserves/refunds the fixed `$0.05` Claude *estimate* (`backend/src/services/aiCostTracker.ts:67`) — the actual OCR cost is dropped.
 - **Evidence**:
   ```ts
-  // Source: backend/src/services/ocrService.ts:300 — the paid Document AI call;
+  // Source: backend/src/services/ocrService.ts:301 — the paid Document AI call;
   //   no trackAIUsage() and no Document-AI cost tracking anywhere for it.
   const [result] = await client.processDocument(request);
   ```
 - **Workaround / mitigation in place**: Document AI is still bounded by (1) the count-based `pdfUploadsPerMonth` plan quota on the upload routes (`backend/src/routes/uploadRoutes.ts:84,106,137`) and (2) the `aiLimiter` rate limiter — just not by dollars.
 - **Tracked in**: memory `ownmyhealth-2026-06-01-prompt-refresh.md` (AI-cost spend-gap theme) and the fact digest AI-cost section.
-- **Files**: `backend/src/services/ocrService.ts:300` (paid call), `:375` (`processDocument` wrapper), callers `backend/src/controllers/upload/labUploadController.ts:53,216`; guard mounts `backend/src/routes/uploadRoutes.ts:82,104,135`, `backend/src/routes/insuranceRoutes.ts:125,138`; reservation constant `backend/src/services/aiCostTracker.ts:67`.
+- **Files**: `backend/src/services/ocrService.ts:301` (paid call), `:375` (`processDocument` wrapper), callers `backend/src/controllers/upload/labUploadController.ts:53,216`; guard mounts `backend/src/routes/uploadRoutes.ts:82,104,135`, `backend/src/routes/insuranceRoutes.ts:125,138`; reservation constant `backend/src/services/aiCostTracker.ts:67`.
 
 ---
 
@@ -99,12 +105,12 @@ The historical runtime Critical, **C-8 (runtime BYPASSRLS)**, remains **RESOLVED
 - **Root cause**: `getStore()` returns the in-memory `InMemorySpendStore` unless `REDIS_URL` is configured, in which case it uses the shared `RedisSpendStore`.
 - **Evidence**:
   ```ts
-  // Source: backend/src/config/index.ts:250-254 (paraphrased to range)
+  // Source: backend/src/config/index.ts:224-228 (paraphrased to range)
   // In-memory spend store means the effective cap under autoscale is N×budget;
   // set REDIS_URL to share the accumulator across instances.
   ```
 - **Workaround**: set `REDIS_URL` to a shared Redis/Memorystore instance — also closes the same multi-instance gap for rate limiting (audit #37) and is the same infra dependency as H-2.
-- **Files**: `backend/src/services/aiCostTracker.ts:95` (`InMemorySpendStore`), `:172` (`RedisSpendStore`), `:257-274` (`getStore()`); `backend/src/config/index.ts:186` (`REDIS_URL`, default `''`), `:250-254` (the caveat note).
+- **Files**: `backend/src/services/aiCostTracker.ts:95` (`InMemorySpendStore`), `:172` (`RedisSpendStore`), `:257-274` (`getStore()`); `backend/src/config/index.ts:160` (`REDIS_URL`, default `''`), `:250-254` (the caveat note).
 
 ### M-2 — In-memory access-token blacklist does not span Cloud Run replicas
 - **Severity**: Medium (defense-in-depth; the DB-backed mechanisms below close the real gap).
@@ -119,15 +125,15 @@ The historical runtime Critical, **C-8 (runtime BYPASSRLS)**, remains **RESOLVED
     return res.status(401)...
   }
   ```
-- **Files**: `backend/src/services/authService.ts:142-154` (per-instance limitation note), `:156` (`revokedTokens` Map); cross-instance: `:259-278` (`fetchUserRevocationState`, 15s TTL), `:323-336` (`isAccessTokenStale` + cache invalidate), `:358-394` (`revokeAccessTokenCrossInstance`); migrations `20260606000002_add_tokens_valid_after`, `20260613_revoked_access_tokens`.
+- **Files**: `backend/src/services/authService.ts:141-153` (per-instance limitation note), `:156` (`revokedTokens` Map); cross-instance: `:259-278` (`fetchUserRevocationState`, 15s TTL), `:323-336` (`isAccessTokenStale` + cache invalidate), `:358-394` (`revokeAccessTokenCrossInstance`); migrations `20260606000002_add_tokens_valid_after`, `20260613_revoked_access_tokens`.
 
 ### M-3 — `tokens_valid_after` staleness check fails OPEN on DB error
 - **Severity**: Medium (fail-open in a revocation path).
 - **Symptom**: If the DB read for the per-user revocation cutoff throws, `isAccessTokenStale` returns `false` (token treated as valid) rather than rejecting.
 - **Root cause**: deliberate availability trade-off — a transient DB error should not lock everyone out — but it means a brief window where a just-revoked access token could be accepted if the DB is unreachable.
-- **Evidence**: `backend/src/services/authService.ts:314-320` (fail-open on DB error).
-- **Workaround**: none at the app layer; mitigated by the short access-token lifetime (15 min, `backend/src/config/index.ts:121`) and the 15s revocation-cache TTL.
-- **Files**: `backend/src/services/authService.ts:314-320`.
+- **Evidence**: `backend/src/services/authService.ts:313-319` (fail-open on DB error).
+- **Workaround**: none at the app layer; mitigated by the short access-token lifetime (15 min, `backend/src/config/index.ts:95`) and the 15s revocation-cache TTL.
+- **Files**: `backend/src/services/authService.ts:313-319`.
 
 ### M-4 — CSP still allows `'unsafe-inline'` for styles (XSS hardening gap)
 - **Severity**: Medium (security hardening; tracked code marker).
@@ -331,7 +337,7 @@ See [`TESTING_PATTERNS.md`](./TESTING_PATTERNS.md) for the controller/route test
 | **C-8** runtime BYPASSRLS | RLS policies existed but the app ran as a BYPASSRLS role, so policies did not enforce at runtime. | See full row below — **RESOLVED in prod**. | memory `ownmyhealth-prod-deploy-broken.md`, `ownmyhealth-project.md` |
 | **DNAVariant / GeneticTrait** removal | Genetics models present in schema. | **Dropped entirely** in migration `20260423_drop_dna_genetics`; zero hits in `schema.prisma` today. | migration `20260423_drop_dna_genetics` |
 | **Upload-route CSRF exemption** | Upload routes were CSRF-exempt with a TODO (silent bypass risk). | Exemption **removed**; uploads now fail closed if `X-CSRF-Token` is missing. The frontend `uploadUtils.ts` double-submits the token. | `backend/src/middleware/csrf.ts:147-156` (NOTE), memory `ownmyhealth-2026-06-01-security-hardening.md` |
-| **Refresh-token reuse not revoking the family (M-1)** | A reused refresh token did not revoke the user's whole token family. | Reuse outside a 10s grace window now calls `revokeAllUserTokens` (deletes all sessions + stamps `tokens_valid_after`). | `backend/src/services/authService.ts:795-806`, memory `ownmyhealth-2026-06-12-pentest.md` |
+| **Refresh-token reuse not revoking the family (M-1)** | A reused refresh token did not revoke the user's whole token family. | Reuse outside a 10s grace window now calls `revokeAllUserTokens` (deletes all sessions + stamps `tokens_valid_after`). | `backend/src/services/authService.ts:794-805`, memory `ownmyhealth-2026-06-12-pentest.md` |
 | **Audit-metadata plaintext (M6)** | Legacy plaintext `audit_logs.metadata` held PHI residue. | Encrypted column added (`20260606000001`), plaintext column **dropped** (`20260615_drop_legacy_audit_metadata`, irreversible). | migrations `20260606000001`, `20260615_drop_legacy_audit_metadata` |
 | **OneDrive stray `nul` file** | A stray `nul` file had been reported (OneDrive sync artifact). | **Not in the tree** at HEAD (root listing + `git ls-files` both clean). | This audit ([Acceptance Q9](#acceptance-questions)) |
 

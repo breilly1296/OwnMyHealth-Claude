@@ -15,6 +15,7 @@ import { validate, schemas } from '../middleware/validation.js';
 import { getPrismaClient, withRLSContext } from '../services/database.js';
 import { getAuditLogService } from '../services/auditLog.js';
 import type { AuthenticatedRequest, ApiResponse } from '../types/index.js';
+import { parsePagination, createPaginationMeta } from '../utils/queryHelpers.js';
 
 const router = Router();
 
@@ -34,11 +35,18 @@ router.get(
     const patientId = req.user!.id;
 
     // Own ProviderPatient rows — patient's session is the RLS identity.
-    const relationships = await withRLSContext(patientId, async (tx) => {
-      return tx.providerPatient.findMany({
-        where: { patientId },
+    // Paged (Tier 1, item 5); the client follows pagination.totalPages.
+    const pagination = parsePagination(req.query.page, req.query.limit, { defaultLimit: 50, maxLimit: 100 });
+    const { relationships, total } = await withRLSContext(patientId, async (tx) => {
+      const where = { patientId };
+      const total = await tx.providerPatient.count({ where });
+      const relationships = await tx.providerPatient.findMany({
+        where,
         orderBy: { createdAt: 'desc' },
+        skip: pagination.skip,
+        take: pagination.take,
       });
+      return { relationships, total };
     });
 
     // Cross-tenant lookup: rendering the provider user's email for display.
@@ -57,6 +65,8 @@ router.get(
             firstNameEncrypted: true,
             lastNameEncrypted: true,
           },
+          // Bounded by the page of relationships above.
+          take: pagination.take,
         });
       },
       { isAdmin: true },
@@ -97,6 +107,7 @@ router.get(
     const response: ApiResponse<typeof result> = {
       success: true,
       data: result,
+      pagination: createPaginationMeta(total, pagination),
     };
     res.json(response);
   })
@@ -113,14 +124,18 @@ router.get(
     const patientId = req.user!.id;
 
     // Own ProviderPatient rows — patient's session is the RLS identity.
-    const pendingRequests = await withRLSContext(patientId, async (tx) => {
-      return tx.providerPatient.findMany({
-        where: {
-          patientId,
-          status: 'PENDING',
-        },
+    // Paged (Tier 1, item 5); the client follows pagination.totalPages.
+    const pagination = parsePagination(req.query.page, req.query.limit, { defaultLimit: 50, maxLimit: 100 });
+    const { pendingRequests, total } = await withRLSContext(patientId, async (tx) => {
+      const where = { patientId, status: 'PENDING' as const };
+      const total = await tx.providerPatient.count({ where });
+      const pendingRequests = await tx.providerPatient.findMany({
+        where,
         orderBy: { createdAt: 'desc' },
+        skip: pagination.skip,
+        take: pagination.take,
       });
+      return { pendingRequests, total };
     });
 
     // Cross-tenant lookup for the provider user's display info; same
@@ -137,6 +152,8 @@ router.get(
             firstNameEncrypted: true,
             lastNameEncrypted: true,
           },
+          // Bounded by the page of pending requests above.
+          take: pagination.take,
         });
       },
       { isAdmin: true },
@@ -168,6 +185,7 @@ router.get(
     const response: ApiResponse<typeof result> = {
       success: true,
       data: result,
+      pagination: createPaginationMeta(total, pagination),
     };
     res.json(response);
   })

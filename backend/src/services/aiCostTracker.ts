@@ -26,12 +26,13 @@
 import { logger } from '../utils/logger.js';
 import { config } from '../config/index.js';
 import { getRedisClient, type RedisLike } from '../middleware/rateLimitStore.js';
+import { recordAIProviderSuccess } from './aiProviderError.js';
 
 const aiCostLogger = logger.createServiceLogger('AICost');
 
 // Token pricing (update when Anthropic changes pricing)
 const PRICING: Record<string, { input: number; output: number }> = {
-  'claude-haiku-4-5-20251001': { input: 0.80 / 1_000_000, output: 4.0 / 1_000_000 },
+  'claude-haiku-4-5-20251001': { input: 1.0 / 1_000_000, output: 5.0 / 1_000_000 },
   'claude-sonnet-4-5-20250929': { input: 3.0 / 1_000_000, output: 15.0 / 1_000_000 },
 };
 
@@ -299,9 +300,34 @@ export async function __resetAISpendForTests(): Promise<void> {
  * fire-and-forget with its own error handling, so a Redis blip here can never
  * throw into the request path or silently break a caller.
  */
+/**
+ * Every model the app is configured to call must have a pricing row, or its
+ * spend is costed at the fallback rate SILENTLY. Returns the ids that have no
+ * row; app.ts logs them at boot and refuses to start in production.
+ */
+export function assertModelPricing(models: readonly string[]): string[] {
+  return [...new Set(models)].filter((m) => !(m in PRICING));
+}
+
+/** Cost of one call at list price. A model with no pricing row is costed at the Sonnet 4.5 rate. */
+export function estimateCostUsd(model: string, inputTokens: number, outputTokens: number): number {
+  const pricing = PRICING[model] || PRICING['claude-sonnet-4-5-20250929'];
+  return inputTokens * pricing.input + outputTokens * pricing.output;
+}
+
 export function trackAIUsage(record: AIUsageInput): void {
-  const pricing = PRICING[record.model] || PRICING['claude-sonnet-4-5-20250929'];
-  const estimatedCostUsd = (record.inputTokens * pricing.input) + (record.outputTokens * pricing.output);
+  // A successful, billed call means the provider is reachable — clear any
+  // sticky billing/auth failure /health is reporting.
+  recordAIProviderSuccess();
+  if (!(record.model in PRICING)) {
+    // Defense in depth behind assertModelPricing: a model can still arrive here
+    // from a response body (`message.model`) rather than config.
+    aiCostLogger.warn('No pricing row for model; costing at the fallback rate', {
+      model: record.model,
+      endpoint: record.endpoint,
+    });
+  }
+  const estimatedCostUsd = estimateCostUsd(record.model, record.inputTokens, record.outputTokens);
 
   void getStore()
     .record(record.userId, estimatedCostUsd)

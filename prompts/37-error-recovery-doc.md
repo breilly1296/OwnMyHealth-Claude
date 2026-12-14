@@ -6,7 +6,7 @@ tags:
   - reference
 type: prompt
 priority: 2
-updated: 2026-06-16
+updated: 2026-09-01
 ---
 
 # Generate ERROR_RECOVERY.md
@@ -80,7 +80,7 @@ Produce `New Project Documents/ERROR_RECOVERY.md` — the **every-error-code pla
 | `FILE_TOO_LARGE` | 413 | "File too large. Maximum upload size is 10MB." | `errorHandler.ts:171` (MulterError `LIMIT_FILE_SIZE`) | Reduce file size | [`API_REFERENCE.md#upload-endpoints`](./API_REFERENCE.md) |
 | `UPLOAD_ERROR` | 400 | "File upload failed. Check the file and try again." | `errorHandler.ts:173` (other MulterError) | Re-check file/field name | [`API_REFERENCE.md#upload-endpoints`](./API_REFERENCE.md) |
 | `CONNECT_FAILED` | 500 | "Could not start the Quest connection flow." | `fhirController.ts:69` (hand-built body code) | Retry; ops: inspect Quest OAuth + `labSyncService` logs | [`RUNBOOK.md`](./RUNBOOK.md) |
-| `EXTERNAL_SERVICE_ERROR` | 502 | "Lab provider: Could not sync lab results…" | `fhirController.ts:201` (`triggerSync` throws `ExternalServiceError('Lab provider', …)`), `:225` (`deleteConnection` throws `ExternalServiceError`) → `errorHandler.ts:98-102` (`ExternalServiceError` → 502). NOTE: there is **no** hand-built `SYNC_FAILED` HTTP code — `SYNC_FAILED` exists only as an audit `operation` string at `labSyncService.ts:423` | Retry; ops: inspect Quest OAuth + `labSyncService` logs, expired tokens, `urlSafety` SSRF rejection | [`RUNBOOK.md`](./RUNBOOK.md) |
+| `EXTERNAL_SERVICE_ERROR` | 502 | "Lab provider: Could not sync lab results…" | `fhirController.ts:201` (`triggerSync` throws `ExternalServiceError('Lab provider', …)`), `:225` (`deleteConnection` throws `ExternalServiceError`) → `errorHandler.ts:98-102` (`ExternalServiceError` → 502). NOTE: there is **no** hand-built `SYNC_FAILED` HTTP code — `SYNC_FAILED` exists only as an audit `operation` string at `labSyncService.ts:363` | Retry; ops: inspect Quest OAuth + `labSyncService` logs, expired tokens, `urlSafety` SSRF rejection | [`RUNBOOK.md`](./RUNBOOK.md) |
 | storage failure | 500 (`INTERNAL_ERROR`) | generic | `storageService.ts:90,145` throw **plain `Error`** (no dedicated code) → falls through to default 500. Flag the absence of a `STORAGE_ERROR` code in Known error drift | [`RUNBOOK.md#incident-playbooks`](./RUNBOOK.md) |
 | ... | ... | ... | ... | ... | ... |
 
@@ -150,13 +150,13 @@ Write three or four end-to-end playbooks, e.g.:
 1. **503 `SERVICE_UNAVAILABLE` with "daily budget reached"** → the `!admission.admitted` branch at `aiSpendGuard.ts:54-67` tripped (NOT `:42`, which is the Redis store-error fail-closed log line); check `AI_DAILY_BUDGET_USD` / `AI_USER_DAILY_BUDGET_USD` and the `aiCostTracker` accumulator. This is the spend circuit breaker, NOT a 429.
 2. **503 with "ANTHROPIC_BAA_ACTIVE…"** → BAA gate at `aiChatController.ts:159` (message `:161`); confirm `ANTHROPIC_BAA_ACTIVE=true` (see memory postmortem on Cloud Run env pinning).
 3. **500 `CONTEXT_ASSEMBLY_FAILED`** → `aiChatController.ts:177`; health-context assembly failed (RLS/decryption) — inspect logs for the wrapped error.
-4. **500 from extraction** → `claudeExtraction.ts:108,181,209,220,251,257,262,267` wrap timeouts / config / parse failures as `InternalServerError`; check `ANTHROPIC_API_KEY` and Anthropic status.
+4. **500 from extraction** → `claudeExtraction.ts:111,181,209,220,251,257,262,267` wrap timeouts / config / parse failures as `InternalServerError`; check `ANTHROPIC_API_KEY` and Anthropic status.
 
 #### Playbook: Quest FHIR lab sync failing
 
 1. **503 `SERVICE_UNAVAILABLE` "Quest FHIR integration is not configured"** → `fhirController.ts:46` (`res.status(503)`, code at `:49`); set `QUEST_FHIR_CLIENT_ID` (+ secret/base/redirect env vars).
 2. **OAuth callback bounce `?error=connection_failed`** → `fhirController.ts:131` (redirect with `error=connection_failed`); token exchange in `labSyncService.handleOAuthCallback` failed — inspect logs.
-3. **502 `EXTERNAL_SERVICE_ERROR`** → `triggerSync` at `fhirController.ts:201` throws `ExternalServiceError('Lab provider', 'Could not sync lab results…')` (and `deleteConnection` at `:225`), mapped to 502 by `errorHandler.ts:98-102`. There is no hand-built `SYNC_FAILED` HTTP code — `SYNC_FAILED` is only an audit `operation` string at `labSyncService.ts:423`. Check `labSyncService` / `loincMapper`, expired OAuth tokens (`LabConnection.refreshTokenEncrypted`), or `urlSafety` SSRF rejection.
+3. **502 `EXTERNAL_SERVICE_ERROR`** → `triggerSync` at `fhirController.ts:201` throws `ExternalServiceError('Lab provider', 'Could not sync lab results…')` (and `deleteConnection` at `:225`), mapped to 502 by `errorHandler.ts:98-102`. There is no hand-built `SYNC_FAILED` HTTP code — `SYNC_FAILED` is only an audit `operation` string at `labSyncService.ts:363`. Check `labSyncService` / `loincMapper`, expired OAuth tokens (`LabConnection.refreshTokenEncrypted`), or `urlSafety` SSRF rejection.
 4. **404 "Connection not found"** → `fhirController.ts:184` (`res.status(404)`) / `:186` (`code: 'NOT_FOUND'`); RLS-scoped `findFirst` returned null for that `connectionId`.
 
 ---
@@ -187,7 +187,7 @@ Before marking anything TBD:
 
 - **Map subclasses → codes**: read `errorHandler.ts` top-to-bottom; the 12 subclass constructors fix `(statusCode, code)`. Also capture the inline maps: `PRISMA_ERROR_MAP`, `JWT_ERROR_MAP`, the `SyntaxError`/`INVALID_JSON` and `MulterError`/`FILE_TOO_LARGE`/`UPLOAD_ERROR` branches.
 - **Find every typed throw site**: `Grep pattern: "throw new \\w+Error\\(|next\\(new \\w+Error\\("` over `backend/src/**` (~187 across 29 non-test files). The bare `AppError` constructor with a literal code is essentially never used — do NOT rely on a `new AppError('CODE'` grep.
-- **Find hand-built error bodies** (newer controllers/middleware): `Grep pattern: "code: '[A-Z_]+'"` and `Grep pattern: "res\\.status\\(\\d\\d\\d\\)"` over `backend/src/**`. This catches `PLAN_LIMIT_EXCEEDED` (`planGating.ts`), `SERVICE_UNAVAILABLE`/`CONTEXT_ASSEMBLY_FAILED` (`aiChatController.ts`, `aiSpendGuard.ts`), and `CONNECT_FAILED`/`NOT_FOUND` (`fhirController.ts`). NOTE: `SYNC_FAILED` is NOT a hand-built HTTP code — FHIR sync/disconnect failures throw `ExternalServiceError` → 502 `EXTERNAL_SERVICE_ERROR` (`fhirController.ts:201,225`); `SYNC_FAILED` exists only as an audit `operation` string (`labSyncService.ts:423`).
+- **Find hand-built error bodies** (newer controllers/middleware): `Grep pattern: "code: '[A-Z_]+'"` and `Grep pattern: "res\\.status\\(\\d\\d\\d\\)"` over `backend/src/**`. This catches `PLAN_LIMIT_EXCEEDED` (`planGating.ts`), `SERVICE_UNAVAILABLE`/`CONTEXT_ASSEMBLY_FAILED` (`aiChatController.ts`, `aiSpendGuard.ts`), and `CONNECT_FAILED`/`NOT_FOUND` (`fhirController.ts`). NOTE: `SYNC_FAILED` is NOT a hand-built HTTP code — FHIR sync/disconnect failures throw `ExternalServiceError` → 502 `EXTERNAL_SERVICE_ERROR` (`fhirController.ts:201,225`); `SYNC_FAILED` exists only as an audit `operation` string (`labSyncService.ts:363`).
 - **Rate-limit codes**: read `rateLimiter.ts` — 8 limiters, each with a distinct `message.error.code`.
 - **Frontend handling**: read `src/services/api/client.ts` (a fetch wrapper); grep `response.status`, the `ERROR_MESSAGES` map, `attemptTokenRefresh`, and `isPlanLimitError`.
 - **Audit events for errors**: `Grep pattern: "logAuth\\(['\"][A-Z_]*FAILED|logAccess.*(FAILED|BLOCKED|DENIED)"` over `backend/src/**` (auth events go through `auditService.logAuth(...)` / `logAccess(...)`, not a flat `auditLog.log`).

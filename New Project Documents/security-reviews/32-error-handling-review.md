@@ -40,7 +40,7 @@ The error pipeline is in strong shape. The central handler collapses all unmappe
   ```
 
 ### F-3 — `config/index.ts` warning/budget diagnostics use `console.warn` / `process.stderr` instead of the structured logger — **Low**
-- **Location:** `backend/src/config/index.ts:69` (`parseBudget` → `console.warn`), and `:389,:409,:471,:513,:516,:519` (`process.stderr.write`)
+- **Location:** `backend/src/config/index.ts:81` (`parseBudget` → `console.warn`), and `:389,:409,:471,:513,:516,:519` (`process.stderr.write`)
 - **Observation:** The config module emits its boot-time diagnostics (invalid AI-budget env, BAA-not-active warnings, missing optional creds, localhost-CORS warning) via `console.warn` / `process.stderr.write` rather than the app's structured `logger`. This is a deliberate, documented choice in two of the cases (avoiding a circular import with the logger, and ensuring the security CORS warning always prints), and these are startup-only — they never run in the request/error path. But it means these messages bypass the logger's PHI-redaction sink and structured-field formatting. None of the strings contain PHI (env-var names, budget values, boolean flags), so there is no leak today.
 - **Impact:** Hygiene only. The error-handling checklist (§9 / cross-ref 31-logging) prefers all server output flow through the redaction-aware logger; raw stderr writes are an audited exception. No exploit.
 - **Fix:** Where the circular-import constraint allows (the `parseBudget` `console.warn` and the optional-credential warnings run after module init), route through `logger.warn`. The two security-critical writes that must run before the logger is safe to import can stay, with a comment (already present at `:467`).
@@ -77,7 +77,7 @@ The error pipeline is in strong shape. The central handler collapses all unmappe
 - [x] `details` attached **only** for `ValidationError` — `errorHandler.ts:156-158` (`if (err instanceof ValidationError) details = err.details;`); nothing else sets `details`.
 - [x] Inline controller error bodies match the shape and carry `success: false`: `aiChatController.ts:156,175`; `fhirController.ts:46,67,184`; `authController.ts:301,325,734,871,987`; `biomarkerController.ts:564,628`; `biomarkerRoutes.ts:157,300,309`; `fileController.ts:293`; `insuranceController.ts:715`. Every one verified by reading the body.
 - [x] No raw error strings / HTML error pages — all error bodies are JSON objects; `notFoundHandler` (`errorHandler.ts:214-216`) routes 404s through the central JSON handler.
-- [x] No `stack` in prod/staging body — `stack` only spread under `config.isDevelopment` (`errorHandler.ts:206`); `isDevelopment` is `!isProduction && !isStaging` (`config/index.ts:36`), so it is false in both prod and staging.
+- [x] No `stack` in prod/staging body — `stack` only spread under `config.isDevelopment` (`errorHandler.ts:206`); `isDevelopment` is `!isProduction && !isStaging` (`config/index.ts:80`), so it is false in both prod and staging.
 - [x] Content-Type is JSON except SSE — AI chat sets `text/event-stream` and signals errors via `{ type: 'error', message }` (`aiChatController.ts:221,337-343`); `compression` filter opts SSE out (`app.ts:207-208`).
 
 ### 3. Stack trace safety
@@ -112,22 +112,22 @@ The error pipeline is in strong shape. The central handler collapses all unmappe
 - [x] Schedulers catch their own rejections — `emailScheduler.runTick` wraps all sub-batches in try/catch (`emailScheduler.ts:438-459`) and is invoked via `void runTick()` (`:465`); `withTickLock` fails open with logging (`:145-160`); `labSyncService` has try/catch at `:292,359,414,459,487`.
 
 ### 7. Validation error output
-- [x] Zod errors → stable `{ field, message, code }[]` via `zodIssueToDetail` (field = `issue.path.join('.')`, code = `issue.code`) — `validation.ts:25-31,254`; carried in `ValidationError.details`, surfaced as 422.
-- [x] Field names are the public API names (`issue.path`), not internal TS names — `validation.ts:26`.
+- [x] Zod errors → stable `{ field, message, code }[]` via `zodIssueToDetail` (field = `issue.path.join('.')`, code = `issue.code`) — `validation.ts:43-49,254`; carried in `ValidationError.details`, surfaced as 422.
+- [x] Field names are the public API names (`issue.path`), not internal TS names — `validation.ts:44`.
 - [x] No PHI value echoed in validation messages — Zod default messages don't echo values; the custom `.refine()` messages audited in `validation.ts` (`'Invalid date format'`, `'Must be a finite number'`, password-strength strings, `'email: at least one field…'`) carry no input value.
-- [x] The exposed Zod `code` is a stable issue label (`too_small`, `invalid_type`, etc.) — safe to expose — `validation.ts:29`.
-- [x] Validation runs before the controller (the `validate(schema, source)` factory is middleware that replaces `req[source]` with parsed+sanitized output via `sanitizeString`/`sanitizeForPrompt`) — `validation.ts:231-262`, applied in route definitions (e.g. `biomarkerRoutes.ts:88,106`).
+- [x] The exposed Zod `code` is a stable issue label (`too_small`, `invalid_type`, etc.) — safe to expose — `validation.ts:47`.
+- [x] Validation runs before the controller (the `validate(schema, source)` factory is middleware that replaces `req[source]` with parsed+sanitized output via `sanitizeString`/`sanitizeForPrompt`) — `validation.ts:190-221`, applied in route definitions (e.g. `biomarkerRoutes.ts:88,106`).
 
 ### 8. Timing attack defense
-- [x] Login message identical for unknown email vs wrong password — both return `'Invalid email or password'` (`authService.ts:1130,1159,1170`; controller `authController.ts:352,361`); `remainingAttempts` is deliberately NOT leaked to the client (`authController.ts:340-352`).
-- [x] Password comparison uses `bcrypt.compare` — `authService.ts:411`; unknown-email path runs `bcrypt.compare(password, TIMING_SAFE_DUMMY_HASH)` to equalize timing (`:1125`).
+- [x] Login message identical for unknown email vs wrong password — both return `'Invalid email or password'` (`authService.ts:1129,1159,1170`; controller `authController.ts:352,361`); `remainingAttempts` is deliberately NOT leaked to the client (`authController.ts:340-352`).
+- [x] Password comparison uses `bcrypt.compare` — `authService.ts:410`; unknown-email path runs `bcrypt.compare(password, TIMING_SAFE_DUMMY_HASH)` to equalize timing (`:1125`).
 - [x] Enumeration endpoints respond identically — `resendVerification` always returns the same generic 200 (`authController.ts:779-793`, L-17); `forgotPassword` (`:800+`) follows the same pattern.
 
 ### 9. Error to logs
 - [x] Every 5xx logged at `error` level — `errorHandler.ts:190-192`.
 - [x] `logData` includes statusCode, code, `req.method`, `req.path`, `req.user?.id`, dev-only `stack` — `errorHandler.ts:178-188`; uses `req.path` (query-stripped), not `originalUrl`. Morgan in prod also strips the query (`app.ts:231-237`).
 - [x] 4xx logged at `warn` only when `config.isDevelopment` (`errorHandler.ts:193-196`) — intentional 404-noise suppression; brute-force-relevant 401/403 captured by the auth/audit layer instead (`authController` `logAuth` calls at `:289,310,334,347,356,377`).
-- [x] Error handler does not log the request body; no controller catch re-logs `req.body` — Grep shows all `req.body` hits are destructuring, except `healthGoalsController.ts:559` which logs `Object.keys(req.body)` (field names only, no values).
+- [x] Error handler does not log the request body; no controller catch re-logs `req.body` — Grep shows all `req.body` hits are destructuring, except `healthGoalsController.ts:523` which logs `Object.keys(req.body)` (field names only, no values).
 - [x] 401/403 logged with context for brute-force detection — `auditService.logAuth('LOGIN_FAILED'…)` records email + reason + IP (via `getClientIp`) — `authController.ts:347-351`.
 
 ### 10. Frontend consumption

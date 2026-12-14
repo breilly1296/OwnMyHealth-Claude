@@ -25,7 +25,6 @@ import type { OnboardingStatus } from '../../services/api';
 import { dashboardLogger } from '../../utils/logger';
 import {
   useModals,
-  useErrorNotification,
   useBiomarkerStats,
   useBiomarkerData,
   useFilteredBiomarkers,
@@ -37,7 +36,7 @@ import { DashboardSidebar } from './DashboardSidebar';
 import { DashboardContent } from './DashboardContent';
 import { CategoryContent } from './CategoryContent';
 import { DashboardModals } from './DashboardModals';
-import { ErrorToast } from '../common/ErrorToast';
+import { useToast } from '../../contexts/ToastContext';
 import { ErrorBoundary } from '../common';
 
 // Lazy-loaded pages (only loaded when navigating to them)
@@ -63,6 +62,7 @@ import { useAuth } from '../../contexts/AuthContext';
 // URL <-> category sync. Maps live in categoryRouting.ts so the sidebar
 // can compute proper link `href` values without duplicating the table.
 import { pathToCategoryMap, categoryToPathMap } from './categoryRouting';
+import { ignoreError } from '../../utils/errorHelpers';
 
 /** Loading fallback for lazy-loaded pages */
 function PageLoadSpinner() {
@@ -93,7 +93,9 @@ interface DashboardProps {
 export function Dashboard({ isDemoMode = false }: DashboardProps) {
   const { user, logout: authLogout } = useAuth();
   const modals = useModals();
-  const errorNotification = useErrorNotification();
+  // Failures surface through the app-wide toast (analysis F7); the hook
+  // reports the ones the API client does not already announce.
+  const { notifyError } = useToast();
 
   // Navigation state — initialize from URL so deep links land on the right
   // page instead of always defaulting to Overview.
@@ -122,7 +124,7 @@ export function Dashboard({ isDemoMode = false }: DashboardProps) {
   } = useBiomarkerData({
     user,
     initialBiomarkers: isDemoMode ? sampleBiomarkers : [],
-    onError: errorNotification.show,
+    onError: notifyError,
   });
 
   // Computed stats
@@ -168,9 +170,10 @@ export function Dashboard({ isDemoMode = false }: DashboardProps) {
             onboardingAutoCompletedRef.current = false;
           });
         }
-      } catch {
+      } catch (err) {
         // Non-fatal — if the check fails, fall through to the normal
         // dashboard rather than trap the user behind a broken wizard.
+        ignoreError(err, 'onboarding status check failed; showing the dashboard instead of the wizard');
       } finally {
         if (!cancelled) setOnboardingChecked(true);
       }
@@ -382,11 +385,6 @@ export function Dashboard({ isDemoMode = false }: DashboardProps) {
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-slate-100 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
       {/* Error Toast */}
-      <ErrorToast
-        message={errorNotification.message}
-        isVisible={errorNotification.isVisible}
-        onDismiss={errorNotification.hide}
-      />
 
       {/* Header */}
       <DashboardHeader

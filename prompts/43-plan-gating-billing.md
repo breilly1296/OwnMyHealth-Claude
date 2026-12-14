@@ -5,7 +5,7 @@ tags:
   - medium
 type: prompt
 priority: 3
-updated: 2026-06-16
+updated: 2026-09-01
 ---
 
 # Plan Gating & Billing-Tier Security Review
@@ -21,7 +21,7 @@ contract. Don't re-audit the AI guard stack here; cross-link instead.
 ## Files to Review
 - `backend/src/middleware/planGating.ts` (the gate — `requirePlanLimit(limitKey)` at `:37` and its alias `requirePlanFeature(feature)` at `:131`; reads the live plan from the DB under RLS at `planGating.ts:66`, applies `planExpiresAt` downgrade at `:73`, **fails CLOSED to FREE on a DB error** (catch block `:76-88`), emits the 403 body at `:90`)
 - `backend/src/config/plans.ts` (tier source of truth — `PlanTier = 'FREE' | 'PRO' | 'TEAM'`, the `PlanLimits` interface, the `PLANS` table, `normalizePlan`, `getPlanLimits`, `isUnlimited`; `price`/`annualPrice` are display-only — comment at `plans.ts:35`)
-- `backend/src/services/usageTracker.ts` (counts usage — `getUserUsage` (one RLS-wrapped txn), `checkPlanLimit`; `NUMERIC_LIMIT_TO_USAGE` map at `:111`; window helpers `startOfTodayUTC`/`startOfMonthUTC`)
+- `backend/src/services/usageTracker.ts` (counts usage — `getUserUsage` (one RLS-wrapped txn), `checkPlanLimit`; `NUMERIC_LIMIT_TO_USAGE` map at `:142`; window helpers `startOfTodayUTC`/`startOfMonthUTC`)
 - `backend/src/routes/planRoutes.ts` (`GET /api/v1/plan` authed tier+usage; `GET /api/v1/plan/available` PUBLIC catalog — no auth)
 - `backend/src/routes/adminRoutes.ts` (`PATCH /users/:id/plan` registered at `:598-599` — the ONLY write path to `users.plan` today; gated by `requireRole('ADMIN')` + `blockDemoAdminAccess` at `:30-31`)
 - `backend/prisma/schema.prisma` (`User.plan String @default("FREE") @db.VarChar(20)` at `:39`, `planExpiresAt` `:40`, `planUpdatedAt` `:41`. NOTE: this is a **VARCHAR, not a Prisma enum** — the `PlanType` enum at `:594` is HMO/PPO/EPO/POS/HDHP for `InsurancePlan.planType`, a different concept)
@@ -72,7 +72,7 @@ contract. Don't re-audit the AI guard stack here; cross-link instead.
   fall back to the JWT plan; the in-code comment notes that trusting the JWT would
   "reopen premium access … FREE limits keep the gate honest" during a transient
   outage.
-- **Usage counting**: `usageTracker.checkPlanLimit` (`:125`) resolves the limit value,
+- **Usage counting**: `usageTracker.checkPlanLimit` (`:156`) resolves the limit value,
   then: boolean features short-circuit (allow/deny, no DB); unlimited (`-1`) numeric
   tiers short-circuit (no count query, `:144`); finite numeric limits call
   `getUserUsage`. Counts come from:
@@ -83,7 +83,7 @@ contract. Don't re-audit the AI guard stack here; cross-link instead.
   - `insurancePlans` → active `insurancePlan` rows (`isActive=true`, no window)
   - `costAnalysisPerMonth` → `costAnalysis` rows since `startOfMonthUTC`
   All counts run inside `withRLSContext(userId)` so a user is counted only on data
-  the RLS policy lets them see (`usageTracker.ts:60`).
+  the RLS policy lets them see (`usageTracker.ts:87`).
 - **Billing reality (the gap)**: there is **no payment processing**. `plans.ts`
   prices never charge anything; no Stripe SDK, webhook handler, or checkout exists in
   the repo (grep `stripe`/`webhook` → only comments/TODOs). `users.plan` is set by
@@ -129,13 +129,13 @@ contract. Don't re-audit the AI guard stack here; cross-link instead.
 - [ ] `normalizePlan` defaults unknown/garbage plan strings to `FREE` (`plans.ts:103`) — confirm an injected/corrupt VARCHAR value cannot escalate (it fails *down*, never *up*). The VARCHAR (vs DB enum) choice means the DB itself does not constrain the value; `normalizePlan` is the only guard.
 
 ### 3. Limit-Counting Correctness & Clock/Reset Semantics
-- [ ] Audit-row counting is correct: `aiChatsPerDay`/`aiGuidancePerDay` count `AuditLog` rows by `resourceType` (`'HealthGuide'` / `'biomarker_ai_guidance'`) + `action='READ'` (`usageTracker.ts:69-91`). Confirm the writer controllers emit exactly these `resourceType` strings (`aiChatController`; the `biomarker_ai_guidance` READ rows are written at `biomarkerRoutes.ts:154`, `:187`, `:284`) — a string drift silently under-counts and lets the limit be exceeded. (Cross-check the same sync warned about in [[27-ai-integration]] §8.)
+- [ ] Audit-row counting is correct: `aiChatsPerDay`/`aiGuidancePerDay` count `AuditLog` rows by `resourceType` (`'HealthGuide'` / `'biomarker_ai_guidance'`) + `action='READ'` (`usageTracker.ts:99-137`). Confirm the writer controllers emit exactly these `resourceType` strings (`aiChatController`; the `biomarker_ai_guidance` READ rows are written at `biomarkerRoutes.ts:154`, `:187`, `:284`) — a string drift silently under-counts and lets the limit be exceeded. (Cross-check the same sync warned about in [[27-ai-integration]] §8.)
 - [ ] Audit-row counting cannot be deflated by failed/blocked calls: confirm a *blocked* AI call (e.g. the BAA gate `GUIDANCE_BLOCKED_NO_BAA` refusal at `biomarkerRoutes.ts:147-149`) writes a different `operation`/`resourceType` so it isn't miscounted as a successful use — and conversely that a *successful* use is always logged so it IS counted.
-- [ ] Window math: `startOfTodayUTC` / `startOfMonthUTC` (`usageTracker.ts:41-50`) define per-day and per-month windows in **UTC**. Confirm this is intended (a user near a UTC day boundary gets the reset at midnight UTC, not local time) and that the same window is used consistently for counting and for the `PlanSection` "today"/"this month" labels (`PlanSection.tsx:29-36`).
+- [ ] Window math: `startOfTodayUTC` / `startOfMonthUTC` (`usageTracker.ts:43-53`) define per-day and per-month windows in **UTC**. Confirm this is intended (a user near a UTC day boundary gets the reset at midnight UTC, not local time) and that the same window is used consistently for counting and for the `PlanSection` "today"/"this month" labels (`PlanSection.tsx:29-36`).
 - [ ] Clock-manipulation resistance: the window is computed server-side from `new Date()` (`usageTracker.ts`), not from any client-supplied timestamp — confirm no request field influences the count window, so a user cannot reset their daily/monthly quota by manipulating their clock or request body.
-- [ ] KNOWN GAP — unlimited tiers (`-1`) skip the count query entirely (`checkPlanLimit` short-circuits at `usageTracker.ts:144`), so a PRO/TEAM user has **no per-request cap** on AI endpoints. The only bound on an unlimited tier is the **dollar budget** in `aiSpendGuard` (`AI_DAILY_BUDGET_USD` / `AI_USER_DAILY_BUDGET_USD`, 503 on breach). Confirm every AI route that allows an unlimited tier also carries `aiSpendGuard` BEFORE the handler — otherwise an unlimited account is unbounded. Cross-link [[42-ai-cost-control]].
-- [ ] `getUserUsage` runs all counts in one `withRLSContext` transaction (`usageTracker.ts:60`) so the numbers are mutually consistent and RLS-scoped — confirm it never falls back to a bare `prisma.*` call (which would miss `SET LOCAL app.current_user_id` and return zero rows under the NOBYPASSRLS role, *under-counting to zero and disabling the limit*). Same RLS-context trap flagged in `CLAUDE.md`.
-- [ ] Off-by-one: the check is `allowed: current < limitValue` (`usageTracker.ts:153`) — confirm this is the intended boundary (the Nth use is allowed, the N+1th is blocked) and matches the message `(${current}/${limit})` shown to the user.
+- [ ] KNOWN GAP — unlimited tiers (`-1`) skip the count query entirely (`checkPlanLimit` short-circuits at `usageTracker.ts:175-176`), so a PRO/TEAM user has **no per-request cap** on AI endpoints. The only bound on an unlimited tier is the **dollar budget** in `aiSpendGuard` (`AI_DAILY_BUDGET_USD` / `AI_USER_DAILY_BUDGET_USD`, 503 on breach). Confirm every AI route that allows an unlimited tier also carries `aiSpendGuard` BEFORE the handler — otherwise an unlimited account is unbounded. Cross-link [[42-ai-cost-control]].
+- [ ] `getUserUsage` runs all counts in one `withRLSContext` transaction (`usageTracker.ts:87`) so the numbers are mutually consistent and RLS-scoped — confirm it never falls back to a bare `prisma.*` call (which would miss `SET LOCAL app.current_user_id` and return zero rows under the NOBYPASSRLS role, *under-counting to zero and disabling the limit*). Same RLS-context trap flagged in `CLAUDE.md`.
+- [ ] Off-by-one: the check is `allowed: current < limitValue` (`usageTracker.ts:204`) — confirm this is the intended boundary (the Nth use is allowed, the N+1th is blocked) and matches the message `(${current}/${limit})` shown to the user.
 - [ ] The gate's pre-check vs the action: the limit is checked in middleware *before* the action runs, and the usage row (audit log / DB row) is written *during/after* the action. Confirm there's no double-counting and no race where two concurrent requests both pass the `current < limit` check (TOCTOU) — assess whether the limit can be exceeded by N concurrent requests.
 
 ### 4. Billing Path / Realized-Revenue Gap (KNOWN GAP — do not soften)
@@ -153,7 +153,7 @@ contract. Don't re-audit the AI guard stack here; cross-link instead.
 - [ ] The "Upgrade" CTA is honest about the unwired billing path: `PlanSection.tsx:163` shows "Upgrades are not available yet. Contact us…" rather than dead-ending in a broken checkout. Confirm no UI element implies a working purchase flow.
 
 ### 6. Demo Accounts & Feature-Flag Alignment
-- [ ] Demo vs plan interaction: AI routes stack `blockDemoAI` alongside the plan gate (e.g. `aiRoutes.ts:33-34`). Confirm `blockDemoAI` (`demoProtection.ts:164`) returns **403 ForbiddenError** for the demo account *independently* of plan — a demo account must be blocked from AI even if its `plan` column were elevated, and the demo block is a hard 403 (not a separate quota). Confirm ordering doesn't matter for the outcome (either guard refusing is sufficient).
+- [ ] Demo vs plan interaction: AI routes stack `blockDemoAI` alongside the plan gate (e.g. `aiRoutes.ts:33-34`). Confirm `blockDemoAI` (`demoProtection.ts:81`) returns **403 ForbiddenError** for the demo account *independently* of plan — a demo account must be blocked from AI even if its `plan` column were elevated, and the demo block is a hard 403 (not a separate quota). Confirm ordering doesn't matter for the outcome (either guard refusing is sufficient).
 - [ ] Feature flags in `plans.ts` align with what routes actually gate: `questFhirIntegration` (`plans.ts:28`) is enforced at `fhirRoutes.ts:34,59` ✔; `healthProfile` (`plans.ts:25`) at `settingsRoutes.ts:80` ✔. Confirm the FHIR feature flag and the route gate use the same key, and cross-link [[41-fhir-lab-integration]] for the lab-connection specifics. Confirm the §1 reconciliations hold: the numeric limits `insurancePlans` and `maxBiomarkers` are NOW enforced (middleware + in-handler M12/M13 gates), and `providerSharing` is `true` on all tiers and deliberately ungated (a patient right, like `dataExport`) — neither is an enforcement gap anymore.
 - [ ] `dataExport` is `true` on every tier by design (`plans.ts:60`, comment: "HIPAA requires this regardless of plan") — confirm the export route (`settingsRoutes.ts:86`) is correctly NOT gated, so a downgraded user can still exercise their HIPAA right of access (see [[29-data-portability]]). This is a *correct* absence of a gate, not a gap.
 - [ ] `healthProfile` GET is intentionally ungated (`settingsRoutes.ts:66`) while PATCH is gated (`:76`) — confirm a downgraded user can still read/export what they previously saved but cannot write new profile data, matching the comment at `settingsRoutes.ts:74`.

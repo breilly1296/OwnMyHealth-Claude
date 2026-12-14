@@ -34,6 +34,7 @@ import InsurancePlanCard from './InsurancePlanCard';
 import { formatCurrency } from './planFormatters';
 import InsuranceStatsGrid from './InsuranceStatsGrid';
 import InsuranceLearnTab from './InsuranceLearnTab';
+import { ignoreError } from '../../utils/errorHelpers';
 
 interface InsuranceHubProps {
   insurancePlans: InsurancePlan[];
@@ -218,8 +219,8 @@ export default function InsuranceHub({
       await onDeletePlan(deleteConfirmPlan.id);
       setDeleteConfirmPlan(null);
       setSuccessMessage('Plan deleted');
-    } catch {
-      // Error already handled by parent
+    } catch (err) {
+      ignoreError(err, 'plan deletion error is rendered by the parent');
     } finally {
       setIsDeleting(false);
     }

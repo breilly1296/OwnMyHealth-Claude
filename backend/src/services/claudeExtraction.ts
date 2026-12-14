@@ -9,13 +9,19 @@
  */
 
 import { logger } from '../utils/logger.js';
-import { InternalServerError, ValidationError } from '../middleware/errorHandler.js';
+import { AppError, InternalServerError, ValidationError } from '../middleware/errorHandler.js';
 import { delimitDocumentForPrompt } from '../middleware/validation.js';
-import { redactPHI, stripPHIFromText } from '../utils/phiRedaction.js';
+import { redactPHI, stripPHIFromStrings } from '../utils/phiRedaction.js';
+import { extractCollectionDate, toIsoDateOnly } from '../utils/labReportDate.js';
 import { trackAIUsage } from './aiCostTracker.js';
 import { extractTextFromPDF } from './pdfTextExtraction.js';
 import { getAnthropicClient } from './anthropicClient.js';
 import { config } from '../config/index.js';
+import {
+  AIProviderError,
+  classifyAIProviderError,
+  recordAIProviderFailure,
+} from './aiProviderError.js';
 
 // Create extraction-specific logger
 const extractionLogger = logger.createServiceLogger('ClaudeExtraction');
@@ -68,7 +74,9 @@ IMPORTANT INSTRUCTIONS:
 5. Include the unit exactly as shown in the report
 6. Set isAbnormal to true if the value is flagged as High (H) or Low (L)
 7. Include referenceRange if available
-8. Extract the lab/collection date in ISO format (YYYY-MM-DD)
+8. Extract the lab/collection date in ISO format (YYYY-MM-DD) only if it is
+   printed in the text. Dates are usually redacted as [DATE_REDACTED]; if so,
+   or if no date is shown, omit labDate. Never guess a date.
 9. Extract the lab name (e.g., "Quest Diagnostics", "LabCorp")
 10. All patient identifiers have been redacted from the input. Do NOT attempt
     to infer, reconstruct, or include any patient name, DOB, MRN, address,
@@ -132,6 +140,10 @@ export async function extractBiomarkersWithClaude(
       );
     }
 
+    // The collection date is read here, from the unredacted text, because
+    // Stage B redacts every MM/DD/YYYY date and the model never sees it.
+    const collectionDate = extractCollectionDate(extracted.text);
+
     // Stage B — redact PHI from the extracted text before it goes anywhere.
     const { text: redactedText, firedPatterns } = redactPHI(extracted.text);
 
@@ -144,11 +156,11 @@ export async function extractBiomarkersWithClaude(
     // Stage C — call Claude with the PHI-redacted text. No document block,
     // no base64 PDF — the text-only path is the only path.
     extractionLogger.info('Sending PHI-redacted text to Claude', {
-      model: 'claude-haiku-4-5-20251001',
+      model: config.ai.models.labExtraction,
       redactedLength: redactedText.length,
     });
     const response = await client.messages.create({
-      model: 'claude-haiku-4-5-20251001',
+      model: config.ai.models.labExtraction,
       max_tokens: 8192,
       messages: [
         {
@@ -181,8 +193,10 @@ export async function extractBiomarkersWithClaude(
       throw new InternalServerError('Claude returned no text content');
     }
 
-    // Strip any PHI that Claude may have included in its response
-    const responseText = stripPHIFromText(textContent.text);
+    // Parse first, then scrub PHI from the parsed strings (below). Scrubbing
+    // the raw JSON text turned 5-digit values into [ZIP_REDACTED] and broke
+    // the parse.
+    const responseText = textContent.text;
     extractionLogger.info('Received Claude response', {
       responseLength: responseText.length,
       processingTimeMs,
@@ -211,7 +225,8 @@ export async function extractBiomarkersWithClaude(
 
     let result: ClaudeExtractionResult;
     try {
-      result = JSON.parse(jsonMatch[0]);
+      // Defense in depth: strip any PHI Claude may have echoed into a string.
+      result = stripPHIFromStrings(JSON.parse(jsonMatch[0]) as ClaudeExtractionResult);
     } catch (parseError) {
       extractionLogger.error('Failed to parse Claude JSON response', {
         parseError: parseError instanceof Error ? parseError.message : 'Unknown',
@@ -225,6 +240,11 @@ export async function extractBiomarkersWithClaude(
       result.biomarkers = [];
     }
 
+    // The report's own labelled date wins; the model's is kept only as a real
+    // YYYY-MM-DD (it can only have read one the redactor left, e.g. "Jan 15, 2026").
+    const modelDate = toIsoDateOnly(result.labDate);
+    result.labDate = collectionDate ?? modelDate;
+
     // Filter out any invalid biomarkers
     result.biomarkers = result.biomarkers.filter((b) => {
       if (!b.name || typeof b.value !== 'number' || isNaN(b.value)) {
@@ -236,39 +256,25 @@ export async function extractBiomarkersWithClaude(
 
     extractionLogger.info('Claude extraction complete', {
       biomarkersFound: result.biomarkers.length,
-      labDate: result.labDate,
+      // The date itself is PHI; log only where it came from.
+      labDateSource: collectionDate ? 'report' : modelDate ? 'model' : 'none',
       labName: result.labName,
       processingTimeMs,
     });
 
     return result;
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-
-    // Handle timeout errors
-    if (error instanceof Error && (error.name === 'APIConnectionTimeoutError' || errorMessage.includes('timed out'))) {
-      extractionLogger.error('Anthropic API request timed out', { errorMessage });
-      throw new InternalServerError('AI extraction service timed out. Please try again.');
-    }
-
-    // Handle specific Anthropic API errors
-    if (errorMessage.includes('401') || errorMessage.includes('authentication')) {
-      extractionLogger.error('Anthropic API authentication failed', { errorMessage });
-      throw new InternalServerError('AI extraction service not properly configured');
-    }
-
-    if (errorMessage.includes('rate_limit') || errorMessage.includes('429')) {
-      extractionLogger.error('Anthropic API rate limited', { errorMessage });
-      throw new InternalServerError('AI extraction service temporarily unavailable. Please try again.');
-    }
-
-    if (errorMessage.includes('overloaded') || errorMessage.includes('503')) {
-      extractionLogger.error('Anthropic API overloaded', { errorMessage });
-      throw new InternalServerError('AI extraction service busy. Please try again in a moment.');
-    }
-
-    extractionLogger.error('Claude extraction failed', { errorMessage });
-    throw error;
+    // Our own typed errors (parse/validation failures above) pass through
+    // untouched; everything else came from the provider and is classified so
+    // the client sees a stable code and /health learns about the outage.
+    if (error instanceof AppError) throw error;
+    const providerClass = classifyAIProviderError(error);
+    recordAIProviderFailure(providerClass);
+    extractionLogger.error('Claude extraction failed', {
+      providerClass,
+      errorMessage: error instanceof Error ? error.message : 'Unknown error',
+    });
+    throw new AIProviderError(providerClass, error);
   }
 }
 

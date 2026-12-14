@@ -1,6 +1,22 @@
 # TROUBLESHOOTING.md — Symptom-First Catalog
 
-> Generated from live code at HEAD `fb2cd32` (2026-06-15). Every non-trivial claim cites `file:line`. See the [Prompt drift log](#prompt-drift-log) at the end for places the generating prompt disagreed with the code.
+> **Code state:** `master` @ `12b45ae` · **Refreshed:** 2026-08-01 (previous: `fb2cd32`, 2026-06-15)
+> **Posture:** sandbox — no GCP (billing disabled ~2026-07-12; no deployment target, founder/test data only), declared 2026-07-14. See [`OPEN_FINDINGS.md` §Posture](./OPEN_FINDINGS.md). Symptoms tied to Cloud Run, Cloud SQL, or GCS describe the launch stack and cannot occur today.
+>
+> **Two new entries worth reading first:**
+>
+> **"Every token refresh returns 401 and users are logged out of all devices"** — this was **OF-22**,
+> fixed 2026-07-12. `sessions` had no RLS UPDATE policy, and PostgreSQL applies UPDATE-policy checks to
+> `SELECT ... FOR UPDATE` row locks, so the rotation lock matched zero rows under a NOBYPASSRLS role —
+> and the missing row was then misread as token **reuse**, firing a full family revoke. **It reproduced
+> only under the production DB role**; dev and staging connect as BYPASSRLS. If you see this symptom
+> again after adding a table or policy, check for a missing UPDATE policy before anything else
+> (`20260712_add_sessions_update_policy`, `rls.test.ts:541`).
+>
+> **"File upload fails with `Local storage backend requires a valid PHI_ENCRYPTION_KEY`"** — expected
+> under `STORAGE_BACKEND=local` (the development default since OF-23) when `PHI_ENCRYPTION_KEY` is unset
+> or malformed. The app deliberately still boots; only storage calls fail, with that message
+> (`localBackend.ts:44-55`). Set a valid 64-hex-char key. Generated from live code. Every non-trivial claim cites `file:line`. See the [Prompt drift log](#prompt-drift-log) at the end for places the generating prompt disagreed with the code.
 
 ---
 
@@ -35,7 +51,7 @@ res.status(statusCode).json(response);
 | Stuck on login / 401 loop | [Login fails / 401 loop](#decision-tree-login-fails--401-loop) |
 | Data disappears after page refresh | [Data disappears on refresh](#data-disappears-after-page-refresh) |
 | A previously-working token suddenly 401s | [Access token suddenly rejected (cross-instance revocation)](#access-token-suddenly-rejected-cross-instance-revocation) |
-| Idle for ~15 min, bounced to login | [Idle auto-logoff](#idle-auto-logoff-hipaa-§164312a2iii) |
+| Idle for ~15 min, bounced to login | [Idle auto-logoff](#idle-auto-logoff-hipaa-164312a2iii) |
 | Mutation returns 403 `CSRF_TOKEN_*` | [CSRF symptoms](#csrf-symptoms) |
 | Upload returns 500 / extraction empty | [Upload 500 / empty extraction](#decision-tree-upload-500--empty-extraction) |
 | Query returns fewer rows than expected | [RLS mystery](#decision-tree-rls-mystery-fewer-rows-than-expected) |
@@ -102,7 +118,7 @@ Upload of a lab PDF / SBC returns 500 or "no biomarkers found"
             │                   regression history: pdf-parse must be v1.x
             │                   (commit 254e2ec / 154e52e)
             └── scanned/image ──▶ Document AI OCR (ocrService.processDocument
-                                  ocrService.ts:300); multi-line table parsing
+                                  ocrService.ts:301); multi-line table parsing
                                   fixed in commit f62796f / f0eff7a
 ```
 
@@ -235,7 +251,7 @@ if (await isAccessTokenStale(decoded.id, decoded.iat, decoded.jti)) {
 **Root cause**: this app uses a **stateless double-submit cookie** — there is no server-side CSRF secret. The `csrf_token` cookie is JS-readable (`httpOnly:false`, per the auth/session fact digest, `csrf.ts:43`); the client must echo it in the `X-CSRF-Token` header. `validateCsrfToken` requires `header === cookie`, compared constant-time (`csrf.ts:172-183`). The client attaches it for all mutations:
 
 ```ts
-// Source: src/services/api/client.ts:243-253
+// Source: src/services/api/client.ts:316-326
 const method = (options.method || 'GET').toUpperCase();
 if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
   const csrfToken = getCsrfToken();
@@ -254,7 +270,7 @@ if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
 | Cookie name mismatch | `getCsrfToken()` returns `''`; header omitted | The cookie is named exactly `csrf_token`; the regex is anchored to a cookie-name boundary so `xsrf_csrf_token`/`notcsrf_token` can't satisfy it (`client.ts:120-127`). Re-read the cookie. |
 | `/auth/refresh` 403 → forced logout | refresh recovery fails | `/auth/refresh` is **no longer CSRF-exempt** (post-2026-06); the SPA must double-submit on refresh. The raw recovery fetch attaches the header (`client.ts:149-159`). |
 | Upload route 403 | upload mutation rejected | **Upload routes are no longer CSRF-exempt** (per auth/session fact digest, `csrf.ts:147-152`). The upload client must send the header. |
-| Cross-domain cookie not set | cookie missing entirely | Cookie `SameSite`/`Secure`/`domain` resolution — see commits `8db4317`, `50d7426`, `b06756d`. With `COOKIE_DOMAIN` set, `SameSite=None` + `Secure` are forced (`config/index.ts:88-95`). |
+| Cross-domain cookie not set | cookie missing entirely | Cookie `SameSite`/`Secure`/`domain` resolution — see commits `8db4317`, `50d7426`, `b06756d`. With `COOKIE_DOMAIN` set, `SameSite=None` + `Secure` are forced (`config/index.ts:81-81`). |
 | Dev disable flag | n/a in prod | `DISABLE_CSRF=true` skips CSRF **only** when `config.isDevelopment` (`csrf.ts:159`, `app.ts:215`). It is ignored in prod. |
 
 **Cross-link**: [`ERROR_RECOVERY.md` → `CSRF_TOKEN_INVALID` / `CSRF_TOKEN_MISSING`](./ERROR_RECOVERY.md).
@@ -328,10 +344,10 @@ A failed migration no longer crash-loops the running service — it fails the **
 CMD ["node", "dist/app.js"]
 ```
 
-The deploy runs `prisma migrate deploy` as a dedicated Cloud Run **job** (`ownmyhealth-migrate`, `deploy.yml:43`) AFTER the image push and BEFORE the no-traffic revision is staged. `--max-retries 0` means a failed migration is **not** auto-retried — a human looks at it (`deploy.yml:139-150`). The separate `jobs execute --wait` exits nonzero on failure, which is what fails the workflow step (`deploy.yml:158-161`).
+The deploy runs `prisma migrate deploy` as a dedicated Cloud Run **job** (`ownmyhealth-migrate`, `deploy.yml:47`) AFTER the image push and BEFORE the no-traffic revision is staged. `--max-retries 0` means a failed migration is **not** auto-retried — a human looks at it (`deploy.yml:143-154`). The separate `jobs execute --wait` exits nonzero on failure, which is what fails the workflow step (`deploy.yml:162-165`).
 
 ```yaml
-# Source: .github/workflows/deploy.yml:139-161
+# Source: .github/workflows/deploy.yml:143-165
 gcloud run jobs deploy ${{ env.MIGRATE_JOB }} \
   --image "$IMAGE" \
   ...
@@ -344,9 +360,9 @@ gcloud run jobs execute ${{ env.MIGRATE_JOB }} \
   --region "${{ env.REGION }}" --project "${{ env.PROJECT_ID }}" --wait
 ```
 
-The deploy is also gated on the full CI suite (`deploy.yml:66` `needs: ci`), so a red CI never reaches the migrate step.
+The deploy is also gated on the full CI suite (`deploy.yml:70` `needs: ci`), so a red CI never reaches the migrate step.
 
-**Diagnose**: read the migrate-job execution logs (it runs as the service's runtime SA, `deploy.yml:125-134`):
+**Diagnose**: read the migrate-job execution logs (it runs as the service's runtime SA, `deploy.yml:129-138`):
 
 ```bash
 gcloud run jobs executions list --job=ownmyhealth-migrate --region=us-central1 --project=<project-id> --limit=5
@@ -355,7 +371,7 @@ gcloud logging read 'resource.type="cloud_run_job" resource.labels.job_name="own
 
 **Fix**: fix the migration (or DB state), push; the workflow re-runs the job. The old `migrate && node` boot CMD that bricked container starts (and caused the 10-day silent outage resolved 2026-06-12) was removed.
 
-**Files**: `backend/Dockerfile:86-93`; `.github/workflows/deploy.yml:43, 66, 106-161`.
+**Files**: `backend/Dockerfile:86-93`; `.github/workflows/deploy.yml:47, 66, 106-161`.
 
 **Cross-link**: [`RUNBOOK.md`](./RUNBOOK.md), [`ERROR_RECOVERY.md` → `DATABASE_ERROR`](./ERROR_RECOVERY.md).
 
@@ -366,7 +382,7 @@ gcloud logging read 'resource.type="cloud_run_job" resource.labels.job_name="own
 **Root cause**: this service promotes traffic with **explicit named revisions**, not `--to-latest`:
 
 ```yaml
-# Source: .github/workflows/deploy.yml:244-274
+# Source: .github/workflows/deploy.yml:248-278
 # Shift 100% traffic to the new revision. Uses explicit --to-revisions
 # (not --to-latest) so rollback is a deterministic, named-revision op.
 gcloud run services update-traffic ${{ env.SERVICE }} \
@@ -391,13 +407,13 @@ gcloud run services update-traffic <service> --region=us-central1 --to-latest
 gcloud run services update-traffic <service> --region=us-central1 --to-revisions=<NEW_REV>=100
 ```
 
-**Full postmortem**: TBD (external: the `cloud-run-env-update-pinning.md` postmortem and the 2026-04-17 `ANTHROPIC_BAA_ACTIVE` flip narrative live in project memory, not in-repo — resolve via the maintainer's Claude project-memory store). The in-repo evidence is the explicit `--to-revisions` promotion at `deploy.yml:244-274`.
+**Full postmortem**: TBD (external: the `cloud-run-env-update-pinning.md` postmortem and the 2026-04-17 `ANTHROPIC_BAA_ACTIVE` flip narrative live in project memory, not in-repo — resolve via the maintainer's Claude project-memory store). The in-repo evidence is the explicit `--to-revisions` promotion at `deploy.yml:248-278`.
 
-**Files**: `.github/workflows/deploy.yml:244-274`.
+**Files**: `.github/workflows/deploy.yml:248-278`.
 
 ### Docker build failure
 
-**Symptom**: `deploy.yml` red at "Build and push" (`deploy.yml:100-104`). The image is built from `backend/Dockerfile` on Node 22-alpine (digest-pinned). Read the build log; common causes are TypeScript compile errors (run `npm run build` in `backend/` locally) and a stale lockfile. **Cross-link**: [`LOCAL_DEV.md`](./LOCAL_DEV.md).
+**Symptom**: `deploy.yml` red at "Build and push" (`deploy.yml:104-108`). The image is built from `backend/Dockerfile` on Node 22-alpine (digest-pinned). Read the build log; common causes are TypeScript compile errors (run `npm run build` in `backend/` locally) and a stale lockfile. **Cross-link**: [`LOCAL_DEV.md`](./LOCAL_DEV.md).
 
 ---
 
@@ -469,7 +485,7 @@ gcloud logging read 'resource.type="cloud_run_revision" severity>=ERROR' --limit
 **Root cause / the canonical guard**: the **sole** redaction utility is `backend/src/utils/phiRedaction.ts`. It exports `stripPHIFromText` (`:86`) and `redactPHI` (`:97`); `redactPHI` returns both the scrubbed text and the list of pattern categories that fired, so you can log *that an SSN was stripped* without logging the SSN:
 
 ```ts
-// Source: backend/src/utils/phiRedaction.ts:97-109
+// Source: backend/src/utils/phiRedaction.ts:118-130
 export function redactPHI(text: string): { text: string; firedPatterns: string[] } {
   const firedPatterns: string[] = [];
   let result = text;
@@ -486,7 +502,7 @@ There is **no** `pdfRedaction.ts` — it (and `redactPatientBanner`) was deleted
 
 **Fix**: route the offending string through `redactPHI`/`stripPHIFromText` before logging; for AI calls, pass redacted text. Confirm no raw `console.log` of request bodies remains.
 
-**Files**: `backend/src/utils/phiRedaction.ts:86-110`.
+**Files**: `backend/src/utils/phiRedaction.ts:87-131`.
 
 **Cross-link**: [`PHI_TAXONOMY.md`](./PHI_TAXONOMY.md) (doc pending — see prompt `./21-phi-taxonomy.md` if not produced this run).
 
@@ -501,10 +517,10 @@ There is **no** `pdfRedaction.ts` — it (and `redactPatientBanner`) was deleted
 | Path | Service | Known regression / fix |
 |---|---|---|
 | Digital PDF text | `pdfParser.ts` (pdf-parse) | pdf-parse **must be v1.x** with the correct import path — commits `254e2ec`, `154e52e` (and the `pdf-parse-v2` Dependabot trap is held closed per project memory). |
-| Scanned / image PDF | Document AI OCR, `ocrService.processDocument` (`ocrService.ts:300`) | Multi-line table extraction fixed in `f62796f` / `f0eff7a`; newline-spanning extraction in `56fd294`. |
-| Claude structured extraction | `claudeExtraction.ts:150`, `sbcExtraction.ts:808` | `max_tokens` capped to a valid limit (`e029127`); use of extracted `labDate` for the measurement date (`36b7306`). |
+| Scanned / image PDF | Document AI OCR, `ocrService.processDocument` (`ocrService.ts:301`) | Multi-line table extraction fixed in `f62796f` / `f0eff7a`; newline-spanning extraction in `56fd294`. |
+| Claude structured extraction | `claudeExtraction.ts:157`, `sbcExtraction.ts:808` | `max_tokens` capped to a valid limit (`e029127`); use of extracted `labDate` for the measurement date (`36b7306`). |
 
-**Document AI dollar cost is NOT metered**: `ocrService.processDocument` (`ocrService.ts:300`) has **no** `trackAIUsage` call — Document AI spend does **not** accrue against `AI_DAILY_BUDGET_USD`. OCR is bounded only by the `pdfUploadsPerMonth` plan quota and the `aiLimiter` rate limit, not by dollars (per AI-cost fact digest). So a flood of OCR uploads will **not** trip the spend cap — if you expected a 503 and got 429/403 instead, this is why.
+**Document AI dollar cost is NOT metered**: `ocrService.processDocument` (`ocrService.ts:301`) has **no** `trackAIUsage` call — Document AI spend does **not** accrue against `AI_DAILY_BUDGET_USD`. OCR is bounded only by the `pdfUploadsPerMonth` plan quota and the `aiLimiter` rate limit, not by dollars (per AI-cost fact digest). So a flood of OCR uploads will **not** trip the spend cap — if you expected a 503 and got 429/403 instead, this is why.
 
 **Biomarkers vanish after extraction**: a separate historical bug where pagination dropped freshly-added rows — fixed in commit `080ad8e` ("fix: prevent biomarkers from disappearing due to pagination"). The lab upload modal is also kept open after extraction to show results (`45cef63`).
 
@@ -575,7 +591,7 @@ if (target.protocol === 'http:' && !isPrivateOrLoopbackHost(host)) {
 }
 ```
 
-This is **intentional** — the patient Bearer token and OAuth client_secret are attached to these URLs. The cloud metadata IP `169.254.169.254` is explicitly blocked (`urlSafety.ts:39`). **Fix**: if a *legitimate* separate auth host is being rejected, add it to `QUEST_FHIR_AUTH_HOSTS` (per env-vars fact digest, `config/index.ts:280`); do not loosen the guard.
+This is **intentional** — the patient Bearer token and OAuth client_secret are attached to these URLs. The cloud metadata IP `169.254.169.254` is explicitly blocked (`urlSafety.ts:39`). **Fix**: if a *legitimate* separate auth host is being rejected, add it to `QUEST_FHIR_AUTH_HOSTS` (per env-vars fact digest, `config/index.ts:254`); do not loosen the guard.
 
 **Symptom B — expired OAuth token**: sync fails or the connection flips to `syncStatus = error` with a token/refresh failure (not a host error). **Root cause**: the encrypted `accessTokenEncrypted`/`refreshTokenEncrypted` on the `LabConnection` row expired and refresh failed. Sync auto-refreshes when the token is within 60s of expiry (per FHIR fact digest, `labSyncService.ts:230-254`); if the provider rotated/revoked the refresh token, re-consent is required.
 
@@ -676,9 +692,12 @@ echo "$VITE_API_URL"
 
 ## Prompt drift log
 
-- `./18-troubleshooting-doc.md` (line 44) cites `phiRedaction.ts` exports as `stripPHIFromText :86` and `redactPHI :97` — **confirmed exact** at `backend/src/utils/phiRedaction.ts:86,97`. No drift.
+
+> **These entries are a historical record of the 2026-06-16 generation run (HEAD `fb2cd32`), not a description of the current repo.** They were written to log where the *generating prompt* disagreed with the code at that time. Several cite counts that have since moved — as of the 2026-08-01 refresh the live figures are **34 migrations**, **66 backend / 33 frontend / 6 e2e tests**, **75 `.tsx` across 15 dirs**, **19 API modules**, **5 workflows**. Where an entry below conflicts with the body of this document, **the body is current and this log is not**. The prompt-side corrections were applied in `prompts/_drift-audit-2026-08-01.md`.
+
+- `./18-troubleshooting-doc.md` (line 44) cites `phiRedaction.ts` exports as `stripPHIFromText :86` and `redactPHI :97` — **confirmed exact** at `backend/src/utils/phiRedaction.ts:87,97`. No drift.
 - `./18-troubleshooting-doc.md` (line 60) cites `isAccessTokenStale` enforcement at `backend/src/middleware/auth.ts:106-108` — **confirmed exact**. No drift.
 - `./18-troubleshooting-doc.md` (line 62) cites `assertRLSForced()` "runs at startup in `database.ts:270` (called :193)". The call site `:193` is **confirmed exact** (`await assertRLSForced();` at `database.ts:193`); the function definition begins at `database.ts:270` (`async function assertRLSForced()`), also **confirmed**. No drift.
 - `./18-troubleshooting-doc.md` (line 63) cites the Dockerfile `CMD` at `backend/Dockerfile:86,93`. The explanatory comment begins at `:86` and the `CMD ["node","dist/app.js"]` is at `:93` — **confirmed exact**. No drift.
 - `CLAUDE.md` is stale relative to the code this doc cites: its "Project Structure" lists 10 controllers / 8 middleware / 13 route files and an `uploadController.ts` that no longer exists (upload handlers now live under `backend/src/controllers/upload/`); it omits `tokens_valid_after`, `revoked_access_tokens`, `requireBearerAuth`, `aiSpendGuard`, `planGating`, the migrate-as-Cloud-Run-job split, and FORCE RLS. The PHI section in `CLAUDE.md` still claims `Biomarker.unit` and `InsurancePlan.planName/insurerName/benefits` are encrypted — they are not (no `*Encrypted` columns; not in `PHI_FIELDS`). This doc uses the live code, not `CLAUDE.md`.
-- The Cloud Run env-update **pinning postmortem** and the **Next.js SWC ARM64** patch detail are not in this repo (they live in project memory). They are marked `TBD (external: …)` with the in-repo evidence (`deploy.yml:244-274` for pinning; the Vite-not-Next.js note for ARM64) cited inline, rather than fabricated.
+- The Cloud Run env-update **pinning postmortem** and the **Next.js SWC ARM64** patch detail are not in this repo (they live in project memory). They are marked `TBD (external: …)` with the in-repo evidence (`deploy.yml:248-278` for pinning; the Vite-not-Next.js note for ARM64) cited inline, rather than fabricated.

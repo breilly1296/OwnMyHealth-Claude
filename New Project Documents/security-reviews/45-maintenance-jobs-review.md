@@ -1,5 +1,31 @@
 # Maintenance Jobs (One-Shot PHI Backfills / Data Migrations) Review — 2026-06-16
 
+> **Reconciled 2026-08-01 — not re-run.** The reviewed job code is unchanged; `maintenance.yml` moved
+> only via the SHA-pinned actions bump (`a5b38a5`). What changed is the governance and one new finding:
+>
+> - **Posture:** sandbox — no GCP, no deployment target (declared 2026-07-14). See
+>   [OPEN_FINDINGS.md §Posture](../OPEN_FINDINGS.md). **These jobs cannot currently run**: the
+>   `ownmyhealth-maintenance` Cloud Run job has no target since billing was disabled ~2026-07-12.
+>   Severities below were assigned assuming a live fleet; re-read them as launch-blocking, not current.
+> - **Ledger:** [OPEN_FINDINGS.md](../OPEN_FINDINGS.md) owns severity. This document does not.
+> - **F-2 (no `environment:`/approval gate on a fleet-wide `apply=true` PHI rewrite)** is the finding
+>   most changed by posture: there is no fleet and no target, so it is dormant — but it remains a hard
+>   launch prerequisite and is *more* important now, because the next `apply=true` run will happen
+>   against a freshly-restored stack by someone reconstructing context.
+>
+> **New finding not in this review — added to the ledger as OF-26.** Two of the jobs reviewed here
+> UPDATE tables that have **no RLS UPDATE policy**:
+> `tx.goalProgressHistory.update` (`goalValueBackfill.ts:127`) and `tx.biomarkerHistory.updateMany`
+> (`biomarkerConsolidation.ts:145`). Both run under a **user** RLS context
+> (`withRLSTransaction(userId, …)` at `backfillGoalValues.ts:113` and
+> `consolidateBiomarkerSeries.ts:103`), so `is_admin_session()` does not apply — and with no UPDATE
+> policy at all, nothing does. This is the same shape as OF-22, which took a production-role e2e run
+> to surface. It compounds **F-1** and **F-5** below: `applyUserConsolidation` requires the re-parent
+> to succeed *before* the duplicate delete or the FK cascade drops the history
+> (`biomarkerConsolidation.ts:130-136`), so a silently-failing re-parent followed by a successful
+> delete is irreversible PHI loss. **Not confirmed at runtime** — confirming needs a run under the
+> NOBYPASSRLS `omh_app` role. Treat this as the highest-priority item on this page.
+
 Scope: the one-off PHI-backfill / data-migration jobs under `backend/src/maintenance/`, their pure/apply service halves (`goalValueBackfill.ts`, `biomarkerConsolidation.ts`), and the `maintenance.yml` Cloud Run job runner. Reviewed at HEAD `fb2cd32`. Static review only — gcloud auth was unavailable in this environment, so prod run-status (Acceptance Q1) is answered from documented operating state, not a live job-execution query (see Unverifiable).
 
 These are the highest-blast-radius scripts in the repo: they run in prod, as the runtime SA, with the live `PHI_ENCRYPTION_KEY`, and bulk-mutate PHI across every user. Findings are ranked by exploitability × blast radius.
@@ -136,7 +162,7 @@ The jobs are well-built: dry-run-by-default, per-user RLS-authorized writes, cor
 - [x] Trigger is `workflow_dispatch` ONLY — `maintenance.yml:20` (no `push`/`pull_request`/`schedule`). *(WHO can dispatch is the F-2 gap.)*
 - [x] Token is least-privilege — `permissions: contents: read`, `maintenance.yml:41-42`. No `id-token`/`packages`/`contents: write`.
 - [x] Only secret consumed is `secrets.GCP_SA_KEY` → `google-github-actions/auth` `credentials_json` — `maintenance.yml:62-65`; never echoed.
-- [x] Runs as the service's runtime SA, not deploy SA — `RUNTIME_SA` read from the live service (`maintenance.yml:94`) and passed via `--service-account` (`:113-114, 141`). Mirrors deploy.yml's migrate-job pattern (`deploy.yml:125-131,145`).
+- [x] Runs as the service's runtime SA, not deploy SA — `RUNTIME_SA` read from the live service (`maintenance.yml:94`) and passed via `--service-account` (`:113-114, 141`). Mirrors deploy.yml's migrate-job pattern (`deploy.yml:129-135,145`).
 - [x] Live `PHI_ENCRYPTION_KEY` reaches the job only as a cloned Secret Manager mount — `SECRET_PAIRS` built from the service's `valueFrom.secretKeyRef` and passed via `--set-secrets` (`maintenance.yml:103-112`); plaintext key never materialized in the workflow. (Acceptance Q3 satisfied: the key is always the live service's Secret Manager value — the job clones the serving revision's exact secret wiring.)
 - [x] Concurrency guard, non-cancel — `concurrency: group: maintenance-${{ github.ref }}; cancel-in-progress: false`, `maintenance.yml:44-48`.
 - [x] Run is observable after the fact — `Print job output (counts)` step (`maintenance.yml:151-169`) + the Cloud Run job execution record. *(Durable AuditLog gap is F-3.)*
@@ -170,7 +196,7 @@ The jobs are well-built: dry-run-by-default, per-user RLS-authorized writes, cor
 - [x] `--task-timeout 30m` + `--memory 512Mi` sized for a full-fleet run — `maintenance.yml:145-146`. *(Whether the largest real users fit is Acceptance Q6 — see Unverifiable.)*
 
 ### Cross-checks
-- [x] Pinned action SHAs match deploy.yml — `auth@c200f3691d83b41bf9bbd8638997a462592937ed` and `setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f` identical in `maintenance.yml:62,68` and `deploy.yml:77,83,257,263,308,314` (the "Pinned action SHAs match deploy.yml" comment at `maintenance.yml:17` holds).
+- [x] Pinned action SHAs match deploy.yml — `auth@c200f3691d83b41bf9bbd8638997a462592937ed` and `setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f` identical in `maintenance.yml:62,68` and `deploy.yml:81,83,257,263,308,314` (the "Pinned action SHAs match deploy.yml" comment at `maintenance.yml:17` holds).
 - [x] Local npm scripts are tsx (dev-only) — `consolidate:biomarkers`/`backfill:goal-values`/`backfill:userfile-names` all `tsx src/maintenance/...` (`package.json:18-20`); prod runs `dist/maintenance/*.js` via the workflow's `--command node --args dist/...` (`maintenance.yml:81-83,142-143`).
 - [x] Nothing imports these modules — `main()` runs only on direct invocation; the maintenance entrypoints are referenced nowhere except the npm scripts and the workflow task switch (no `import ... maintenance/` hits in app code).
 

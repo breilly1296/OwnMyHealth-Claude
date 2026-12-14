@@ -11,7 +11,8 @@
  * is kept as a fallback so the UI still works before the first fetch.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { daysUntilDateOnly, todayDateOnly, dateOnlyPlusDays } from '../../utils/format';
 import {
   Activity,
   AlertCircle,
@@ -37,7 +38,15 @@ import {
 } from 'recharts';
 import type { Biomarker } from '../../types';
 import {
-  healthGoalsApi,
+  useCreateGoal,
+  useDeleteGoal,
+  useGoalSuggestions,
+  useGoalsSummary,
+  useHealthGoals,
+  useUpdateGoal,
+  useUpdateGoalProgress,
+} from '../../hooks/queries/healthGoals';
+import {
   type HealthGoalData,
   type CreateHealthGoalData,
   type GoalsSummary,
@@ -94,13 +103,15 @@ const STATUS_BADGE: Record<GoalStatus, { cls: string; label: string }> = {
   },
 };
 
-function daysRemaining(targetDate: string): number {
-  const target = new Date(targetDate);
-  const now = new Date();
-  return Math.ceil((target.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+// OF-29: calendar-day arithmetic on both sides. `targetDate` is a date-only
+// `@db.Date` value; comparing it as a UTC-midnight timestamp against a local
+// `new Date()` put every viewer behind UTC a day early each evening.
+function daysRemaining(targetDate: string): number | null {
+  return daysUntilDateOnly(targetDate);
 }
 
-function formatDaysRemaining(days: number): string {
+function formatDaysRemaining(days: number | null): string {
+  if (days === null) return 'No target date';
   if (days > 0) return `${days} day${days === 1 ? '' : 's'} remaining`;
   if (days === 0) return 'Due today';
   return `Overdue by ${Math.abs(days)} day${days === -1 ? '' : 's'}`;
@@ -154,12 +165,31 @@ function clientSuggestionsFromBiomarkers(biomarkers: Biomarker[]): ClientSuggest
 // ---------- component ----------
 
 export default function GoalTrackerPanel({ biomarkers, onBiomarkerClick }: GoalTrackerPanelProps) {
-  const [goals, setGoals] = useState<HealthGoalWithHistory[]>([]);
-  const [summary, setSummary] = useState<GoalsSummary | null>(null);
-  const [serverSuggestions, setServerSuggestions] = useState<HealthGoalSuggestion[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isLoadingSuggestions, setIsLoadingSuggestions] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // Data comes from the query layer (F3): the list, summary and suggestions
+  // are cached under one `['goals']` subtree and every mutation below
+  // invalidates it, so the summary tiles can no longer drift from the list
+  // (OF-44). Loading and error state are the queries', not this component's.
+  const goalsQuery = useHealthGoals();
+  const summaryQuery = useGoalsSummary();
+  const suggestionsQuery = useGoalSuggestions();
+  const createGoal = useCreateGoal();
+  const updateGoal = useUpdateGoal();
+  const updateProgress = useUpdateGoalProgress();
+  const deleteGoal = useDeleteGoal();
+
+  const goals = useMemo(
+    () => (goalsQuery.data as HealthGoalWithHistory[] | undefined) ?? [],
+    [goalsQuery.data]
+  );
+  const summary: GoalsSummary | null = summaryQuery.data ?? null;
+  const serverSuggestions: HealthGoalSuggestion[] = suggestionsQuery.data ?? [];
+  const isLoading = goalsQuery.isPending;
+  const isLoadingSuggestions = suggestionsQuery.isPending;
+  // The API client already announces failures as toasts; the inline banner
+  // repeats the message here where the user is looking (deduplicated).
+  const [mutationError, setMutationError] = useState<string | null>(null);
+  const loadError = goalsQuery.isError ? extractErrorMessage(goalsQuery.error, 'Failed to load goals') : null;
+  const error = mutationError ?? loadError;
   const [mutatingId, setMutatingId] = useState<string | null>(null);
 
   const [selectedGoal, setSelectedGoal] = useState<HealthGoalWithHistory | null>(null);
@@ -172,42 +202,6 @@ export default function GoalTrackerPanel({ biomarkers, onBiomarkerClick }: GoalT
     for (const b of biomarkers) map.set(b.id, b);
     return map;
   }, [biomarkers]);
-
-  const load = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      const [goalsData, summaryData] = await Promise.all([
-        healthGoalsApi.getAll(),
-        healthGoalsApi.getSummary().catch(() => null),
-      ]);
-      setGoals((goalsData as HealthGoalWithHistory[]) || []);
-      if (summaryData) setSummary(summaryData);
-    } catch (err) {
-      setError(extractErrorMessage(err, 'Failed to load goals'));
-      setGoals([]);
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  const loadSuggestions = useCallback(async () => {
-    setIsLoadingSuggestions(true);
-    try {
-      const data = await healthGoalsApi.getSuggestions();
-      setServerSuggestions(data || []);
-    } catch {
-      // Silent — fall back to client-side suggestions.
-      setServerSuggestions([]);
-    } finally {
-      setIsLoadingSuggestions(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    load();
-    loadSuggestions();
-  }, [load, loadSuggestions]);
 
   // Refresh selected-goal reference when the goals list changes so the
   // detail modal always shows the latest progress.
@@ -248,11 +242,10 @@ export default function GoalTrackerPanel({ biomarkers, onBiomarkerClick }: GoalT
     if (!confirm('Delete this goal?')) return;
     setMutatingId(id);
     try {
-      await healthGoalsApi.delete(id);
-      setGoals((prev) => prev.filter((g) => g.id !== id));
+      await deleteGoal.mutateAsync(id);
       if (selectedGoal?.id === id) setSelectedGoal(null);
     } catch (err) {
-      setError(extractErrorMessage(err, 'Failed to delete goal'));
+      setMutationError(extractErrorMessage(err, 'Failed to delete goal'));
     } finally {
       setMutatingId(null);
     }
@@ -261,10 +254,9 @@ export default function GoalTrackerPanel({ biomarkers, onBiomarkerClick }: GoalT
   const handleStatusChange = async (id: string, status: GoalStatus) => {
     setMutatingId(id);
     try {
-      const updated = (await healthGoalsApi.update(id, { status })) as HealthGoalWithHistory;
-      setGoals((prev) => prev.map((g) => (g.id === id ? updated : g)));
+      await updateGoal.mutateAsync({ id, data: { status } });
     } catch (err) {
-      setError(extractErrorMessage(err, 'Failed to update status'));
+      setMutationError(extractErrorMessage(err, 'Failed to update status'));
     } finally {
       setMutatingId(null);
     }
@@ -273,10 +265,9 @@ export default function GoalTrackerPanel({ biomarkers, onBiomarkerClick }: GoalT
   const handleProgressUpdate = async (id: string, value: number, note?: string) => {
     setMutatingId(id);
     try {
-      const updated = (await healthGoalsApi.updateProgress(id, { value, note })) as HealthGoalWithHistory;
-      setGoals((prev) => prev.map((g) => (g.id === id ? updated : g)));
+      await updateProgress.mutateAsync({ id, data: { value, note } });
     } catch (err) {
-      setError(extractErrorMessage(err, 'Failed to update progress'));
+      setMutationError(extractErrorMessage(err, 'Failed to update progress'));
     } finally {
       setMutatingId(null);
     }
@@ -284,19 +275,18 @@ export default function GoalTrackerPanel({ biomarkers, onBiomarkerClick }: GoalT
 
   const handleCreate = async (data: CreateHealthGoalData) => {
     try {
-      const created = (await healthGoalsApi.create(data)) as HealthGoalWithHistory;
-      setGoals((prev) => [created, ...prev]);
+      await createGoal.mutateAsync(data);
       setShowCreateModal(false);
       setCreatePrefill(null);
     } catch (err) {
-      setError(extractErrorMessage(err, 'Failed to create goal'));
+      setMutationError(extractErrorMessage(err, 'Failed to create goal'));
       throw err;
     }
   };
 
   const handleAddFromSuggestion = (suggestion: ClientSuggestion | HealthGoalSuggestion) => {
-    const today = new Date().toISOString().split('T')[0];
-    const targetDate = new Date(Date.now() + 180 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+    const today = todayDateOnly();
+    const targetDate = dateOnlyPlusDays(180);
     const isClient = 'biomarkerId' in suggestion;
 
     if (isClient) {
@@ -369,7 +359,7 @@ export default function GoalTrackerPanel({ biomarkers, onBiomarkerClick }: GoalT
           <AlertCircle className="w-4 h-4 text-red-600 dark:text-red-400 flex-shrink-0 mt-0.5" />
           <p className="text-sm text-red-800 dark:text-red-200 flex-1">{error}</p>
           <button
-            onClick={() => setError(null)}
+            onClick={() => setMutationError(null)}
             className="text-red-600 dark:text-red-400"
             aria-label="Dismiss"
           >
@@ -564,7 +554,7 @@ interface GoalCardProps {
 function GoalCard({ goal, biomarker, onClick, onBiomarkerClick }: GoalCardProps) {
   const status = STATUS_BADGE[goal.status];
   const days = daysRemaining(goal.targetDate);
-  const daysOverdue = days < 0;
+  const daysOverdue = days !== null && days < 0;
   const chronoHistory = toChronologicalProgress(goal.progressHistory);
   const trend = progressTrend(chronoHistory, goal.direction);
   const trendColor = TREND_COLORS[trend];
@@ -681,7 +671,7 @@ function GoalCard({ goal, biomarker, onClick, onBiomarkerClick }: GoalCardProps)
         </span>
         <span
           className={`inline-flex items-center gap-1 ${
-            daysOverdue ? 'text-red-600 dark:text-red-400' : days < 30 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-500 dark:text-slate-400'
+            daysOverdue ? 'text-red-600 dark:text-red-400' : days !== null && days < 30 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-500 dark:text-slate-400'
           }`}
         >
           <Calendar className="w-4 h-4" />
@@ -973,8 +963,8 @@ interface CreateGoalModalProps {
 
 function CreateGoalModal({ biomarkers, prefill, onClose, onSubmit }: CreateGoalModalProps) {
   const dialogRef = useFocusTrap<HTMLDivElement>(true, onClose);
-  const today = new Date().toISOString().split('T')[0];
-  const sixMonths = new Date(Date.now() + 180 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+  const today = todayDateOnly();
+  const sixMonths = dateOnlyPlusDays(180);
 
   const [form, setForm] = useState<CreateHealthGoalData>({
     name: prefill?.name ?? '',
@@ -1149,7 +1139,15 @@ function CreateGoalModal({ biomarkers, prefill, onClose, onSubmit }: CreateGoalM
               </label>
               <select
                 value={form.relatedBiomarkerId ?? ''}
-                onChange={(e) => handleChange('relatedBiomarkerId', e.target.value || undefined)}
+                onChange={(e) => {
+                  const id = e.target.value || undefined;
+                  handleChange('relatedBiomarkerId', id);
+                  // The baseline is the linked biomarker's current reading
+                  // (OF-40). The server seeds this too; sending it keeps the
+                  // first progress log honest even against an older backend.
+                  const linked = id ? biomarkers.find((b) => b.id === id) : undefined;
+                  handleChange('startValue', linked?.value);
+                }}
                 className="w-full px-3 py-2 border border-slate-200 dark:border-slate-600 rounded-lg focus:ring-2 focus:ring-brand-500 dark:bg-slate-700 dark:text-white"
               >
                 <option value="">None</option>

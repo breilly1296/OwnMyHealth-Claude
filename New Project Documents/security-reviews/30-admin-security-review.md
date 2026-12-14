@@ -37,8 +37,8 @@ Bottom line: the admin surface is one of the strongest-defended areas of the cod
   ```
 
 ### F-3 — Admin list/audit query schemas are not `.strict()` — **Low**
-- **Location:** `backend/src/middleware/validation.ts:880-896` (`listUsersQuery`, `auditLogQuery`).
-- **Observation:** The provider-relationship update schema correctly uses `.strict()` to reject unknown keys (`validation.ts:915-921`, M-3), but `listUsersQuery` and `auditLogQuery` do not. Unknown query parameters are silently ignored rather than rejected.
+- **Location:** `backend/src/middleware/validation.ts:641-657` (`listUsersQuery`, `auditLogQuery`).
+- **Observation:** The provider-relationship update schema correctly uses `.strict()` to reject unknown keys (`validation.ts:676-682`, M-3), but `listUsersQuery` and `auditLogQuery` do not. Unknown query parameters are silently ignored rather than rejected.
 - **Impact:** Not exploitable as written — both handlers build their Prisma `where` from an explicit allowlist of named fields (`adminRoutes.ts:53-58`, `:974-989`), so an unknown param can't reach the query. This is a defense-in-depth/consistency gap: a future handler change that started spreading `req.query` would inherit a parameter-smuggling surface that `.strict()` would have closed. Pure hygiene.
 - **Fix:** Add `.strict()` to `listUsersQuery` and `auditLogQuery` for parity with `updateProviderRelationship`. Note Zod `.strict()` on a schema with `.transform()`-bearing fields still rejects unrecognized keys at parse time, so this is safe to add.
 - **Evidence:**
@@ -82,14 +82,14 @@ Bottom line: the admin surface is one of the strongest-defended areas of the cod
 - [x] `PATCH /users/:id/plan` assigns FREE/PRO/TEAM + optional `expiresAt`, logged as `PLAN_CHANGE` with previous/new plan — `:598-669`.
 - [x] Admin cannot delete own account — blocked in both `DELETE /users/:id` (`:417-426`) and `/permanent` (`:514-523`).
 - [x] Admin cannot modify own role — `if (id === adminId && role) throw ForbiddenError` at `:283-285`.
-- [x] Role assignment restricted to `UserRole` enum by Zod — `z.enum(['PATIENT','PROVIDER','ADMIN'])` in `createUser`/`updateUser` (`validation.ts:868,874`).
+- [x] Role assignment restricted to `UserRole` enum by Zod — `z.enum(['PATIENT','PROVIDER','ADMIN'])` in `createUser`/`updateUser` (`validation.ts:629,874`).
 
 ### 3. Audit Log Access
 - [x] Admin can view audit logs with date/user/action/resource filters — `:960-989`.
 - [x] Audit-log viewing is itself audited — `admin_audit_logs` VIEW meta-audit at `:1040-1051`.
 - [x] PHI in audit logs encrypted at rest; route decrypts `metadataEncrypted` for the authorized view and strips ciphertext; PHI snapshot columns excluded from select — `:1000-1032`; `decryptMetadata` uses the system salt (`auditLog.ts:275-288,179`).
 - [x] Audit logs cannot be modified/deleted by admin — no mutation route exists; FORCE RLS on `audit_logs` + `audit_logs_delete USING (is_admin_session() AND created_at < now() - interval '7 years')` (`20260613_force_rls_and_audit_retention/migration.sql:25,41-44`).
-- [x] Pagination enforced on audit queries — `skip`/`take` with `limit` capped to 200 by schema (`validation.ts:895`); used at `:998-999`.
+- [x] Pagination enforced on audit queries — `skip`/`take` with `limit` capped to 200 by schema (`validation.ts:656`); used at `:998-999`.
 - [x] Date range bounded — route-side `MAX_LOOKBACK_MS = 1 year` floor always pins a `gte`, even with no `startDate` (`:971-989`).
 
 ### 4. System Statistics
@@ -105,7 +105,7 @@ Bottom line: the admin surface is one of the strongest-defended areas of the cod
 - [x] Trigger admin bypass keys off `is_admin_session()` — `migration.sql:34`; `is_admin_session()` reads `app.is_admin` defaulting false (`20260107_add_rls_policies/migration.sql:28-36`); only `withRLSContext(..., {isAdmin:true})` sets it (`database.ts:425-427`), used solely by admin routes.
 - [x] `requireRole('ADMIN')` reads `req.user.role` from the verified JWT each request, no cross-request caching — `rbac.ts:68-72`.
 - [x] Admin mutations revoke target access on ANY consent-bearing change (`mustRevoke = !!password || roleChanged || deactivated`) + soft-delete stamps `tokensValidAfter` — `adminRoutes.ts:317-321,478`.
-- [x] Cross-instance access-token revocation wired — `tokensValidAfter` stamp followed by `invalidateTokensValidAfterCache(id)` at `:363` and `:485`; `authenticate()` rejects pre-cutoff tokens on every replica via `isAccessTokenStale` (`auth.ts:106-108`; `authService.ts:299-326`).
+- [x] Cross-instance access-token revocation wired — `tokensValidAfter` stamp followed by `invalidateTokensValidAfterCache(id)` at `:363` and `:485`; `authenticate()` rejects pre-cutoff tokens on every replica via `isAccessTokenStale` (`auth.ts:106-108`; `authService.ts:298-325`).
 - [x] No hidden admin routes via enumeration — all live under `/api/v1/admin` (`routes/index.ts:92`); handlers inline in `adminRoutes.ts` (no separate controller).
 
 ### 6. Demo Account Protections

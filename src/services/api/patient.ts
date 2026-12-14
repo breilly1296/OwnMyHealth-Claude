@@ -3,6 +3,7 @@
  */
 
 import { apiFetch } from './client';
+import { fetchAllPages } from './pagination';
 
 export interface PatientProviderRelationship {
   relationshipId: string;
@@ -37,13 +38,12 @@ export interface PendingProviderRequest {
 
 export const patientApi = {
   async getProviders(): Promise<PatientProviderRelationship[]> {
-    const response = await apiFetch<PatientProviderRelationship[]>('/patient/providers');
-    return response.data;
+    // Server pages this list (50/page); follow totalPages to keep the full set.
+    return fetchAllPages<PatientProviderRelationship>('/patient/providers');
   },
 
   async getPendingRequests(): Promise<PendingProviderRequest[]> {
-    const response = await apiFetch<PendingProviderRequest[]>('/patient/providers/pending');
-    return response.data;
+    return fetchAllPages<PendingProviderRequest>('/patient/providers/pending');
   },
 
   async approveProvider(

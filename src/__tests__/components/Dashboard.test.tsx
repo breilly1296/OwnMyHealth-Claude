@@ -10,6 +10,16 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import Dashboard from '../../components/dashboard/Dashboard';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactElement } from 'react';
+
+// The Dashboard's data hook reads the query cache (F3); each render gets a
+// fresh client so tests cannot see each other's cache, with retries off so a
+// rejected mock fails now rather than after a back-off.
+function renderWithQuery(ui: ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+}
 
 // Mock the AuthContext
 const mockLogout = vi.fn();
@@ -31,6 +41,11 @@ vi.mock('../../contexts/AuthContext', () => ({
 }));
 
 // Mock all the complex dependencies
+// The Dashboard reports hook failures through the app-wide toast (F7).
+vi.mock('../../contexts/ToastContext', () => ({
+  useToast: () => ({ toasts: [], notifyError: vi.fn(), notifySuccess: vi.fn(), dismiss: vi.fn() }),
+}));
+
 vi.mock('../../services/api', () => ({
   biomarkersApi: {
     getAll: vi.fn(),
@@ -188,7 +203,7 @@ describe('Dashboard', () => {
         lastLabUploadAt: null,
       });
 
-      render(<Dashboard />);
+      renderWithQuery(<Dashboard />);
 
       await waitFor(() => {
         expect(onboardingApi.complete).toHaveBeenCalledTimes(1);
@@ -204,7 +219,7 @@ describe('Dashboard', () => {
         lastLabUploadAt: null,
       });
 
-      render(<Dashboard />);
+      renderWithQuery(<Dashboard />);
 
       await waitFor(() => expect(onboardingApi.getStatus).toHaveBeenCalled());
       await waitFor(() => expect(screen.getByText(/ownmyhealth/i)).toBeInTheDocument());
@@ -220,7 +235,7 @@ describe('Dashboard', () => {
         lastLabUploadAt: null,
       });
 
-      render(<Dashboard />);
+      renderWithQuery(<Dashboard />);
 
       await waitFor(() => expect(onboardingApi.getStatus).toHaveBeenCalled());
       await waitFor(() => expect(screen.getByText(/ownmyhealth/i)).toBeInTheDocument());
@@ -230,7 +245,7 @@ describe('Dashboard', () => {
 
   describe('Rendering', () => {
     it('should render the dashboard for authenticated user', async () => {
-      render(<Dashboard />);
+      renderWithQuery(<Dashboard />);
 
       await waitFor(() => {
         expect(screen.getByText(/ownmyhealth/i)).toBeInTheDocument();
@@ -238,7 +253,7 @@ describe('Dashboard', () => {
     });
 
     it('should display the OwnMyHealth branding', async () => {
-      render(<Dashboard />);
+      renderWithQuery(<Dashboard />);
 
       await waitFor(() => {
         expect(screen.getByText(/ownmyhealth/i)).toBeInTheDocument();
@@ -246,7 +261,7 @@ describe('Dashboard', () => {
     });
 
     it('should render navigation categories', async () => {
-      render(<Dashboard />);
+      renderWithQuery(<Dashboard />);
 
       await waitFor(() => {
         // Overview h1 derives the display name from the user's email local part
@@ -259,7 +274,7 @@ describe('Dashboard', () => {
     });
 
     it('should render user email in the header', async () => {
-      render(<Dashboard />);
+      renderWithQuery(<Dashboard />);
 
       await waitFor(() => {
         expect(screen.getByText(mockUser.email)).toBeInTheDocument();
@@ -274,7 +289,7 @@ describe('Dashboard', () => {
         () => new Promise(() => {}) // Never resolves
       );
 
-      render(<Dashboard />);
+      renderWithQuery(<Dashboard />);
 
       // The loading spinner should be present
       expect(screen.getByText(/loading/i)).toBeInTheDocument();
@@ -283,7 +298,7 @@ describe('Dashboard', () => {
     it('should hide loading indicator after biomarkers are fetched', async () => {
       vi.mocked(biomarkersApi.getAll).mockResolvedValue({ biomarkers: mockBiomarkers } as any);
 
-      render(<Dashboard />);
+      renderWithQuery(<Dashboard />);
 
       await waitFor(() => {
         expect(screen.queryByText(/loading your health data/i)).not.toBeInTheDocument();
@@ -295,7 +310,7 @@ describe('Dashboard', () => {
     it('should fall back to sample data on API error', async () => {
       vi.mocked(biomarkersApi.getAll).mockRejectedValue(new Error('API error'));
 
-      render(<Dashboard />);
+      renderWithQuery(<Dashboard />);
 
       await waitFor(() => {
         // Should still render dashboard with sample data — greeting uses the
@@ -311,7 +326,7 @@ describe('Dashboard', () => {
     it('should display biomarker data after loading', async () => {
       vi.mocked(biomarkersApi.getAll).mockResolvedValue({ biomarkers: mockBiomarkers } as any);
 
-      render(<Dashboard />);
+      renderWithQuery(<Dashboard />);
 
       await waitFor(() => {
         // The dashboard should have loaded
@@ -335,7 +350,7 @@ describe('Dashboard', () => {
         clearError: vi.fn(),
       });
 
-      render(<Dashboard isDemoMode />);
+      renderWithQuery(<Dashboard isDemoMode />);
 
       await waitFor(() => {
         // Look for the h1 heading specifically (there's also a "Dashboard" nav item)
@@ -357,7 +372,7 @@ describe('Dashboard', () => {
         clearError: vi.fn(),
       });
 
-      render(<Dashboard isDemoMode />);
+      renderWithQuery(<Dashboard isDemoMode />);
 
       await waitFor(() => {
         // Look for the h1 heading specifically (there's also a "Dashboard" nav item)
@@ -371,7 +386,7 @@ describe('Dashboard', () => {
 
   describe('Cleanup on Unmount', () => {
     it('should unmount without errors', async () => {
-      const { unmount } = render(<Dashboard />);
+      const { unmount } = renderWithQuery(<Dashboard />);
 
       await waitFor(() => {
         expect(screen.queryByText(/loading your health data/i)).not.toBeInTheDocument();

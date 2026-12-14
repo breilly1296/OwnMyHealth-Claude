@@ -74,8 +74,8 @@ No Critical/High/Medium findings. The API surface is uniformly authenticated, RL
 
 ### 3. Input Validation
 - [x] Bodies validated with Zod before processing — `validate(schemas.*)` on every mutation (e.g. biomarkerRoutes.ts:88, insuranceRoutes.ts:84, patientRoutes.ts:182-183).
-- [x] URL params validated — `validate(schemas.uuidParam,'params')` / `patientIdParam` / `connectionIdParam` on every `:id`/`:patientId`/`:connectionId` route (validation.ts:332-349).
-- [x] Query params sanitized/clamped — pagination clamped to 1..100 (`schemas.pagination`, validation.ts:326-329); enum filters validated.
+- [x] URL params validated — `validate(schemas.uuidParam,'params')` / `patientIdParam` / `connectionIdParam` on every `:id`/`:patientId`/`:connectionId` route (validation.ts:291-308).
+- [x] Query params sanitized/clamped — pagination clamped to 1..100 (`schemas.pagination`, validation.ts:285-288); enum filters validated.
 - [x] File uploads validated — multer `fileSize: 10MB`, `files: 1`, MIME `fileFilter` (PDF-only for lab/SBC; PDF+images for OCR) (uploadRoutes.ts:30-69, insuranceRoutes.ts:38-51); oversize/invalid mapped to 413/400 in errorHandler.ts:165-175.
 
 ### 4. Error Responses
@@ -87,7 +87,7 @@ No Critical/High/Medium findings. The API surface is uniformly authenticated, RL
 ### 5. HTTP Methods
 - [x] Correct verbs — GET for reads, POST/PUT/PATCH for writes, DELETE for removals across all routers.
 - [x] No sensitive write on a GET — `onboarding/status` GET is explicitly a pure read (the durable stamp is written only by the CSRF-protected POST `/complete`, onboardingRoutes.ts:6-12); `fhir/connect/quest` GET only builds an OAuth redirect URL, no state change.
-- [x] DELETE endpoints idempotent/confirmed — admin permanent-delete requires `confirmEmail` match (adminRoutes.ts:542); settings delete-data/delete-account require password re-auth (validation.ts:822-830); file/relationship deletes scoped by ownership and 404 on miss.
+- [x] DELETE endpoints idempotent/confirmed — admin permanent-delete requires `confirmEmail` match (adminRoutes.ts:542); settings delete-data/delete-account require password re-auth (validation.ts:583-591); file/relationship deletes scoped by ownership and 404 on miss.
 
 ### 6. Response Security
 - [x] No secrets in responses — admin user selects exclude `passwordHash`/tokens (adminRoutes.ts:68-87, provider patient select is `{id,email,createdAt}` only, providerRoutes.ts:98); audit-log admin view explicitly drops `previousValueEncrypted`/`newValueEncrypted` ciphertext (adminRoutes.ts:1000-1020).
@@ -128,7 +128,7 @@ No Critical/High/Medium findings. The API surface is uniformly authenticated, RL
 - [x] Blanket `Cache-Control: no-store` on `/api` (app.ts:259-262).
 
 ## Unverifiable
-- **Cross-instance behavior of the in-memory PKCE state cache, AI-spend accumulator, and MemoryStore rate limiters under real multi-instance autoscale.** These are documented per-process unless `REDIS_URL` is set (smartAuth.ts:374-386 L-39; config/index.ts:248-258; rateLimiter.ts:56-63). Static review confirms the code and the documented limitation; the actual multi-instance failure/ceiling behavior is runtime/infra and not statically verifiable here.
+- **Cross-instance behavior of the in-memory PKCE state cache, AI-spend accumulator, and MemoryStore rate limiters under real multi-instance autoscale.** These are documented per-process unless `REDIS_URL` is set (smartAuth.ts:374-386 L-39; config/index.ts:222-232; rateLimiter.ts:56-63). Static review confirms the code and the documented limitation; the actual multi-instance failure/ceiling behavior is runtime/infra and not statically verifiable here.
 - **`X-Cleanup-Token` value strength and Cloud Scheduler wiring.** Code path is correct (404 when unset, constant-time compare); whether the secret is provisioned and strong in prod is an ops fact outside the repo.
 
 ## Out of scope

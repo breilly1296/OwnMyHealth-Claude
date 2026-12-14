@@ -52,12 +52,12 @@ const upload = multer({
 
 // Additional schemas for insurance-specific operations
 const compareSchema = z.object({
-  planIds: z.array(z.string().uuid('Invalid plan ID')).min(2, 'At least 2 plans required for comparison').max(5, 'Maximum 5 plans for comparison'),
+  planIds: z.array(z.guid('Invalid plan ID')).min(2, 'At least 2 plans required for comparison').max(5, 'Maximum 5 plans for comparison'),
 });
 
 const benefitSearchSchema = z.object({
   query: z.string().min(1, 'Search query is required').max(200),
-  planId: z.string().uuid('Invalid plan ID').optional(),
+  planId: z.guid('Invalid plan ID').optional(),
 });
 
 // All routes require authentication

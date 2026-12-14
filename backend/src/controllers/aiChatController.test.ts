@@ -27,7 +27,7 @@ import type { Response } from 'express';
 
 const mocks = vi.hoisted(() => ({
   auditService: null as unknown,
-  config: { anthropic: { baaActive: true, apiKey: 'test-key' } },
+  config: { anthropic: { baaActive: true, apiKey: 'test-key' }, ai: { models: { chat: 'claude-haiku-4-5-20251001', guidance: 'claude-haiku-4-5-20251001', labExtraction: 'claude-haiku-4-5-20251001', sbcExtraction: 'claude-sonnet-4-5-20250929', costAnalysis: 'claude-sonnet-4-5-20250929' } } },
   streamFactory: null as unknown,
   assembleHealthContext: null as unknown,
   trackAIUsage: null as unknown,
@@ -166,7 +166,7 @@ describe('handleAIChat', () => {
   beforeEach(() => {
     auditService = createMockAuditService();
     mocks.auditService = auditService;
-    mocks.config = { anthropic: { baaActive: true, apiKey: 'test-key' } };
+    mocks.config = { anthropic: { baaActive: true, apiKey: 'test-key' }, ai: { models: { chat: 'claude-haiku-4-5-20251001', guidance: 'claude-haiku-4-5-20251001', labExtraction: 'claude-haiku-4-5-20251001', sbcExtraction: 'claude-sonnet-4-5-20250929', costAnalysis: 'claude-sonnet-4-5-20250929' } } };
     streamFactory = vi.fn(() => makeFakeStream(['Hello. ', 'LDL is a lipid measure.']));
     mocks.streamFactory = streamFactory;
     trackAIUsage = vi.fn();
@@ -176,7 +176,7 @@ describe('handleAIChat', () => {
 
   describe('BAA gate (C-7)', () => {
     it('refuses with 503 and never calls Claude when ANTHROPIC_BAA_ACTIVE is off', async () => {
-      mocks.config = { anthropic: { baaActive: false, apiKey: 'test-key' } };
+      mocks.config = { anthropic: { baaActive: false, apiKey: 'test-key' }, ai: { models: { chat: 'claude-haiku-4-5-20251001', guidance: 'claude-haiku-4-5-20251001', labExtraction: 'claude-haiku-4-5-20251001', sbcExtraction: 'claude-sonnet-4-5-20250929', costAnalysis: 'claude-sonnet-4-5-20250929' } } };
       const { res } = makeSSEResponse();
 
       await handleAIChat(makeChatRequest(), res);

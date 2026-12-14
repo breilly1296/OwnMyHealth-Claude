@@ -14,7 +14,7 @@ import autoTable from 'jspdf-autotable';
 import html2canvas from 'html2canvas-pro';
 import type { Biomarker } from '../types';
 import { analyzeTrend, detectRisks, generateInsights, type DataPoint } from './analytics';
-import { formatDateOnly } from './format';
+import { formatDateOnly, todayDateOnly } from './format';
 
 export interface ReportOptions {
   patientName?: string;
@@ -653,7 +653,7 @@ export async function generateHealthReport(data: ReportData): Promise<jsPDF> {
  */
 export async function downloadHealthReport(data: ReportData, filename?: string): Promise<void> {
   const doc = await generateHealthReport(data);
-  const reportDate = new Date().toISOString().split('T')[0];
+  const reportDate = todayDateOnly();
   const patientName = data.options.patientName?.replace(/\s+/g, '_') || 'Patient';
   const defaultFilename = `HealthReport_${patientName}_${reportDate}.pdf`;
   doc.save(filename || defaultFilename);

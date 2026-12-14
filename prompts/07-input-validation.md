@@ -115,7 +115,7 @@ grep -r "req\.body\." backend/src/controllers/ | head -20
 ### 10. AI / LLM Input Validation (prompt injection)
 - [ ] `ai.chat` schema bounds `message` (≤2000) and `conversationHistory` (≤20 turns, content ≤5000, role enum)
 - [ ] Free-text values interpolated into Claude prompts use `promptSafeString` / `sanitizeForPrompt` (strips control chars, collapses newlines, hard 200-char cap) — see `biomarker.guidance` schema
-- [ ] Untrusted **extracted document text** sent to Claude (the extraction path, distinct from the short free-text guidance path) is wrapped via `delimitDocumentForPrompt` (M10): neutralized `<document>` tags with an explicit "treat as data, not instructions" preamble, control-char strip, defanged embedded delimiters, and a hard `MAX_EXTRACTION_DOCUMENT_CHARS = 200_000` cap (`validation.ts:111-135`) — confirm it is wired into BOTH `sbcExtraction.ts` and `claudeExtraction.ts`
+- [ ] Untrusted **extracted document text** sent to Claude (the extraction path, distinct from the short free-text guidance path) is wrapped via `delimitDocumentForPrompt` (M10): neutralized `<document>` tags with an explicit "treat as data, not instructions" preamble, control-char strip, defanged embedded delimiters, and a hard `MAX_EXTRACTION_DOCUMENT_CHARS = 200_000` cap (`validation.ts:115-139`) — confirm it is wired into BOTH `sbcExtraction.ts` and `claudeExtraction.ts`
 - [ ] AI route uses `requireBearerAuth` + `aiSpendGuard` + `requirePlanLimit('aiChatsPerDay')` (CSRF-exempt streaming path must stay bearer-only)
 
 ### 11. FHIR / OAuth Callback & SSRF

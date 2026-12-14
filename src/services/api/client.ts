@@ -39,6 +39,11 @@ export interface ApiError {
   code?: string;
   status: number;
   /**
+   * Server correlation id (X-Request-Id). Shown in the error toast so a user
+   * can quote it and support lands on the exact log line (analysis F7).
+   */
+  requestId?: string;
+  /**
    * Populated only for `code: 'PLAN_LIMIT_EXCEEDED'` 403s. UI code uses these
    * fields to render an upgrade CTA with the exact usage numbers instead of
    * the generic "Forbidden" toast.
@@ -66,6 +71,56 @@ let authToken: string | null = null;
 let isRefreshing = false;
 let refreshPromise: Promise<boolean> | null = null;
 let onAuthFailureCallback: (() => void) | null = null;
+
+/**
+ * Options for apiFetch: fetch's RequestInit plus the notification opt-out.
+ * `notify: false` means the caller renders the failure itself (inline form
+ * error, dedicated empty state) and does not want the default toast.
+ */
+export interface ApiFetchOptions extends RequestInit {
+  notify?: boolean;
+}
+
+export interface ApiErrorContext {
+  endpoint: string;
+  method: string;
+}
+
+type ApiErrorListener = (err: ApiError, context: ApiErrorContext) => void;
+const apiErrorListeners = new Set<ApiErrorListener>();
+
+/**
+ * Subscribe to every failed request the default policy considers worth
+ * telling the user about. ToastProvider is the one subscriber in the app;
+ * returns an unsubscribe function.
+ */
+export function onApiError(listener: ApiErrorListener): () => void {
+  apiErrorListeners.add(listener);
+  return () => {
+    apiErrorListeners.delete(listener);
+  };
+}
+
+/**
+ * Default notification policy (F7): every failure is announced unless the
+ * caller opted out or the failure belongs to a flow that renders its own
+ * error — 401s go through auth recovery/redirect, plan limits have an
+ * upgrade UI, and the auth forms show their errors inline. A failed logout
+ * IS announced (OF-42): the user must know the session may still be alive.
+ */
+function shouldNotify(err: ApiError, endpoint: string, options: ApiFetchOptions): boolean {
+  if (options.notify === false) return false;
+  if (err.status === 401) return false;
+  if (isPlanLimitError(err)) return false;
+  if (endpoint.startsWith('/auth/') && !endpoint.startsWith('/auth/logout')) return false;
+  return true;
+}
+
+function emitApiError(err: ApiError, endpoint: string, options: ApiFetchOptions): void {
+  if (!shouldNotify(err, endpoint, options)) return;
+  const context: ApiErrorContext = { endpoint, method: (options.method || 'GET').toUpperCase() };
+  apiErrorListeners.forEach((listener) => listener(err, context));
+}
 
 export function setAuthToken(token: string | null) {
   authToken = token;
@@ -192,12 +247,19 @@ export async function attemptTokenRefresh(): Promise<boolean> {
 }
 
 /**
- * 429 retry policy: respect Retry-After when the server provides it,
- * otherwise back off exponentially (1s, 2s, 4s) with ±25% jitter, up
- * to MAX_RETRY_429 attempts. Auth-management endpoints opt out — see
- * the call site in apiFetch.
+ * 429 retry policy: retry ONLY when the server says how long to wait
+ * (`Retry-After`) and that wait is short; otherwise surface the 429 at once.
+ *
+ * The previous blind exponential back-off (1s/2s/4s) could never succeed
+ * against the API's fixed 15-minute / 1-hour windows — it only held the UI
+ * on a spinner for ~13 s, blanked the registration form, and burned the
+ * remaining budget with attempts the server was always going to refuse
+ * (QA 2026-09-01 D-1, D-13, D-16; OF-38). Auth endpoints never retry: a 429
+ * there means the window is spent, and each retry is one more counted
+ * attempt against the very limiter that refused it.
  */
 const MAX_RETRY_429 = 3;
+const MAX_RETRY_AFTER_MS = 5_000;
 
 function parseRetryAfter(header: string | null): number | null {
   if (!header) return null;
@@ -213,20 +275,31 @@ function parseRetryAfter(header: string | null): number | null {
   return null;
 }
 
-function backoffDelayMs(attempt: number): number {
-  // attempt: 1 → 1s, 2 → 2s, 3 → 4s. Jitter ±25%.
-  const base = 1000 * Math.pow(2, attempt - 1);
-  const jitter = base * 0.25 * (Math.random() * 2 - 1);
-  return Math.max(0, Math.round(base + jitter));
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/**
+ * Public entry point: runs the request and, if it fails, emits the ApiError
+ * once through onApiError before rethrowing. Retries happen inside
+ * apiFetchCore so a retried request is still announced exactly once.
+ */
 export async function apiFetch<T>(
   endpoint: string,
-  options: RequestInit = {},
+  options: ApiFetchOptions = {},
+  timeoutMs: number = DEFAULT_TIMEOUT_MS
+): Promise<ApiResponse<T>> {
+  try {
+    return await apiFetchCore<T>(endpoint, options, timeoutMs);
+  } catch (error) {
+    emitApiError(error as ApiError, endpoint, options);
+    throw error;
+  }
+}
+
+async function apiFetchCore<T>(
+  endpoint: string,
+  options: ApiFetchOptions = {},
   timeoutMs: number = DEFAULT_TIMEOUT_MS,
   isRetry: boolean = false,
   retryCount429: number = 0
@@ -270,6 +343,9 @@ export async function apiFetch<T>(
     endpoint === '/auth/refresh' ||
     endpoint === '/auth/logout' ||
     endpoint === '/auth/logout-all';
+  // Every /auth/* route sits behind a fixed-window limiter; a 429 from any of
+  // them is never worth retrying (see the 429 policy above).
+  const isAuthEndpoint = endpoint.startsWith('/auth/');
 
   const { controller, timeoutId } = createTimeoutController(timeoutMs);
 
@@ -283,21 +359,21 @@ export async function apiFetch<T>(
 
     clearTimeout(timeoutId);
 
-    // 429 retry: back off and retry up to MAX_RETRY_429 times before
-    // surfacing the error. Auth-management endpoints are exempt — refresh
-    // failure is terminal and logout should not loop. The original `isRetry`
+    // 429 retry — only on a server-supplied, SHORT Retry-After (see the policy
+    // note above). Auth endpoints never retry. The original `isRetry`
     // (post-401-refresh retry) is also exempt to keep the existing one-shot
     // semantic on that path.
     if (
       response.status === 429 &&
-      !isAuthMgmtEndpoint &&
+      !isAuthEndpoint &&
       !isRetry &&
       retryCount429 < MAX_RETRY_429
     ) {
       const retryAfterMs = parseRetryAfter(response.headers.get('Retry-After'));
-      const delay = retryAfterMs ?? backoffDelayMs(retryCount429 + 1);
-      await sleep(delay);
-      return apiFetch<T>(endpoint, options, timeoutMs, isRetry, retryCount429 + 1);
+      if (retryAfterMs !== null && retryAfterMs <= MAX_RETRY_AFTER_MS) {
+        await sleep(retryAfterMs);
+        return apiFetchCore<T>(endpoint, options, timeoutMs, isRetry, retryCount429 + 1);
+      }
     }
 
     let data;
@@ -308,7 +384,7 @@ export async function apiFetch<T>(
         if (response.status === 401 && !isRetry && !isAuthMgmtEndpoint) {
           const refreshed = await attemptTokenRefresh();
           if (refreshed) {
-            return apiFetch<T>(endpoint, options, timeoutMs, true, retryCount429);
+            return apiFetchCore<T>(endpoint, options, timeoutMs, true, retryCount429);
           }
           if (onAuthFailureCallback) {
             onAuthFailureCallback();
@@ -318,6 +394,7 @@ export async function apiFetch<T>(
           message: getUserFriendlyMessage(response.status),
           code: 'PARSE_ERROR',
           status: response.status,
+          requestId: response.headers.get('X-Request-Id') ?? undefined,
         } as ApiError;
       }
       return { success: true, data: undefined } as ApiResponse<T>;
@@ -331,7 +408,7 @@ export async function apiFetch<T>(
           // request that already consumed some of its 429 budget doesn't get
           // a fresh full allotment (which could amplify load against a rate-
           // limited server). Mirrors the parse-error branch above.
-          return apiFetch<T>(endpoint, options, timeoutMs, true, retryCount429);
+          return apiFetchCore<T>(endpoint, options, timeoutMs, true, retryCount429);
         }
         if (onAuthFailureCallback) {
           onAuthFailureCallback();
@@ -345,10 +422,15 @@ export async function apiFetch<T>(
         ? data.error?.code
         : data.code;
 
+      const bodyRequestId =
+        typeof data.error === 'object' && typeof data.error?.requestId === 'string'
+          ? (data.error.requestId as string)
+          : undefined;
       const apiError: ApiError = {
         message: getUserFriendlyMessage(response.status, serverMessage),
         code: errorCode || `HTTP_${response.status}`,
         status: response.status,
+        requestId: response.headers.get('X-Request-Id') ?? bodyRequestId,
       };
 
       // Plan-limit errors carry extra fields so the UI can show an

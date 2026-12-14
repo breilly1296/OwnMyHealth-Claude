@@ -5,7 +5,7 @@ tags:
   - critical
 type: prompt
 priority: 1
-updated: 2026-06-16
+updated: 2026-09-01
 ---
 
 # Audit Logging Review (HIPAA Required)
@@ -69,7 +69,7 @@ updated: 2026-06-16
   - Health goal access/create/update/delete
   - Health need access/create/update/delete
   - Expense data access/create/update/delete
-  - Lab connection / FHIR lab sync (Quest SMART-on-FHIR) — sync (`operation: 'SYNC'`/`'SYNC_FAILED'`), disconnect (`operation: 'DISCONNECT'`), the successful OAuth connect callback (`operation: 'CONNECT'` written by `persistConnection()` at `services/fhir/labSyncService.ts:181-186`), connect **initiation** (`operation: 'CONNECT_INITIATED'` via `buildConnectRedirect`, `labSyncService.ts:104-109`), AND callback **failures** (`operation: 'CONNECT_FAILED'` in `handleCallback`'s catch, `fhirController.ts:116-124`) ARE all audited via `logAccess`. The two earlier connect-audit gaps are now CLOSED. The remaining caveats are narrower: `CONNECT_FAILED` has no `userId` binding (`userId: undefined` — the PKCE-bound userId is consumed inside `handleOAuthCallback` and only surfaced on success), and the OAuth-denial / missing-param redirect branches return un-audited (`fhirController.ts:84-97`). See [[41-fhir-lab-integration]] §4 for the full audit-parity review.
+  - Lab connection / FHIR lab sync (Quest SMART-on-FHIR) — sync (`operation: 'SYNC'`/`'SYNC_FAILED'`), disconnect (`operation: 'DISCONNECT'`), the successful OAuth connect callback (`operation: 'CONNECT'` written by `persistConnection()` at `services/fhir/labSyncService.ts:183-187`), connect **initiation** (`operation: 'CONNECT_INITIATED'` via `buildConnectRedirect`, `labSyncService.ts:106-110`), AND callback **failures** (`operation: 'CONNECT_FAILED'` in `handleCallback`'s catch, `fhirController.ts:118-124`) ARE all audited via `logAccess`. The two earlier connect-audit gaps are now CLOSED. The remaining caveats are narrower: `CONNECT_FAILED` has no `userId` binding (`userId: undefined` — the PKCE-bound userId is consumed inside `handleOAuthCallback` and only surfaced on success), and the OAuth-denial / missing-param redirect branches return un-audited (`fhirController.ts:84-97`). See [[41-fhir-lab-integration]] §4 for the full audit-parity review.
   - NOTE: DNA/Genetics import was REMOVED (DNAVariant/GeneticTrait dropped in migration `20260423_drop_dna_genetics`) — there is no DNA audit path to check anymore.
 - [ ] Cross-user access events:
   - Provider access to patient biomarkers

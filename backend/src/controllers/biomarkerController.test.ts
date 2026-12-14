@@ -39,7 +39,7 @@ const mocks = vi.hoisted(() => ({
   tx: null as unknown,
   auditService: null as unknown,
   encryptionService: null as unknown,
-  config: { anthropic: { baaActive: true, apiKey: 'test-key' } },
+  config: { anthropic: { baaActive: true, apiKey: 'test-key' }, ai: { models: { chat: 'claude-haiku-4-5-20251001', guidance: 'claude-haiku-4-5-20251001', labExtraction: 'claude-haiku-4-5-20251001', sbcExtraction: 'claude-sonnet-4-5-20250929', costAnalysis: 'claude-sonnet-4-5-20250929' } } },
   // Post-F-29: route now uses the shared anthropicClient SDK instead of
   // raw fetch. `fetchMock` stays as the assertion handle (legacy name) and
   // gets called for every messages.create — see the vi.mock below.

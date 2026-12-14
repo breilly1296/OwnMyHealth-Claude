@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { config } from '../config/index.js';
 import { logger } from '../utils/logger.js';
+import { getRequestId } from '../utils/requestContext.js';
 import type { ApiResponse } from '../types/index.js';
 
 // Custom error class
@@ -174,10 +175,14 @@ export function errorHandler(
     }
   }
 
+  // The correlation id ties this log line to the envelope the user sees.
+  const requestId = getRequestId();
+
   // Always log errors (with different levels based on severity)
   const logData = {
     prefix: 'ErrorHandler',
     data: {
+      requestId,
       statusCode,
       code,
       method: req.method,
@@ -201,6 +206,7 @@ export function errorHandler(
     error: {
       code,
       message,
+      ...(requestId ? { requestId } : {}),
       ...(details ? { details } : {}),
       // Only include stack trace in development mode
       ...(config.isDevelopment ? { stack: err.stack } : {}),

@@ -8,6 +8,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import AddMeasurementModal from '../../components/biomarkers/AddMeasurementModal';
+import { todayDateOnly } from '../../utils/format';
 
 // Mock measurementOptions data
 vi.mock('../../data/measurementOptions', () => ({
@@ -460,12 +461,16 @@ describe('AddMeasurementModal', () => {
     });
   });
 
-  describe('Empty Category', () => {
-    it('should show empty dropdown for category with no biomarkers', () => {
+  describe('Non-catalog category (OF-41)', () => {
+    it('asks for a category first and keeps the biomarker dropdown empty until one is chosen', () => {
       render(<AddMeasurementModal {...defaultProps} category="NonExistent" />);
 
-      const dropdown = screen.getByRole('combobox');
-      const options = dropdown.querySelectorAll('option');
+      // A category the catalog doesn't know (the dashboard passes its nav label)
+      // now surfaces a Category picker instead of a dead, empty biomarker list.
+      expect(screen.getByLabelText('Category')).toBeInTheDocument();
+
+      const [, biomarkerDropdown] = screen.getAllByRole('combobox');
+      const options = biomarkerDropdown.querySelectorAll('option');
 
       // Should only have the placeholder option
       expect(options.length).toBe(1);
@@ -477,14 +482,14 @@ describe('AddMeasurementModal', () => {
     it('should default to today date', () => {
       render(<AddMeasurementModal {...defaultProps} />);
 
-      const dateInput = screen.getByDisplayValue(new Date().toISOString().split('T')[0]);
+      const dateInput = screen.getByDisplayValue(todayDateOnly());
       expect(dateInput).toBeInTheDocument();
     });
 
     it('should allow changing the date', async () => {
       render(<AddMeasurementModal {...defaultProps} />);
 
-      const dateInput = screen.getByDisplayValue(new Date().toISOString().split('T')[0]);
+      const dateInput = screen.getByDisplayValue(todayDateOnly());
       fireEvent.change(dateInput, { target: { value: '2024-01-15' } });
 
       expect(dateInput).toHaveValue('2024-01-15');

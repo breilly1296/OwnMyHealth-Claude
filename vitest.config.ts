@@ -7,6 +7,14 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'jsdom',
+    // OF-29: run the whole suite in a NEGATIVE-UTC timezone. CI's default is
+    // UTC — the one zone where the "date-only value vs. local Date" off-by-one
+    // class is invisible, which is how three separate fixes (b376949, ea57001,
+    // 45a0cbc) shipped with no test able to fail. VITEST_TZ overrides so CI can
+    // also run a positive-UTC leg (Pacific/Auckland) for the mirror-image bug.
+    // src/__tests__/utils/format.test.ts carries a canary that fails if this
+    // ever stops taking effect.
+    env: { TZ: process.env.VITEST_TZ ?? 'America/Los_Angeles' },
     setupFiles: ['./src/__tests__/setup.ts'],
     include: [
       'src/__tests__/**/*.test.{ts,tsx}',

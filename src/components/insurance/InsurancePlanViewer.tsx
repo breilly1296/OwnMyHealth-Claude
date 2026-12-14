@@ -100,9 +100,11 @@ export default function InsurancePlanViewer({ plans, isOpen, onClose }: Insuranc
                 <span className="text-sm text-gray-500">
                   Effective: {new Date(plan.effectiveDate).toLocaleDateString(undefined, { timeZone: 'UTC' })}
                 </span>
-                <span className="text-sm text-gray-500">
-                  {Math.round(plan.extractionConfidence * 100)}% confidence
-                </span>
+                {typeof plan.extractionConfidence === 'number' && (
+                  <span className="text-sm text-gray-500">
+                    {Math.round(plan.extractionConfidence * 100)}% confidence
+                  </span>
+                )}
               </div>
             </div>
             <button

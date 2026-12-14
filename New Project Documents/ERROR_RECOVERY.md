@@ -2,7 +2,16 @@
 
 > **The every-error-code playbook.** Symptom → root cause → user-facing message → developer recovery → related code paths. A frontend dev who sees a `403 FORBIDDEN` (CSRF) or a `401 TOKEN_EXPIRED` should land here and know exactly what to do.
 >
-> Generated against HEAD `fb2cd32` (2026-06-15). Every non-trivial claim cites `file:line`. Codes are **verified against the live code**, not assumed.
+> **Code state:** `master` @ `12b45ae` · **Refreshed:** 2026-08-01 (previous: `fb2cd32`, 2026-06-15)
+> **Posture:** sandbox — no GCP (billing disabled ~2026-07-12; no deployment target, founder/test data only), declared 2026-07-14. See [`OPEN_FINDINGS.md` §Posture](./OPEN_FINDINGS.md).
+>
+> **New failure mode to know: a missing RLS policy is silent.** With RLS enabled, a command with no
+> matching policy is denied by returning **zero rows**, not by raising an error — so the calling code
+> takes its not-found branch and reports something unrelated. OF-22 is the worked example: a missing
+> `sessions` UPDATE policy made a `SELECT ... FOR UPDATE` lock match nothing, and
+> `authService.refreshTokens()` interpreted that as token **reuse** and revoked every session the user
+> had. When a recovery path fires for a reason that makes no sense, check whether an RLS policy is
+> missing for that command before trusting the error classification. Generated against live code. Every non-trivial claim cites `file:line`. Codes are **verified against the live code**, not assumed.
 
 ---
 
@@ -298,18 +307,18 @@ if (!check.allowed) {
 ### `VALIDATION_ERROR` (HTTP 422 from middleware; 400 hand-built)
 
 **Produced at**:
-- `validation.ts:255` — Zod failure in the `validate()` factory → `next(new ValidationError('Validation failed', details))` → **422** (`errorHandler.ts:69`), with `details` = per-field `{ field, message, code }` (`validation.ts:25-31,254`).
+- `validation.ts:214` — Zod failure in the `validate()` factory → `next(new ValidationError('Validation failed', details))` → **422** (`errorHandler.ts:69`), with `details` = per-field `{ field, message, code }` (`validation.ts:43-49,254`).
 - `biomarkerController.ts:567` — hand-built `VALIDATION_ERROR` at **400** when every item in a batch fails validation (note: different status from the middleware path).
 
 ```ts
-// Source: backend/src/middleware/validation.ts:252-256
+// Source: backend/src/middleware/validation.ts:211-215
 if (isZodError(error)) {
   const details: ValidationErrorDetail[] = error.errors.map(zodIssueToDetail);
   next(new ValidationError('Validation failed', details));
 }
 ```
 
-**Developer recovery**: read `error.details[]` and fix the offending field per the schema in [`API_REFERENCE.md`](./API_REFERENCE.md). `requireJsonContentType` (`validation.ts:312`) emits **400 `BAD_REQUEST`** ("Content-Type must be application/json…") for a bodied request without a JSON content type — a sibling failure mode worth knowing.
+**Developer recovery**: read `error.details[]` and fix the offending field per the schema in [`API_REFERENCE.md`](./API_REFERENCE.md). `requireJsonContentType` (`validation.ts:271`) emits **400 `BAD_REQUEST`** ("Content-Type must be application/json…") for a bodied request without a JSON content type — a sibling failure mode worth knowing.
 
 ---
 
@@ -456,9 +465,9 @@ The auth-management exemption is exactly three endpoints — `/auth/refresh`, `/
 ### Playbook: user stuck in a `401` loop
 
 1. The wrapper is **one-shot by design** — `client.ts:308,327` guard on `!isRetry && !isAuthMgmtEndpoint`. A true loop means a caller re-issues the original request without the `isRetry` flag; inspect the caller.
-2. Check `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` rotation: a deploy that rotated secrets invalidates all sessions and `/auth/refresh` will 401 (`config/index.ts:120,124`; see [`ENV_VARS.md`](./ENV_VARS.md)).
+2. Check `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` rotation: a deploy that rotated secrets invalidates all sessions and `/auth/refresh` will 401 (`config/index.ts:95,99`; see [`ENV_VARS.md`](./ENV_VARS.md)).
 3. Check the cross-instance cutoff: `auth.ts:106` rejects any token issued before `users.tokens_valid_after`. A recent logout-all / password change / email change / admin deactivation stamps this — every active access token across all instances goes stale.
-4. Inspect TTLs: `JWT_ACCESS_EXPIRES_SECONDS` (default 900) / `JWT_REFRESH_EXPIRES_SECONDS` (default 604800) (`config/index.ts:121,125`).
+4. Inspect TTLs: `JWT_ACCESS_EXPIRES_SECONDS` (default 900) / `JWT_REFRESH_EXPIRES_SECONDS` (default 604800) (`config/index.ts:95,99`).
 5. Forced resolution: revoke sessions server-side (DB-backed `sessions` table) so the next refresh fails cleanly into hard-logout.
 
 ### Playbook: AI endpoint returning 500 / 503
@@ -558,7 +567,7 @@ A second pass found no additional thrown-but-undocumented codes: every `throw ne
 6. **AI spend budget → status/code/where?** **503 `SERVICE_UNAVAILABLE`** at `aiSpendGuard.ts:54-68` (`!admission.admitted`), not `:42` (store-error log) and not a 429 (§4, §7).
 7. **Which errors audited / where?** `LOGIN_FAILED` (`authController.ts:289,347,356`), `ACCOUNT_LOCKOUT` (`:310,334`), + the table in §8.
 8. **Auto-refresh on 401 / one-shot?** Yes — `client.ts:308,327`, guarded by `!isRetry && !isAuthMgmtEndpoint` (§5, §6).
-9. **`PHI_ENCRYPTION_KEY` rotation mid-session?** Decryption of existing rows fails → the wrapping operation throws → generic **500 `INTERNAL_ERROR`** (e.g., `CONTEXT_ASSEMBLY_FAILED` 500 for AI chat at `aiChatController.ts:177`); no dedicated code. Recovery: never rotate `PHI_ENCRYPTION_KEY` without a re-encryption migration (it derives per-user keys via PBKDF2 — `config/index.ts:428`, `encryption.ts:182`); roll back the key. See [`RUNBOOK.md`](./RUNBOOK.md) and [`SECURITY_STATUS.md`](./SECURITY_STATUS.md).
+9. **`PHI_ENCRYPTION_KEY` rotation mid-session?** Decryption of existing rows fails → the wrapping operation throws → generic **500 `INTERNAL_ERROR`** (e.g., `CONTEXT_ASSEMBLY_FAILED` 500 for AI chat at `aiChatController.ts:177`); no dedicated code. Recovery: never rotate `PHI_ENCRYPTION_KEY` without a re-encryption migration (it derives per-user keys via PBKDF2 — `config/envSchema.ts:224-233`, `encryption.ts:182`); roll back the key. See [`RUNBOOK.md`](./RUNBOOK.md) and [`SECURITY_STATUS.md`](./SECURITY_STATUS.md).
 10. **No/invalid auth on a protected endpoint?** **401 `UNAUTHORIZED`** at `auth.ts:83` (missing) / `:124,126` (expired/invalid).
 11. **Demo blocked mutation?** **403 `FORBIDDEN`** — `demoProtection.ts` → `ForbiddenError` (e.g., `:170` for AI, `:73` for admin) (§4).
 12. **Generic 403 vs plan-limit 403?** `isPlanLimitError()` checks `code === 'PLAN_LIMIT_EXCEEDED'` + presence of `planLimit` (`client.ts:55-62`) (§3(d), §4).
@@ -580,6 +589,9 @@ A second pass found no additional thrown-but-undocumented codes: every `throw ne
 ---
 
 ## Prompt drift log
+
+
+> **These entries are a historical record of the 2026-06-16 generation run (HEAD `fb2cd32`), not a description of the current repo.** They were written to log where the *generating prompt* disagreed with the code at that time. Several cite counts that have since moved — as of the 2026-08-01 refresh the live figures are **34 migrations**, **66 backend / 33 frontend / 6 e2e tests**, **75 `.tsx` across 15 dirs**, **19 API modules**, **5 workflows**. Where an entry below conflicts with the body of this document, **the body is current and this log is not**. The prompt-side corrections were applied in `prompts/_drift-audit-2026-08-01.md`.
 
 - **`./37-error-recovery-doc.md` undercounts hand-built codes.** The prompt's master table lists ~14 codes; the live code has more hand-built bodies the prompt omits: `STORAGE_READ_FAILED` (502, `fileController.ts:295`), `EMAIL_NOT_VERIFIED` (403, `authController.ts:297`), `ACCOUNT_LOCKED` (423, `authController.ts:318`), `VERIFICATION_FAILED`/`RESET_FAILED`/`EMAIL_CHANGE_FAILED` (400, `authController.ts:730,867,983`), `GATEWAY_TIMEOUT` (504) + `AI_GUIDANCE_FAILED` (500) (`biomarkerRoutes.ts:303,312`), `CONTEXT_ASSEMBLY_FAILED` (500, `aiChatController.ts:177`), and the internal-route `UNAUTHORIZED`/`NOT_FOUND` (`internalRoutes.ts:49,59`). All are now in §3(d).
 - **The prompt's "storage failure" row is stale.** It claims a GCS read failure "falls through to the default 500 (`INTERNAL_ERROR`)". The download path now emits a dedicated **502 `STORAGE_READ_FAILED`** (`fileController.ts:293-296`). Only the *write* path (`storageService.ts:90,145`) still degrades to 500 `INTERNAL_ERROR`. Corrected in §3(d) and §9.

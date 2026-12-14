@@ -5,7 +5,7 @@ tags:
   - medium
 type: prompt
 priority: 3
-updated: 2026-06-16
+updated: 2026-09-01
 ---
 
 # Admin Panel Security Review
@@ -16,7 +16,7 @@ updated: 2026-06-16
 - `backend/src/middleware/auth.ts` (authentication for admin routes)
 - `backend/src/middleware/demoProtection.ts` (`blockDemoAdminAccess`, `blockDemoRoleChange`, `isDemoAccount`)
 - `backend/src/middleware/rateLimiter.ts` (admin endpoints use `sensitiveLimiter`; 8 named limiters total, backed by `rateLimitStore.ts`)
-- `backend/src/middleware/validation.ts` (`schemas.admin.*`: createUser, updateUser, listUsersQuery, auditLogQuery, updateUserPlan, permanentDelete, and the strict `updateProviderRelationship` schema at `validation.ts:915` — `.strict()`, rejects unknown keys, M-3)
+- `backend/src/middleware/validation.ts` (`schemas.admin.*`: createUser, updateUser, listUsersQuery, auditLogQuery, updateUserPlan, permanentDelete, and the strict `updateProviderRelationship` schema at `validation.ts:695` — `.strict()`, rejects unknown keys, M-3)
 - `backend/src/services/auditLog.ts` (admin action logging: `logAccess`/`logCreate`/`logUpdate`/`logDelete`; writes audit metadata to the encrypted-at-rest `metadataEncrypted` column, `auditLog.ts:301-314`, and exposes `decryptMetadata()` for the authorized admin view, `:268-278` — the legacy plaintext `metadata` column was DROPPED, M6)
 - `backend/prisma/schema.prisma` (User model + `role`/`isActive`/`plan` fields; `SystemConfig` model; `AuditAction` enum)
 - `backend/prisma/migrations/20260424_prevent_self_role_elevation/migration.sql` (DB trigger blocking self-elevation of `role`/`is_active`)

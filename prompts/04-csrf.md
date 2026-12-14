@@ -19,7 +19,7 @@ updated: 2026-06-16
 
 ## OwnMyHealth CSRF Architecture
 - **Method**: Stateless double-submit cookie pattern (no server-side CSRF secret/store)
-- **Token Location**: `csrf_token` cookie (`httpOnly: false`, readable by JS). `maxAge` is tied to the refresh-token (session) lifetime = 7 days — NOT a fixed 24h (L26 change); re-issued on every successful `/refresh` and cleared on logout (`csrf.ts:47-51`, `config/index.ts:149-152` `refreshToken: 7*24*60*60*1000`)
+- **Token Location**: `csrf_token` cookie (`httpOnly: false`, readable by JS). `maxAge` is tied to the refresh-token (session) lifetime = 7 days — NOT a fixed 24h (L26 change); re-issued on every successful `/refresh` and cleared on logout (`csrf.ts:47-51`, `config/index.ts:123-126` `refreshToken: 7*24*60*60*1000`)
 - **Header**: `X-CSRF-Token` (validated case-insensitively as `x-csrf-token`) required on mutating requests
 - **Validation**: Cookie and header are each SHA-256 hashed, then compared with `crypto.timingSafeEqual` (the pre-hash normalizes length so unequal-length inputs don't leak timing). Cookie value must match header value.
 - **Cookie attributes**: `secure` and `sameSite` come from `config.cookie` (env: `COOKIE_SAME_SITE`, `COOKIE_DOMAIN`); domain set only when `COOKIE_DOMAIN` is configured.

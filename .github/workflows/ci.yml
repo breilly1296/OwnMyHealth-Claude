@@ -40,8 +40,22 @@ jobs:
       - name: Run linter
         run: npm run lint
 
+      # `vite build` strips types without checking them, so type errors used to
+      # reach the bundle unnoticed. Three projects: browser code (no Node
+      # globals), the Vite/Vitest configs, and the tests.
+      - name: Type check
+        run: npm run typecheck
+
       - name: Run tests
         run: npm run test
+
+      # OF-29: the suite's default timezone is America/Los_Angeles (vitest.config.ts
+      # `test.env.TZ`). Run it once more AHEAD of UTC so the mirror-image of the
+      # date-only off-by-one is covered too. Cheap: no lint, no build, no artifact.
+      - name: Run tests (positive-UTC timezone leg)
+        run: npm run test
+        env:
+          VITEST_TZ: Pacific/Auckland
 
       - name: Build
         run: npm run build
@@ -126,6 +140,49 @@ jobs:
           curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v${GL_VERSION}/gitleaks_${GL_VERSION}_linux_x64.tar.gz" | tar -xz gitleaks
           ./gitleaks detect --no-git --source . --config .gitleaks.toml --redact --verbose
 
+      # Doc guards run BEFORE the dependency audits, deliberately. They are
+      # dependency-free, deterministic, and take ~1s, whereas the audits fail on
+      # transitive advisories whose fix is gated on an upstream major (OF-21) —
+      # so anything sequenced after them gets skipped for reasons unrelated to
+      # what it checks, i.e. it goes silent exactly when the job is unhealthy.
+      # Cheap and self-contained runs first.
+      #
+      # check-docs: relative links resolve, `#anchor`s match real headings by
+      # GitHub's slug rules, and `file.ts:123` points inside a file that has 123
+      # lines. `New Project Documents/` substitutes for repo access in a Claude
+      # Project and `prompts/` regenerates it, so both rot silently — a line
+      # number that moved in a refactor is worse than no citation, because it
+      # looks verified.
+      - name: Documentation integrity
+        run: node scripts/check-docs.mjs
+
+      # check-counts: the "Verified codebase counts" table in prompts/00-index.md
+      # is the prompt library's shared fact base — every prompt is told to trust
+      # it when prompts disagree, so a wrong number there reaches every generated
+      # doc. Derived from the repo, not transcribed. Fix drift with:
+      #   node scripts/check-counts.mjs --write
+      - name: Prompt-library counts
+        run: node scripts/check-counts.mjs
+
+      # check-rls-matrix: every RLS table needs a policy for every command the
+      # code actually issues — the class behind OF-22/25/26/32, invisible in dev
+      # because dev connects as BYPASSRLS. Known, ledgered gaps live in
+      # scripts/check-rls-matrix-known.json and may only shrink.
+      - name: RLS policy × command matrix
+        run: node scripts/check-rls-matrix.mjs --print
+
+      # check-bounded-queries: every findMany carries a top-level `take`
+      # (parsePagination or LIST_CAPS) unless ledgered with a reason in
+      # scripts/check-bounded-queries-known.json — which may only shrink.
+      - name: Bounded list queries
+        run: node scripts/check-bounded-queries.mjs --print
+
+      # check-env-schema: every process.env read in backend/src is described
+      # by config/envSchema.ts (type, tier rule, boot report) — no silent
+      # defaults outside the schema.
+      - name: Environment schema completeness
+        run: node scripts/check-env-schema.mjs --print
+
       # Gate on High/Critical. (Was =moderate per M-17, but that made the gate
       # un-satisfiable: the only remaining moderates are transitive advisories
       # with no non-breaking fix — uuid/teeny-request/retry-request inside
@@ -135,6 +192,11 @@ jobs:
       # still block a merge; moderates are tracked and bumped via reviewed
       # dependency PRs (Dependabot) as upstream patches land. Not running
       # `npm audit fix --force` — it pulls breaking major bumps.
+      # One High is handled by an override instead: @prisma/config pins
+      # effect@3.20.0 (GHSA-7589-6fvf-x4pw, CLI config parsing only), and the
+      # npm "fix" is a prisma@6 downgrade, so backend/package.json overrides
+      # effect to the patched 3.22.6 in the same major. Drop the override once
+      # a Prisma release pins effect >= 3.22.1.
       - name: Audit frontend dependencies
         run: npm audit --audit-level=high
 
@@ -220,7 +282,10 @@ jobs:
   # raises the rate-limiter knobs for the e2e-launched backend only.
   e2e:
     name: E2E (Playwright)
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest moved to 26.04, where Playwright 1.60 cannot install
+    # Chromium ("does not support chromium on ubuntu26.04-x64"). Move back to
+    # ubuntu-latest once the pinned Playwright supports it.
+    runs-on: ubuntu-24.04
 
     services:
       postgres:

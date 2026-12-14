@@ -4,14 +4,17 @@
 
 | Field | Value |
 |---|---|
-| **Last updated** | 2026-06-16 (ISO) |
-| **Code state** | HEAD `fb2cd32` (2026-06-15) |
+| **Last updated** | 2026-08-01 (ISO) — controls re-verified; severities owned by the ledger |
+| **Code state** | `master` @ `12b45ae` (controls tables re-verified 2026-08-01; previously `fb2cd32`) |
 | **Last audit** | 2026-06-13 full 16-dimension multi-agent teardown (per [`prompts/24-full-security-audit.md`](../prompts/24-full-security-audit.md) orchestration) + 2026-06-15 security long-tail remediation cycle |
 | **Audit tool** | Multi-agent static review (105 agents, per-finding adversarial verification) + hands-on live-PG pentest (throwaway Docker Postgres 16) |
 | **Security grade** | ~~B+ → A-~~ **Superseded** — the 2026-06-21 assessment graded **D** on discovery of OF-01 (prod key in git history, unremediated). The A- reflects the *engineering core* (encryption/RLS/auth), which remains strong; the open-findings picture is owned by [`OPEN_FINDINGS.md`](./OPEN_FINDINGS.md) (1 C / 3 H / 8 M / 8 L at 2026-07-11) |
-| **Production deploy** | Live; deploy gated on full CI (`needs: ci`, [`deploy.yml`](#infrastructure--deploy)); migrations run as a Cloud Run job, not at boot |
+| **Production deploy** | **None — suspended.** GCP billing disabled ~2026-07-12; no deployment target (see Posture below). The CI-gated pipeline (`needs: ci`, [`deploy.yml`](#infrastructure--deploy-controls)) and migrate-as-a-job model remain the *launch* design |
+| **Posture** | **Sandbox — no GCP**, declared 2026-07-14. No real users; founder/test data only. See [`OPEN_FINDINGS.md` §Posture](./OPEN_FINDINGS.md) |
 
-> **⚠️ RECONCILIATION NOTICE (2026-07-11)** — open-finding severities and counts in this document are **superseded by [`OPEN_FINDINGS.md`](./OPEN_FINDINGS.md)**, the single authoritative ledger. The "0 open Critical / 0 open High" claims below reflect this doc's fb2cd32-era rubric and **predate the 2026-06-21 assessment**, which found a Critical (OF-01: production GCP service-account key recoverable from git history). Posture at 2026-07-11: **1 Critical, 3 High, 8 Medium, 8 Low open** (OF-02, the OCR dollar cap, closed same day by `1047506`) — see the ledger for the list, the unified rubric, and the legacy-ID crosswalk (this doc's L-39/L-M11/L34-L36 map to OF-05/OF-07/OF-06). The controls tables in §5 remain accurate as verified at fb2cd32.
+> **⚠️ SEVERITY IS NOT OWNED BY THIS DOCUMENT (updated 2026-08-01).** [`OPEN_FINDINGS.md`](./OPEN_FINDINGS.md) is the single authoritative findings ledger and the single severity rubric. This document describes **controls** — what exists, where, and how it is verified. Any open-count or severity claim below is stale by construction; go to the ledger. Current ledger state (2026-07-14 sandbox re-triage): **Live: 0 Critical · 1 High · 0 Medium · 10 Low** (11 items; 7 Lows Accepted-with-trigger) **· Dormant (launch checklist): 7**. The earlier "0 open Critical / 0 open High" language in this doc reflects an fb2cd32-era rubric and predates the 2026-06-21 assessment that found **OF-01** (production GCP service-account key recoverable from git history — still open, now graded High under the sandbox posture because billing is disabled; it re-arms the instant billing returns). Legacy-ID crosswalk (this doc's L-39 / L-M11 / L34-L36 → OF-05 / OF-07 / OF-06) lives in the ledger. The controls tables in §5 were re-verified at `12b45ae` on 2026-08-01 and remain accurate.
+>
+> **Why this rule exists:** this document claiming "0 open High" while `KNOWN_ISSUES.md` listed H-1/H-2/H-3 *was* scrutiny finding **P0-6**. The fix was to make one document authoritative, not to re-synchronize two.
 
 ---
 
@@ -82,12 +85,12 @@ This doc synthesizes findings under the standard severity rubric ([`prompts/_rev
 - **Remediation plan**: implement atomic usage reservation in the same RLS transaction as the usage write, or a DB constraint/trigger — see `usageTracker.ts:186-198`.
 - **Owner**: backend (product call deferred)
 - **ETA**: deferred — re-evaluate if abuse observed or if a hard plan-limit SLA is introduced.
-- **Cross-link**: [`SECURITY_AUDIT_domain.md`](./SECURITY_AUDIT_domain.md), [`PHI_TAXONOMY.md`](./PHI_TAXONOMY.md).
+- **Cross-link**: [`security-reviews/`](./security-reviews/), [`PHI_TAXONOMY.md`](./PHI_TAXONOMY.md).
 
 ### L-M11 — Per-process rate-limit + AI-spend store (Low → infra-only)
 
 - **Area**: infrastructure
-- **Evidence**: The AI spend accumulator defaults to an in-memory per-process store (`InMemorySpendStore`, `backend/src/services/aiCostTracker.ts:95`); shared atomic enforcement requires `REDIS_URL` to be set (`RedisSpendStore`, `aiCostTracker.ts:172`, selected by `getStore()` at `aiCostTracker.ts:257-274`). Same pattern for rate limiting: `getRedisClient()`/`RedisLike` in `backend/src/middleware/rateLimitStore.ts` provide a shared store only when `REDIS_URL` is configured. Documented at `backend/src/config/index.ts:250-254`.
+- **Evidence**: The AI spend accumulator defaults to an in-memory per-process store (`InMemorySpendStore`, `backend/src/services/aiCostTracker.ts:95`); shared atomic enforcement requires `REDIS_URL` to be set (`RedisSpendStore`, `aiCostTracker.ts:172`, selected by `getStore()` at `aiCostTracker.ts:257-274`). Same pattern for rate limiting: `getRedisClient()`/`RedisLike` in `backend/src/middleware/rateLimitStore.ts` provide a shared store only when `REDIS_URL` is configured. Documented at `backend/src/config/index.ts:224-228`.
 - **Impact**: Under Cloud Run autoscale (N instances), the effective AI ceiling is N×budget and per-IP rate limits are per-instance — a higher-than-intended ceiling, not a bypass. The store **fails closed (503)** on a shared-store error so an outage never *uncaps* spend (`backend/src/middleware/aiSpendGuard.ts:42-51`).
 - **Remediation plan**: provision Redis/Memorystore, set `REDIS_URL`. Code is already pluggable — no code change required.
 - **Owner**: TBD (external: infra owner)
@@ -112,7 +115,7 @@ This doc synthesizes findings under the standard severity rubric ([`prompts/_rev
 - **Remediation plan**: add a page/byte budget to `labSyncService.syncLabResults`.
 - **Owner**: backend (deferred)
 - **ETA**: deferred — low risk (provider-rate-limited upstream, plan-gated).
-- **Cross-link**: [`SECURITY_AUDIT_periphery.md`](./SECURITY_AUDIT_periphery.md).
+- **Cross-link**: [`security-reviews/`](./security-reviews/).
 
 ### L-39 / L-40 — FHIR PKCE store multi-instance gap & DNS-rebind residual (Low → accepted)
 
@@ -122,11 +125,11 @@ This doc synthesizes findings under the standard severity rubric ([`prompts/_rev
 - **Remediation plan**: L-39 → shared Redis store for PKCE verifiers (ships with L-M11 Redis work). L-40 → accepted.
 - **Owner**: backend / infra
 - **ETA**: deferred (folds into Redis provisioning).
-- **Cross-link**: [`SECURITY_AUDIT_periphery.md`](./SECURITY_AUDIT_periphery.md).
+- **Cross-link**: [`security-reviews/`](./security-reviews/).
 
 ### Open ops follow-up (not a finding — operational)
 
-- **L24 re-encrypt backfill not yet run in prod.** New uploads encrypt `user_files.original_filename` at rest (`backend/src/services/encryption.ts:499`); reads fall back to the plaintext twin. Legacy prod rows are still plaintext until the `backfill-userfile-filenames` maintenance Cloud Run job is run (DRY RUN → `--apply`), followed by a migration to drop the plaintext column. Run via [`.github/workflows/maintenance.yml`](#infrastructure--deploy) → `ownmyhealth-maintenance` job. See [`RUNBOOK.md`](./RUNBOOK.md).
+- **L24 re-encrypt backfill not yet run in prod.** New uploads encrypt `user_files.original_filename` at rest (`backend/src/services/encryption.ts:499`); reads fall back to the plaintext twin. Legacy prod rows are still plaintext until the `backfill-userfile-filenames` maintenance Cloud Run job is run (DRY RUN → `--apply`), followed by a migration to drop the plaintext column. Run via [`.github/workflows/maintenance.yml`](#infrastructure--deploy-controls) → `ownmyhealth-maintenance` job. See [`RUNBOOK.md`](./RUNBOOK.md).
 
 ---
 
@@ -136,28 +139,28 @@ The 2026-06-15 release (`release/security-ux-2026-06-15`, FF-merged to master `e
 
 | Finding | Severity | Closing commit / PR | Date | Verification |
 |---|---|---|---|---|
-| **C-7** — PHI-to-Claude minimization / BAA enforcement | Critical | runtime BAA gate (`ANTHROPIC_BAA_ACTIVE`) + per-call re-check; M10 prompt-injection hardening | 2026-04-17 (BAA flip) / -06-15 (hardening) | Prod refuses to boot if `ANTHROPIC_API_KEY` set without `ANTHROPIC_BAA_ACTIVE=true` (`config/index.ts:381-394`); gate re-checked per-call in `biomarkerRoutes`/`aiChatController`/`claudeExtraction`/`sbcExtraction`/`expenseController`; document delimiting + `MAX_EXTRACTION_DOCUMENT_CHARS = 200_000` (`validation.ts`). **Residual**: Claude receives decrypted PHI by design (educational guidance); covered by the active BAA, not field-level minimization — see [§5 AI integration](#ai-integration-controls) |
-| **C-8** — RLS not enforced under BYPASSRLS login | Critical | fix/teardown-blockers-2026-06-12 (`a9fb707`); FORCE-RLS in migration `20260613_force_rls_and_audit_retention` | 2026-06-12 / -13 | `assertNoBypassRLS()` prod hard-exit (`database.ts:247-253`) **+ NEW** `assertRLSForced()` prod hard-exit (`database.ts:299-306`); live-PG RLS regression job in CI ([§Infrastructure](#infrastructure--deploy)) |
+| **C-7** — PHI-to-Claude minimization / BAA enforcement | Critical | runtime BAA gate (`ANTHROPIC_BAA_ACTIVE`) + per-call re-check; M10 prompt-injection hardening | 2026-04-17 (BAA flip) / -06-15 (hardening) | Prod refuses to boot if `ANTHROPIC_API_KEY` set without `ANTHROPIC_BAA_ACTIVE=true` (`config/envSchema.ts:203-223`); gate re-checked per-call in `biomarkerRoutes`/`aiChatController`/`claudeExtraction`/`sbcExtraction`/`expenseController`; document delimiting + `MAX_EXTRACTION_DOCUMENT_CHARS = 200_000` (`validation.ts`). **Residual**: Claude receives decrypted PHI by design (educational guidance); covered by the active BAA, not field-level minimization — see [§5 AI integration](#ai-integration-controls) |
+| **C-8** — RLS not enforced under BYPASSRLS login | Critical | fix/teardown-blockers-2026-06-12 (`a9fb707`); FORCE-RLS in migration `20260613_force_rls_and_audit_retention` | 2026-06-12 / -13 | `assertNoBypassRLS()` prod hard-exit (`database.ts:247-253`) **+ NEW** `assertRLSForced()` prod hard-exit (`database.ts:299-306`); live-PG RLS regression job in CI ([§Infrastructure](#infrastructure--deploy-controls)) |
 | **H** — biomarker no time-series (trends structurally dead) | High | `biomarkerSeries.ts` (`upsertBiomarkerReading`) | 2026-06-14 | All create/bulk/FHIR paths append to one series (anchor=newest, history=older), outcomes `created/promoted/archived/corrected` (`backend/src/services/biomarkerSeries.ts:81-190`); `biomarkerSeries.test.ts` |
-| **H** — deploy not gated on tests | High | `deploy.yml` `needs: ci` | 2026-06-14 | `deploy.yml:57-66` invokes `ci.yml` via `workflow_call`; lint+test+build+gitleaks+npm-audit+RLS regression must pass before build/stage |
-| **M1** — single-device cross-instance logout | Medium | migration `20260613_revoked_access_tokens` | 2026-06-13 | `revoked_access_tokens` table + `revokeAccessTokenCrossInstance` (`authService.ts:358-394`); jti checked every request via `isAccessTokenStale` (`auth.ts:106-108`) |
-| **M-1** (pentest) — refresh-reuse family not revoked | Medium | `revokeAllUserTokens` in reuse branch | 2026-06-13 | Reuse outside 10s grace → `revokeAllUserTokens(payload.id)` (`authService.ts:795-806`); live-PG pentest confirmed exploitable-then-fixed |
-| **M-4** — cross-instance access-token cutoff | Medium | migration `20260606000002_add_tokens_valid_after` | 2026-06-06 | `users.tokens_valid_after` checked on every request on every replica (`auth.ts:106`); stamped by `revokeAllUserTokens` (`authService.ts:648-651`) |
+| **H** — deploy not gated on tests | High | `deploy.yml` `needs: ci` | 2026-06-14 | `deploy.yml:61-70` invokes `ci.yml` via `workflow_call`; lint+test+build+gitleaks+npm-audit+RLS regression must pass before build/stage |
+| **M1** — single-device cross-instance logout | Medium | migration `20260613_revoked_access_tokens` | 2026-06-13 | `revoked_access_tokens` table + `revokeAccessTokenCrossInstance` (`authService.ts:357-393`); jti checked every request via `isAccessTokenStale` (`auth.ts:106-108`) |
+| **M-1** (pentest) — refresh-reuse family not revoked | Medium | `revokeAllUserTokens` in reuse branch | 2026-06-13 | Reuse outside 10s grace → `revokeAllUserTokens(payload.id)` (`authService.ts:794-805`); live-PG pentest confirmed exploitable-then-fixed |
+| **M-4** — cross-instance access-token cutoff | Medium | migration `20260606000002_add_tokens_valid_after` | 2026-06-06 | `users.tokens_valid_after` checked on every request on every replica (`auth.ts:106`); stamped by `revokeAllUserTokens` (`authService.ts:647-650`) |
 | **M2/M19** — FORCE RLS + DB-enforced audit retention | Medium | migration `20260613_force_rls_and_audit_retention` | 2026-06-13 | FORCE RLS on all 19 tables; `audit_logs_delete` policy `USING (is_admin_session() AND created_at < now() - interval '7 years')`; live-PG RLS test |
 | **M4** — health-goal numeric values plaintext | Medium | migration `20260613_encrypt_goal_values` | 2026-06-13 | `currentValueEncrypted`/`startValueEncrypted`/`targetValueEncrypted` + `GoalProgressHistory.valueEncrypted` in PHI_FIELDS (`encryption.ts:518-524`) |
 | **M6** — audit-metadata plaintext column | Medium | migration `20260615_drop_legacy_audit_metadata` (irreversible DROP) | 2026-06-15 | `audit_logs.metadata` dropped; replaced by `metadataEncrypted` (`encryption.ts:530`); applied in prod via migrate job |
-| **M7/F-18** — cookie Secure/SameSite derivation | Medium | unified resolution + boot invariant | 2026-06-15 | `secure` forced when SameSite=None or COOKIE_DOMAIN set, any tier (`config/index.ts:88-95,138-147`); `config.test.ts` covers all tiers |
+| **M7/F-18** — cookie Secure/SameSite derivation | Medium | unified resolution + boot invariant | 2026-06-15 | `secure` forced when SameSite=None or COOKIE_DOMAIN set, any tier (`config/index.ts:81-81`); `config.test.ts` covers all tiers |
 | **L23/L40** — consent immutability + audit-insert WITH CHECK | Low | migration `20260615_provider_consent_immutable_audit_insert_check` | 2026-06-15 | BEFORE-UPDATE trigger restores consent booleans unless writer is patient/admin; `audit_logs_insert` tightened from `WITH CHECK (true)` to `user_id = current_user_id() OR is_admin_session() OR current_user_id() IS NULL`; live-PG validated |
 | **L24** — raw lab filename plaintext at rest | Low | migration `20260615_encrypt_userfile_original_filename` | 2026-06-15 | `user_files.original_filename_encrypted` + `decryptOriginalFilename` helper (`backend/src/utils/userFileNames.ts`); twin plaintext null on write; live-PG validated |
-| **L21/L41/L37** — login lockout oracle, atomic audit, canEditData | Low | `security/login-oracle-audit-consent-2026-06-15` | 2026-06-15 | Lock/verified state revealed only after password verify; unknown-email dummy bcrypt + 0-50ms jitter (`authService.ts:1116-1132`) |
+| **L21/L41/L37** — login lockout oracle, atomic audit, canEditData | Low | `security/login-oracle-audit-consent-2026-06-15` | 2026-06-15 | Lock/verified state revealed only after password verify; unknown-email dummy bcrypt + 0-50ms jitter (`authService.ts:1115-1131`) |
 | **L26/L22** — CSRF cookie cleared on logout; dead token helpers removed | Low | `security/session-cookie-2026-06-15` | 2026-06-15 | `csrf_token` cleared on logout (`authController.ts:143-153`); legacy `generateToken`/`verifyToken` removed (`auth.ts:245-251`) |
 | **L-1/L-2** — login-enum oracle, IPv6 rate-limit keygen | Low | `rateLimiter.ts` `ipKeyGenerator` (/64) + email+IP login key | 2026-06-15 | `rateLimiter.ts` uses `ipKeyGenerator`; login keyed by email+IP |
 | **L28-L32** — upload/extraction guards | Low | `security/upload-extraction-guards-2026-06-15` | 2026-06-15 | `MAX_PDF_PAGES = 50` + `PdfPageLimitError` incl. OCR path (`backend/src/utils/securePdfParsing.ts:27,35,219-228`); WebP magic-byte check; biomarker numeric sanity |
 | **L33/L42** — server-side AI disclaimer + fail-closed chat audit | Low | `backend/src/utils/aiDisclaimer.ts` | 2026-06-15 | `disclaimerToAppend()` appends canonical `AI_DISCLAIMER` unless model included one; applied in `aiChatController`/`biomarkerController` |
 | **L-26** — dead `rbac.ts` parallel-authz cluster | Info | removed | 2026-06-13 | `rbac.ts` trimmed + tests removed; `pdfRedaction.ts` deleted (`pdf-lib` now unused) |
-| **F-28** (prior) — boot guard requires GCS_BUCKET_NAME | (prod outage) | env var set + deploy rerun | 2026-06-12 | Prod must set `GCS_BUCKET_NAME` (`config/index.ts:480`); dev/staging fall back |
+| **F-28** (prior) — boot guard requires GCS_BUCKET_NAME | (prod outage) | env var set + deploy rerun | 2026-06-12 | Prod must set `GCS_BUCKET_NAME` (`config/envSchema.ts:294-296`); dev/staging fall back |
 
-**Most-recent closed Critical verification (C-8)**: two independent boot hard-exits now make a BYPASSRLS or non-FORCE-RLS deployment unbootable in production — `assertNoBypassRLS()` (`backend/src/services/database.ts:247-253`) and `assertRLSForced()` (`backend/src/services/database.ts:299-306`), both `process.exit(1)` in prod — plus a CI RLS regression job that runs the tenant-isolation suite against a real Postgres 16 as a NOBYPASSRLS role on every commit ([§Infrastructure](#infrastructure--deploy)).
+**Most-recent closed Critical verification (C-8)**: two independent boot hard-exits now make a BYPASSRLS or non-FORCE-RLS deployment unbootable in production — `assertNoBypassRLS()` (`backend/src/services/database.ts:247-253`) and `assertRLSForced()` (`backend/src/services/database.ts:299-306`), both `process.exit(1)` in prod — plus a CI RLS regression job that runs the tenant-isolation suite against a real Postgres 16 as a NOBYPASSRLS role on every commit ([§Infrastructure](#infrastructure--deploy-controls)).
 
 ---
 
@@ -180,22 +183,22 @@ Request ──cookie: access_token──▶ authenticate (auth.ts:74)
      users.tokens_valid_after cutoff          revoked_access_tokens jti set
      (logout-all / pwd / email change)        (single-device logout)
      stamped by revokeAllUserTokens           upsert by revokeAccessTokenCrossInstance
-     (authService.ts:648-651)                 (authService.ts:358-394)
+     (authService.ts:647-650)                 (authService.ts:357-393)
 ```
 
 | Control | Status | Evidence | Notes |
 |---|---|---|---|
-| JWT access (15 min) + refresh (7 d) | ✅ | `config/index.ts:121,125`; payload `authService.ts:446-463` | HS256; access carries `jti` (M1) |
-| DB-backed refresh sessions | ✅ | `authService.ts:521-532` | every refresh token = a `sessions` row keyed by `jti` |
-| Refresh rotation single-use + atomic | ✅ | `authService.ts:730-744` | `SELECT … FOR UPDATE`, delete+reinsert in one `withRLSTransaction` |
-| **Refresh-reuse full-family revocation (M-1)** | ✅ | `authService.ts:795-806` | reuse outside 10s grace → `revokeAllUserTokens`; benign double-tab race inside grace not revoked (`authService.ts:668-688`) |
-| **Cross-instance cutoff `tokens_valid_after` (M-4)** | ✅ | `auth.ts:106-108`, `authService.ts:648-651`; migration `20260606000002_add_tokens_valid_after` | checked on every request, every replica; fails OPEN on DB error (`authService.ts:314-320`) |
-| **Single-device cross-instance logout `revoked_access_tokens` (M1)** | ✅ | `authService.ts:358-394`; migration `20260613_revoked_access_tokens` | upsert guarded so a forged token can't seed rows for another user (`authService.ts:369`) |
+| JWT access (15 min) + refresh (7 d) | ✅ | `config/index.ts:95,99`; payload `authService.ts:445-462` | HS256; access carries `jti` (M1) |
+| DB-backed refresh sessions | ✅ | `authService.ts:520-531` | every refresh token = a `sessions` row keyed by `jti` |
+| Refresh rotation single-use + atomic | ✅ | `authService.ts:729-743` | `SELECT … FOR UPDATE`, delete+reinsert in one `withRLSTransaction` |
+| **Refresh-reuse full-family revocation (M-1)** | ✅ | `authService.ts:794-805` | reuse outside 10s grace → `revokeAllUserTokens`; benign double-tab race inside grace not revoked (`authService.ts:667-687`) |
+| **Cross-instance cutoff `tokens_valid_after` (M-4)** | ✅ | `auth.ts:106-108`, `authService.ts:647-650`; migration `20260606000002_add_tokens_valid_after` | checked on every request, every replica; fails OPEN on DB error (`authService.ts:313-319`) |
+| **Single-device cross-instance logout `revoked_access_tokens` (M1)** | ✅ | `authService.ts:357-393`; migration `20260613_revoked_access_tokens` | upsert guarded so a forged token can't seed rows for another user (`authService.ts:368`) |
 | `revokeAllUserTokens` on logout-all / pwd change+reset / email change | ✅ | `authController.ts:519,608-622` | also stamps `tokensValidAfter` |
 | `requireBearerAuth` for SSE `/ai/chat` | ✅ | `auth.ts:197-243` | closes "CSRF-exempt route still accepts cookie auth" hole |
-| Login lockout (5 attempts / 30 min) | ✅ | `config/index.ts:157-158`; `authService.ts:856-915` | |
-| Anti-enumeration (L21) | ✅ | `authService.ts:1116-1132` | dummy bcrypt + 0-50ms jitter on unknown email; lock state only after pwd verify |
-| bcrypt rounds = 13 | ✅ | `config/index.ts:160` | password policy ≥12 + upper/lower/number/special (`authService.ts:417-437`) |
+| Login lockout (5 attempts / 30 min) | ✅ | `config/index.ts:131-132`; `authService.ts:855-914` | |
+| Anti-enumeration (L21) | ✅ | `authService.ts:1115-1131` | dummy bcrypt + 0-50ms jitter on unknown email; lock state only after pwd verify |
+| bcrypt rounds = 13 | ✅ | `config/index.ts:134` | password policy ≥12 + upper/lower/number/special (`authService.ts:416-436`) |
 
 > **Note for older guidance**: the per-user `tokens_valid_after`, the `revoked_access_tokens` table, and refresh-reuse family revocation (`revokeAllUserTokens`) are first-class auth controls — they are **not** BYPASSRLS-adjacent. Older docs that only described the in-memory blacklist were missing cross-instance revocation.
 
@@ -276,8 +279,8 @@ withRLSContext(userId, tx => …)  ──SET LOCAL app.current_user_id──▶ 
 | **FORCE RLS on all 19 RLS tables (M2)** | ✅ | migration `20260613_force_rls_and_audit_retention`; new table in `20260613_revoked_access_tokens` | closes table-owner bypass |
 | `assertNoBypassRLS()` boot hard-exit | ✅ | `backend/src/services/database.ts:247-253` | prod `process.exit(1)` if role has BYPASSRLS; non-prod warns (`:256-259`) |
 | **`assertRLSForced()` boot hard-exit (NEW)** | ✅ | `backend/src/services/database.ts:299-306` | prod `process.exit(1)` if any RLS table not FORCE-protected; catches a future table that forgets FORCE |
-| CI RLS-wrapper guard | ✅ | `scripts/check-rls-wrappers.sh` (`ci.yml:148-149`) | fails build if a controller/service bypasses RLS via module-level Prisma client |
-| CI RLS regression (live PG, NOBYPASSRLS) | ✅ | `ci.yml:155-213` | tenant-isolation suite vs real Postgres 16 |
+| CI RLS-wrapper guard | ✅ | `scripts/check-rls-wrappers.sh` (`ci.yml:154-155`) | fails build if a controller/service bypasses RLS via module-level Prisma client |
+| CI RLS regression (live PG, NOBYPASSRLS) | ✅ | `ci.yml:161-224` | tenant-isolation suite vs real Postgres 16 |
 
 ```ts
 // Source: backend/src/services/database.ts:299-306 (assertRLSForced, prod)
@@ -300,7 +303,7 @@ if (config.isProduction) {
 | **Legacy plaintext `metadata` column dropped (M6)** | ✅ | migration `20260615_drop_legacy_audit_metadata` | irreversible DROP; replaced by `metadataEncrypted` (`encryption.ts:530`) |
 | **DB-enforced 7-year retention** | ✅ | migration `20260613_force_rls_and_audit_retention` | `audit_logs_delete` policy `USING (is_admin_session() AND created_at < now() - interval '7 years')` — even admin context can't purge recent history |
 | Tightened `audit_logs_insert` WITH CHECK | ✅ | migration `20260615_provider_consent_immutable_audit_insert_check` | `WITH CHECK (user_id = current_user_id() OR is_admin_session() OR current_user_id() IS NULL)` (was `true`) — audit rows can't be forged to an arbitrary user |
-| Scheduled cleanup (token-gated) | ✅ | `AUDIT_CLEANUP_TOKEN` (`config/index.ts:196`); internal route | |
+| Scheduled cleanup (token-gated) | ✅ | `AUDIT_CLEANUP_TOKEN` (`config/index.ts:170`); internal route | |
 
 ### Rate limiting controls
 
@@ -334,7 +337,7 @@ if (config.isProduction) {
 | GCS orphan cleanup on tx rollback (M8/M25) | ✅ | `upload/shared.ts` `withGcsOrphanCleanup()` | deletes GCS object if upload DB tx rolls back |
 | PDF page-limit hard-reject (L28) | ✅ | `backend/src/utils/securePdfParsing.ts:27,35,219-228` | `MAX_PDF_PAGES = 50` + `PdfPageLimitError`, incl. OCR path |
 | WebP magic-byte check (L31) | ✅ | `upload/shared.ts` | strict magic-byte validation |
-| `GCS_BUCKET_NAME` required in prod (F-28) | ✅ | `config/index.ts:480` | dev/staging fall back to `ownmyhealth-user-files` (`:228`) |
+| `GCS_BUCKET_NAME` required in prod (F-28) | ✅ | `config/envSchema.ts:294-296` | dev/staging fall back to `ownmyhealth-user-files` (`:228`) |
 
 ### Logging & observability controls
 
@@ -355,7 +358,7 @@ if (config.isProduction) {
 | Control | Status | Evidence | Notes |
 |---|---|---|---|
 | Data export (not paywalled) | ✅ | `config/plans.ts:60` (`dataExport` true all tiers) | HIPAA requirement |
-| Admin panel (user mgmt, audit viewer, health) | ✅ | `adminRoutes.ts`, `demoProtection` | demo account blocked in prod (`config/index.ts:489`) |
+| Admin panel (user mgmt, audit viewer, health) | ✅ | `adminRoutes.ts`, `demoProtection` | demo account blocked in prod (`config/envSchema.ts:294-296`) |
 | Consent-based provider sharing | ✅ | `providerAccess.ts` `resolveProviderAccess`; `providerSharing` true all tiers (not paywalled, `plans.ts:54-59`) | consent booleans immutable except by patient/admin (L23 trigger) |
 
 ### AI integration controls
@@ -370,17 +373,17 @@ POST /ai/chat (and 7 other mount points)
    ▼                      ▼
  Claude call ──▶ res.on('finish'|'close') ─▶ settle() (back out reservation)
    │
-   ▼  trackAIUsage() records REAL per-call cost (aiCostTracker.ts:302-323)
+   ▼  trackAIUsage() records REAL per-call cost (aiCostTracker.ts:302-329)
 ```
 
 | Control | Status | Evidence | Notes |
 |---|---|---|---|
-| Anthropic BAA gate (prod hard-fail) | ✅ | `config/index.ts:245`, gate `:381-394` | prod throws if `ANTHROPIC_API_KEY` set + `ANTHROPIC_BAA_ACTIVE` unset; re-checked per-call in `biomarkerRoutes`, `aiChatController`, `claudeExtraction`, `sbcExtraction`, `expenseController` |
-| Google Document AI BAA gate (prod hard-fail) | ✅ | `config/index.ts:236`, gate `:401-414` | prod throws if `GCP_PROCESSOR_ID` set + `GOOGLE_BAA_ACTIVE` unset; re-checked in `ocrService` |
+| Anthropic BAA gate (prod hard-fail) | ✅ | `config/index.ts:220`, gate `:381-394` | prod throws if `ANTHROPIC_API_KEY` set + `ANTHROPIC_BAA_ACTIVE` unset; re-checked per-call in `biomarkerRoutes`, `aiChatController`, `claudeExtraction`, `sbcExtraction`, `expenseController` |
+| Google Document AI BAA gate (prod hard-fail) | ✅ | `config/index.ts:210`, gate `:401-414` | prod throws if `GCP_PROCESSOR_ID` set + `GOOGLE_BAA_ACTIVE` unset; re-checked in `ocrService` |
 | Dollar circuit-breaker (`aiSpendGuard` + `admitAISpend`) | ✅ | `aiSpendGuard.ts`; `aiCostTracker.ts:67` reserve / `settle()` | 8 mount points across 5 route files; `isAISpendExceeded` was DELETED; 503 fail-closed |
 | Pluggable spend store | 🟡 / ⚠️ | `InMemorySpendStore` (`aiCostTracker.ts:95`) default; `RedisSpendStore` (`:172`) when `REDIS_URL` | per-process unless Redis — see [L-M11](#l-m11--per-process-rate-limit--ai-spend-store-low--infra-only) |
 | Server-side disclaimer enforcement (L33) | ✅ | `backend/src/utils/aiDisclaimer.ts` `disclaimerToAppend()` | appends `AI_DISCLAIMER` unless model already did |
-| Document AI dollar accounting | 🟡 | `ocrService.ts:300` `processDocument` | the real Document AI cost is **not** recorded into the dollar accumulator; bounded by count-based `pdfUploadsPerMonth` quota + `aiLimiter`, not dollars — documented gap |
+| Document AI dollar accounting | 🟡 | `ocrService.ts:301` `processDocument` | the real Document AI cost is **not** recorded into the dollar accumulator; bounded by count-based `pdfUploadsPerMonth` quota + `aiLimiter`, not dollars — documented gap |
 
 **8 `aiSpendGuard` mount points** (`aiRoutes.ts:32`, `biomarkerRoutes.ts:136`, `expenseRoutes.ts:114`, `insuranceRoutes.ts:125`, `insuranceRoutes.ts:138`, `uploadRoutes.ts:82`, `uploadRoutes.ts:104`, `uploadRoutes.ts:135`).
 
@@ -408,26 +411,26 @@ POST /ai/chat (and 7 other mount points)
 ### Infrastructure / deploy controls
 
 ```
-push master ─▶ ci (ci.yml via workflow_call)
-                 ├─ frontend lint+test+build
-                 ├─ backend lint + test:ci + build
-                 ├─ Security Audit: gitleaks + npm audit --audit-level=high + check-rls-wrappers.sh
-                 └─ RLS Regression: tenant-isolation suite vs Postgres 16 (NOBYPASSRLS)
-                        │ needs: ci
-                        ▼
-            build-and-stage ─▶ push image :${sha}
-                        │      ─▶ ownmyhealth-migrate Cloud Run JOB (prisma migrate deploy, --max-retries 0)
-                        │      ─▶ deploy revision @ 0% traffic, staging-<sha> tag
-                        ▼
-                  smoke-test ─▶ promote (100% via --to-revisions) ─▶ deploy-frontend (needs: [ci, promote])
+manual run ─▶ ci (ci.yml via workflow_call)
+                ├─ frontend lint + typecheck + test + build
+                ├─ backend lint + test:ci + build
+                ├─ Security Audit: gitleaks + npm audit --audit-level=high + check-rls-wrappers.sh
+                └─ RLS Regression: tenant-isolation suite vs Postgres 16 (NOBYPASSRLS)
+                       │ needs: ci
+                       ▼
+           build-and-stage ─▶ push image :${sha}
+                       │      ─▶ ownmyhealth-migrate Cloud Run JOB (prisma migrate deploy, --max-retries 0)
+                       │      ─▶ deploy revision @ 0% traffic, staging-<sha> tag
+                       ▼
+                 smoke-test ─▶ promote (100% via --to-revisions) ─▶ deploy-frontend (needs: [ci, promote])
 ```
 
 | Control | Status | Evidence | Notes |
 |---|---|---|---|
 | Migrations NOT at container boot | ✅ | `backend/Dockerfile:86-93` — CMD `["node","dist/app.js"]` | comment documents the migrate-as-job model |
-| Migrations as `ownmyhealth-migrate` Cloud Run job | ✅ | `deploy.yml:106-161`; `MIGRATE_JOB: ownmyhealth-migrate` (`deploy.yml:43`) | `--max-retries 0` (human reviews failures); runs after image push, before staging |
-| Deploy gated on full CI | ✅ | `deploy.yml:57-66` (`needs: ci`); `ci.yml:106-149,155-213` | lint+test+build+gitleaks+npm-audit-high+RLS regression |
-| 0%-traffic staged deploy + smoke + named-revision promote | ✅ | `deploy.yml:48-344` | deterministic `--to-revisions` rollback |
+| Migrations as `ownmyhealth-migrate` Cloud Run job | ✅ | `deploy.yml:110-165`; `MIGRATE_JOB: ownmyhealth-migrate` (`deploy.yml:47`) | `--max-retries 0` (human reviews failures); runs after image push, before staging |
+| Deploy gated on full CI | ✅ | `deploy.yml:61-70` (`needs: ci`); `ci.yml:112-155,155-213` | lint+test+build+gitleaks+npm-audit-high+RLS regression |
+| 0%-traffic staged deploy + smoke + named-revision promote | ✅ | `deploy.yml:52-348` | deterministic `--to-revisions` rollback |
 | Node 22-alpine (digest-pinned) | ✅ | `backend/Dockerfile:11-16`; `ci.yml` `NODE_VERSION: '22'` | M15 (Node 20 EOL Apr 2026) |
 | Source maps stripped from prod image | ✅ | `Dockerfile` `find ./dist -name '*.map' -delete` | `OMH_DEPLOY_ENFORCE_PROD=true` baked in (RT-H1) |
 | One-time data-migration workflow | ✅ | `.github/workflows/maintenance.yml` → `ownmyhealth-maintenance` job | dry-run default; runs L24/M4 backfills |
@@ -439,11 +442,11 @@ push master ─▶ ci (ci.yml via workflow_call)
 
 | Vendor | Service | Status | Gate / evidence | Date |
 |---|---|---|---|---|
-| Anthropic | Claude API (guidance, cost analysis, extraction) | ✅ Signed / active (BAA flag enforced) | `ANTHROPIC_BAA_ACTIVE` — prod hard-fail if key set + flag unset (`config/index.ts:381-394`); per-call re-check | TBD (external: BAA signature date — ask compliance owner; flag is active in prod per memory 2026-04-17 `ANTHROPIC_BAA_ACTIVE` flip) |
-| Google Cloud | Document AI (image OCR) | ✅ Required-if-enabled (BAA flag enforced) | `GOOGLE_BAA_ACTIVE` — prod hard-fail if `GCP_PROCESSOR_ID` set + flag unset (`config/index.ts:401-414`) | TBD (external: Google Cloud BAA covering Document AI — GCP Console / compliance owner) |
+| Anthropic | Claude API (guidance, cost analysis, extraction) | ✅ Signed / active (BAA flag enforced) | `ANTHROPIC_BAA_ACTIVE` — prod hard-fail if key set + flag unset (`config/envSchema.ts:203-223`); per-call re-check | TBD (external: BAA signature date — ask compliance owner; flag is active in prod per memory 2026-04-17 `ANTHROPIC_BAA_ACTIVE` flip) |
+| Google Cloud | Document AI (image OCR) | ✅ Required-if-enabled (BAA flag enforced) | `GOOGLE_BAA_ACTIVE` — prod hard-fail if `GCP_PROCESSOR_ID` set + flag unset (`config/envSchema.ts:203-223`) | TBD (external: Google Cloud BAA covering Document AI — GCP Console / compliance owner) |
 | Google Cloud | Cloud Run + Cloud SQL + GCS + Cloud Storage | ✅ Covered under GCP BAA | infra runs in GCP project ownmyhealth-prod | TBD (external: GCP BAA — Google Cloud Console / compliance owner) |
-| SendGrid (Twilio) | Transactional email (verification, reset) | TBD (external: SendGrid BAA status — ask compliance owner) | `SENDGRID_API_KEY` gates email (`config/index.ts:209-210`) | TBD — email is non-PHI transactional (verification/reset links); confirm no PHI in templates |
-| Quest Diagnostics | SMART-on-FHIR lab data | TBD (external: Quest data-sharing agreement — ask compliance owner) | `QUEST_FHIR_*` (`config/index.ts:266-280`); patient-authorized OAuth | Patient grants access via OAuth; not a classic BAA |
+| SendGrid (Twilio) | Transactional email (verification, reset) | TBD (external: SendGrid BAA status — ask compliance owner) | `SENDGRID_API_KEY` gates email (`config/index.ts:183-184`) | TBD — email is non-PHI transactional (verification/reset links); confirm no PHI in templates |
+| Quest Diagnostics | SMART-on-FHIR lab data | TBD (external: Quest data-sharing agreement — ask compliance owner) | `QUEST_FHIR_*` (`config/index.ts:241-254`); patient-authorized OAuth | Patient grants access via OAuth; not a classic BAA |
 
 > Anthropic and Google BAA flags are **runtime-enforced**: production refuses to boot if the API key/processor is configured without its BAA flag set to `"true"`. This is the strongest available in-repo assertion that a BAA is in effect.
 
@@ -453,8 +456,8 @@ push master ─▶ ci (ci.yml via workflow_call)
 
 | Incident | Date | Root cause | Resolution / learning |
 |---|---|---|---|
-| Production all-routes outage (10-day silent) | 2026-06-02 → 2026-06-12 | The 2026-06-01 F-28 boot guard required `GCS_BUCKET_NAME`, which the Cloud Run service never had; boot-time `prisma migrate` masked the failure | Set `GCS_BUCKET_NAME` (`config/index.ts:480`); **removed boot-migrate** (now `ownmyhealth-migrate` job) so a failing migration fails the *deploy*, not the running service (`Dockerfile:86-93`) |
-| Pentest finding M-1 (refresh-reuse family not revoked) | 2026-06-12 | Refresh-token reuse outside the rotation window did not revoke the token family | Closed: `revokeAllUserTokens` in the reuse branch (`authService.ts:795-806`); confirmed exploitable-then-fixed on a live throwaway Postgres |
+| Production all-routes outage (10-day silent) | 2026-06-02 → 2026-06-12 | The 2026-06-01 F-28 boot guard required `GCS_BUCKET_NAME`, which the Cloud Run service never had; boot-time `prisma migrate` masked the failure | Set `GCS_BUCKET_NAME` (`config/envSchema.ts:294-296`); **removed boot-migrate** (now `ownmyhealth-migrate` job) so a failing migration fails the *deploy*, not the running service (`Dockerfile:86-93`) |
+| Pentest finding M-1 (refresh-reuse family not revoked) | 2026-06-12 | Refresh-token reuse outside the rotation window did not revoke the token family | Closed: `revokeAllUserTokens` in the reuse branch (`authService.ts:794-805`); confirmed exploitable-then-fixed on a live throwaway Postgres |
 
 No PHI-exposure incident has occurred. RLS, CSRF, IDOR, SSRF, JWT, and file-handling were all verified SOLID under the 2026-06-12 hands-on pentest.
 
@@ -465,7 +468,7 @@ No PHI-exposure incident has occurred. RLS, CSRF, IDOR, SSRF, JWT, and file-hand
 | Item | Status | Evidence |
 |---|---|---|
 | GCP BAA (Cloud Run / SQL / GCS) | ✅ Covered | infra in GCP; runtime BAA gates for Document AI |
-| Anthropic BAA | ✅ Active (flag-enforced) | `config/index.ts:381-394` |
+| Anthropic BAA | ✅ Active (flag-enforced) | `config/envSchema.ts:203-223` |
 | HIPAA §164.312(a)(1) Access control | ✅ | RLS (all 19 tables FORCE-protected) + RBAC + per-user encryption keys |
 | HIPAA §164.312(b) Audit controls | ✅ | `AuditLogService`; DB-enforced 7-year retention (`20260613_force_rls_and_audit_retention`) |
 | HIPAA §164.312(a)(2)(iv) Encryption at rest | ✅ | AES-256-GCM, 39 PHI fields (`encryption.ts:476-562`) |
@@ -506,10 +509,7 @@ Re-run [`prompts/24-full-security-audit.md`](../prompts/24-full-security-audit.m
 
 ## Related Documents
 
-- [SECURITY_AUDIT_core.md](./SECURITY_AUDIT_core.md) — per-area findings: auth, CSRF, RBAC, encryption, RLS (the primary findings set this doc synthesizes).
-- [SECURITY_AUDIT_domain.md](./SECURITY_AUDIT_domain.md) — per-area findings: PHI handling, plan gating, AI cost, audit logging.
-- [SECURITY_AUDIT_infrastructure.md](./SECURITY_AUDIT_infrastructure.md) — per-area findings: deploy/CI, migrate job, Redis, edge headers.
-- [SECURITY_AUDIT_periphery.md](./SECURITY_AUDIT_periphery.md) — per-area findings: FHIR/SSRF, file storage, external APIs.
+- [security-reviews/](./security-reviews/) — the 28 per-prompt review reports this doc synthesizes (auth, CSRF, RBAC, encryption, RLS, PHI, plan gating, AI cost, audit logging, deploy/CI, FHIR/SSRF, file storage, accessibility, insurance, calculation correctness). Replaces the four `SECURITY_AUDIT_*.md` files referenced by earlier revisions, which were never carried into this folder.
 - [HIPAA_CHECKLIST.md](./HIPAA_CHECKLIST.md) — safeguard-by-safeguard technical-safeguard mapping.
 - [KNOWN_ISSUES.md](./KNOWN_ISSUES.md) — the documented-accepted residuals (L34/L36 races, L-13, L-40) in product context.
 - [CHANGELOG.md](./CHANGELOG.md) — closing-PR / commit history for this cycle.
@@ -523,6 +523,9 @@ Re-run [`prompts/24-full-security-audit.md`](../prompts/24-full-security-audit.m
 ---
 
 ## Prompt drift log
+
+
+> **These entries are a historical record of the 2026-06-16 generation run (HEAD `fb2cd32`), not a description of the current repo.** They were written to log where the *generating prompt* disagreed with the code at that time. Several cite counts that have since moved — as of the 2026-08-01 refresh the live figures are **34 migrations**, **66 backend / 33 frontend / 6 e2e tests**, **75 `.tsx` across 15 dirs**, **19 API modules**, **5 workflows**. Where an entry below conflicts with the body of this document, **the body is current and this log is not**. The prompt-side corrections were applied in `prompts/_drift-audit-2026-08-01.md`.
 
 - `prompts/21-security-status-doc.md` (Required sections §5 Encryption) says "PHI_FIELDS (14 models / **39** fields)" in one place and the C-8 example references older line numbers. The **39 fields** figure is correct (counted from `encryption.ts:476-562`: 6+2+1+1+2+1+1+4+2+3+3+8+3+2 = 39). The ground-truth fact digest's PHI table summed to "37" — that was a digest miscount (it omitted 2 of the ExpenseActual/CostAnalysis entries when tallying); the schema has 39 matching `*Encrypted` columns. Used **39**.
 - `prompts/21-security-status-doc.md` "Files to review" lists `utils/phiRedaction.ts` and notes `utils/pdfRedaction.ts` was deleted — confirmed: `Glob`/dir listing of `backend/src/utils/` shows `phiRedaction.ts` present and no `pdfRedaction.ts`; `pdf-lib` is unused. No drift, noted for the reader.

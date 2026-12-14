@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { redactPHI, stripPHIFromText } from './phiRedaction.js';
+import { redactPHI, stripPHIFromStrings, stripPHIFromText } from './phiRedaction.js';
 
 describe('redactPHI (C-7)', () => {
   it('redacts SSN', () => {
@@ -156,5 +156,29 @@ describe('stripPHIFromText (backward-compat)', () => {
     const result = stripPHIFromText('SSN: 123-45-6789');
     expect(typeof result).toBe('string');
     expect(result).toContain('[SSN_REDACTED]');
+  });
+});
+
+describe('stripPHIFromStrings (structured model output)', () => {
+  it('leaves numbers alone — a 5-digit amount is not a ZIP code', () => {
+    const parsed = { oopMaxIndividual: 6000, oopMaxFamily: 12000, biomarkers: [{ name: 'WBC', value: 10500 }] };
+    expect(stripPHIFromStrings(parsed)).toEqual(parsed);
+  });
+
+  it('documents why: the same values scrubbed as raw JSON text no longer parse', () => {
+    const raw = JSON.stringify({ oopMaxFamily: 12000 });
+    expect(() => JSON.parse(stripPHIFromText(raw))).toThrow();
+  });
+
+  it('scrubs strings at any depth, and keeps structure and non-string values', () => {
+    const out = stripPHIFromStrings({
+      planName: 'Gold PPO',
+      warnings: ['Member SSN 123-45-6789 shown on page 1'],
+      benefits: [{ serviceName: 'Specialist', notes: 'call 555-123-4567', copay: 50, covered: true, limit: null }],
+    });
+    expect(out.planName).toBe('Gold PPO');
+    expect(out.warnings[0]).toContain('[SSN_REDACTED]');
+    expect(out.benefits[0].notes).toContain('[PHONE_REDACTED]');
+    expect(out.benefits[0]).toMatchObject({ serviceName: 'Specialist', copay: 50, covered: true, limit: null });
   });
 });

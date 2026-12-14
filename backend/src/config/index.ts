@@ -1,31 +1,14 @@
 import dotenv from 'dotenv';
 import path from 'path';
+import { validateEnvironment, formatConfigReport, ConfigurationError } from './envSchema.js';
 
 // Load environment variables
 dotenv.config({ path: path.join(__dirname, '../../.env') });
 
-/**
- * Read a required environment variable. Throws immediately at module load
- * if the value is missing or empty. Used for secrets that MUST NOT have
- * fallbacks in any environment (dev, staging, preview, prod).
- *
- * Rationale: C-3 — prior to this change, JWT secrets had literal fallbacks
- * like 'access-secret-change-in-production'. Production gates caught them
- * only when NODE_ENV='production' was set explicitly. Staging / dev /
- * preview deploys with NODE_ENV unset signed tokens with publicly-known
- * repo strings.
- */
-function requireEnv(key: string): string {
-  const value = process.env[key];
-  if (!value || value.trim() === '') {
-    throw new Error(
-      `Missing required environment variable: ${key}. ` +
-      `This secret must be set in every environment (dev, staging, prod). ` +
-      `Generate with: openssl rand -base64 32`
-    );
-  }
-  return value;
-}
+// C-3 lives on in envSchema.ts: JWT secrets have no fallback in any
+// environment. They are read raw here so the config object can be built,
+// and validateEnvironment() below refuses to boot when they are missing,
+// weak or short — together with every other problem, not one per restart.
 
 // Environment-tier flags. Staging is production-like (same CORS rules,
 // structured logging, rate limits) but differs on three points: Claude
@@ -50,26 +33,17 @@ const isDevelopmentEnv = !isProductionEnv && !isStagingEnv;
 // to the development fallback is a misconfiguration and we hard-fail rather
 // than serve at the dev tier. Local dev never sets this flag, so `npm run dev`
 // is unaffected.
-if (process.env.OMH_DEPLOY_ENFORCE_PROD === 'true' && isDevelopmentEnv) {
-  throw new Error(
-    'OMH_DEPLOY_ENFORCE_PROD is set (this is a deployed image) but NODE_ENV ' +
-    `did not resolve to a deployed tier (got: ${JSON.stringify(process.env.NODE_ENV)}). ` +
-    'Set NODE_ENV=production (or =staging) so the app applies the correct ' +
-    'security tier. Refusing to boot at the development tier in a deployed image.'
-  );
-}
+// (Checked by validateEnvironment() — rule 2 — so it is reported alongside
+// every other problem instead of pre-empting them.)
 
 // M-4 helper — parse an AI spend-budget env var. A NaN/negative value (env typo)
 // would make aiCostTracker treat that scope as "disabled" and silently neuter the
 // spend circuit breaker; rather than crash boot we warn loudly and fall back to
 // the safe default so the breaker stays ON. 0 is valid (explicit per-scope disable).
-function parseBudget(raw: string | undefined, fallback: number, name: string): number {
+function parseBudget(raw: string | undefined, fallback: number): number {
   const n = Number(raw ?? String(fallback));
   if (Number.isNaN(n) || n < 0) {
-    console.warn(
-      `⚠️  ${name} is invalid (got: ${JSON.stringify(raw)}); using default ${fallback}. ` +
-      `Use a non-negative number (0 disables that AI spend-cap scope).`
-    );
+    // Reported as a warning by validateEnvironment() (rule 6).
     return fallback;
   }
   return n;
@@ -117,11 +91,11 @@ export const config = {
   // accessSecret / refreshSecret go through requireEnv — no fallback in any environment.
   jwt: {
     // Access token - short lived (15 minutes = 900 seconds)
-    accessSecret: requireEnv('JWT_ACCESS_SECRET'),
+    accessSecret: process.env.JWT_ACCESS_SECRET || '',
     accessExpiresIn: parseInt(process.env.JWT_ACCESS_EXPIRES_SECONDS || '900', 10),
 
     // Refresh token - longer lived (7 days = 604800 seconds)
-    refreshSecret: requireEnv('JWT_REFRESH_SECRET'),
+    refreshSecret: process.env.JWT_REFRESH_SECRET || '',
     refreshExpiresIn: parseInt(process.env.JWT_REFRESH_EXPIRES_SECONDS || '604800', 10),
   },
 
@@ -272,18 +246,26 @@ export const config = {
   // (Memorystore) for multi-instance precision. A backstop against runaway
   // Anthropic billing from a buggy loop, compromised key, or abusive account.
   ai: {
-    dailyBudgetUsd: parseBudget(process.env.AI_DAILY_BUDGET_USD, 50, 'AI_DAILY_BUDGET_USD'),
-    userDailyBudgetUsd: parseBudget(process.env.AI_USER_DAILY_BUDGET_USD, 5, 'AI_USER_DAILY_BUDGET_USD'),
+    dailyBudgetUsd: parseBudget(process.env.AI_DAILY_BUDGET_USD, 50),
+    userDailyBudgetUsd: parseBudget(process.env.AI_USER_DAILY_BUDGET_USD, 5),
     // OF-02 (was H-3): Document AI OCR bills per page; its real cost must accrue
     // into the SAME daily accumulator the aiSpendGuard breaker checks, or the
     // dollar cap only bounds Claude. $0.0015/page is the Document AI OCR-processor
     // rate — override if the configured processor is priced differently (e.g.
     // Form Parser bills $0.03/page). 0 disables OCR accrual (not recommended).
-    documentAiCostPerPageUsd: parseBudget(
-      process.env.DOCUMENT_AI_COST_PER_PAGE_USD,
-      0.0015,
-      'DOCUMENT_AI_COST_PER_PAGE_USD'
-    ),
+    documentAiCostPerPageUsd: parseBudget(process.env.DOCUMENT_AI_COST_PER_PAGE_USD, 0.0015),
+    // The one place a Claude model id is chosen. Nine call sites across five
+    // files had each pinned their own literal (Tier 1 item 2 of the 2026-09-02
+    // analysis); a model only has to be added — or mis-typed — once here.
+    // aiCostTracker asserts at boot that every entry has a pricing row, so a
+    // model can never be costed at the fallback rate silently.
+    models: {
+      chat: process.env.AI_MODEL_CHAT || 'claude-haiku-4-5-20251001',
+      guidance: process.env.AI_MODEL_GUIDANCE || 'claude-haiku-4-5-20251001',
+      labExtraction: process.env.AI_MODEL_LAB_EXTRACTION || 'claude-haiku-4-5-20251001',
+      sbcExtraction: process.env.AI_MODEL_SBC_EXTRACTION || 'claude-sonnet-4-5-20250929',
+      costAnalysis: process.env.AI_MODEL_COST_ANALYSIS || 'claude-sonnet-4-5-20250929',
+    },
   },
 
   // Quest Diagnostics SMART on FHIR integration.
@@ -321,249 +303,27 @@ export const config = {
   isProduction: isProductionEnv,
 } as const;
 
-// M7 invariant — SameSite=None without Secure is silently rejected by browsers,
-// which would drop the auth/refresh/csrf cookies entirely (login appears to fail
-// for no visible reason). The derivation above already forces Secure for
-// cross-site cookies; this guard ensures a future edit to that logic, or a manual
-// COOKIE_SAME_SITE=none on an insecure tier, can't reintroduce the impossible
-// combination. Runs in every environment.
-if (config.cookie.sameSite === 'none' && !config.cookie.secure) {
-  throw new Error(
-    'Invalid cookie configuration: SameSite=None requires Secure=true — browsers ' +
-    'silently reject SameSite=None cookies that are not Secure, dropping auth/refresh/csrf. ' +
-    'Check COOKIE_SAME_SITE / COOKIE_DOMAIN / NODE_ENV.'
-  );
+// ---------------------------------------------------------------------------
+// Boot-time validation (Tier 1, item 6). Every rule that used to be a
+// scattered `throw` here — cookie SameSite/Secure (M7), storage backend
+// (OF-23), JWT secret quality (C-3), audit salt, AI budgets (M-4), the BAA
+// gates (C-7), and the production/staging requirements (F-28, demo, SendGrid
+// sandbox, PHI key format) — lives in config/envSchema.ts and is evaluated
+// together. The report goes to stderr; if anything is an error the process
+// refuses to boot with the WHOLE list, so a misconfigured deploy is fixed in
+// one restart, not one problem per restart.
+//
+// process.stderr is used directly (not the logger) to avoid a circular import.
+// ---------------------------------------------------------------------------
+const configReport = validateEnvironment(process.env);
+if (configReport.errors.length > 0 || configReport.warnings.length > 0 || !process.env.VITEST) {
+  process.stderr.write(formatConfigReport(configReport) + '\n');
+}
+if (configReport.errors.length > 0) {
+  throw new ConfigurationError(configReport);
 }
 
-// OF-23 — storage backend validation, in EVERY environment. 'local' writes PHI
-// blobs to the process's own disk, which on Cloud Run is ephemeral and
-// instance-scoped: files would silently vanish on instance recycle and never be
-// visible across instances. Refuse to boot rather than lose PHI. Unknown values
-// hard-fail too — a typo must not silently fall through to either backend.
-if (config.storage.backend !== 'gcs' && config.storage.backend !== 'local') {
-  throw new Error(
-    `Invalid STORAGE_BACKEND: ${JSON.stringify(process.env.STORAGE_BACKEND)}. ` +
-    `Valid values: 'gcs', 'local'.`
-  );
-}
-if (config.storage.backend === 'local' && (config.isProduction || config.isStaging)) {
-  throw new Error(
-    'STORAGE_BACKEND=local cannot be used in production or staging — deployed ' +
-    'disks are ephemeral and must not hold PHI files. Unset STORAGE_BACKEND ' +
-    '(the deployed default is GCS) and set GCS_BUCKET_NAME.'
-  );
-}
-
-// Universal JWT-secret-quality checks — run in EVERY environment, not just prod.
-// The hardcoded-default strings no longer reach this code (the fallbacks were
-// removed in C-3 via requireEnv), but we still reject anyone who tries to set
-// them explicitly via a leaked .env.example. Length validation is also universal —
-// a short secret in dev is still a bad habit, and dev DBs often contain real-ish
-// PHI during testing.
-const BLOCKED_JWT_VALUES = new Set([
-  'access-secret-change-in-production',
-  'refresh-secret-change-in-production',
-  'fallback-secret-change-in-production',
-  'change-me',
-  'secret',
-  'jwt-secret',
-]);
-
-if (BLOCKED_JWT_VALUES.has(config.jwt.accessSecret)) {
-  throw new Error(
-    'JWT_ACCESS_SECRET is set to a known-weak placeholder value. ' +
-    'Generate a real secret with: openssl rand -base64 32'
-  );
-}
-if (BLOCKED_JWT_VALUES.has(config.jwt.refreshSecret)) {
-  throw new Error(
-    'JWT_REFRESH_SECRET is set to a known-weak placeholder value. ' +
-    'Generate a real secret with: openssl rand -base64 32'
-  );
-}
-
-const MIN_JWT_SECRET_LENGTH = 32;
-if (config.jwt.accessSecret.length < MIN_JWT_SECRET_LENGTH) {
-  throw new Error(
-    `JWT_ACCESS_SECRET must be at least ${MIN_JWT_SECRET_LENGTH} characters. ` +
-    `Current length: ${config.jwt.accessSecret.length}. ` +
-    `Generate with: openssl rand -base64 32`
-  );
-}
-if (config.jwt.refreshSecret.length < MIN_JWT_SECRET_LENGTH) {
-  throw new Error(
-    `JWT_REFRESH_SECRET must be at least ${MIN_JWT_SECRET_LENGTH} characters. ` +
-    `Current length: ${config.jwt.refreshSecret.length}. ` +
-    `Generate with: openssl rand -base64 32`
-  );
-}
-
-// Audit salt validation — fail hard if missing or too short. Silently
-// generating a new salt would render existing audit logs undecryptable, so
-// we refuse to boot rather than risk that. Length check mirrors
-// AuditLogService.initialize()'s prior runtime check (see auditLog.ts).
-const MIN_AUDIT_SALT_LENGTH = 16;
-if (!config.auditSalt || config.auditSalt.length < MIN_AUDIT_SALT_LENGTH) {
-  throw new Error(
-    `AUDIT_LOG_SALT must be set and at least ${MIN_AUDIT_SALT_LENGTH} characters. ` +
-    `Historic audit logs are encrypted with this salt — rotating it breaks decryption. ` +
-    `For new environments, generate with: openssl rand -hex 32. ` +
-    `For existing production envs, extract the plaintext salt from ` +
-    `system_config.audit_encryption_salt (decrypt with PHI_ENCRYPTION_KEY) ` +
-    `before setting AUDIT_LOG_SALT.`
-  );
-}
-
-// M-4 — AI spend-budget validation happens in parseBudget() at config build time
-// (warn + fall back to the safe default on a NaN/negative env typo, so a
-// fat-fingered budget keeps the breaker ON instead of crashing boot). NOTE: the
-// accumulator is still in-memory/per-instance — multi-instance precision needs a
-// shared store (REDIS_URL / Memorystore); infra, out of scope (see config.redis
-// and the aiCostTracker module header).
-
-// C-7 — require explicit acknowledgment of Anthropic BAA coverage before
-// Claude calls are allowed. Production refuses to boot with API key set
-// but BAA flag unset; dev/staging log a prominent warning (the runtime
-// gates in claudeExtraction / sbcExtraction are the load-bearing check
-// there — see "Claude extraction is disabled" errors).
-if (config.anthropic.apiKey && !config.anthropic.baaActive) {
-  if (config.isProduction) {
-    throw new Error(
-      'ANTHROPIC_BAA_ACTIVE must be set to "true" in production when ANTHROPIC_API_KEY is configured. ' +
-      'This flag asserts that a signed Business Associate Agreement is in effect. ' +
-      'If no BAA is in place, unset ANTHROPIC_API_KEY to disable AI features.'
-    );
-  } else {
-    process.stderr.write(
-      '⚠️  ANTHROPIC_BAA_ACTIVE is not set to "true". Claude calls will be blocked by the runtime gate. ' +
-      'Set ANTHROPIC_BAA_ACTIVE=true after confirming BAA coverage.\n'
-    );
-  }
-}
-
-// Document AI BAA gate — same posture as Anthropic. Image OCR ships raw image
-// bytes (full demographics in the pixels) to Google Document AI, which text
-// redaction cannot scrub. If a Document AI processor is configured but the BAA
-// flag is unset, production refuses to boot; dev/staging warn (the runtime gate
-// in ocrService.processImageWithDocumentAI is the load-bearing check there).
-if (process.env.GCP_PROCESSOR_ID && !config.gcp.documentAiBaaActive) {
-  if (config.isProduction) {
-    throw new Error(
-      'GOOGLE_BAA_ACTIVE must be set to "true" in production when GCP_PROCESSOR_ID is configured. ' +
-      'It asserts a signed Google Cloud BAA covering Document AI is in effect. ' +
-      'If no BAA is in place, unset GCP_PROCESSOR_ID to disable image OCR.'
-    );
-  } else {
-    process.stderr.write(
-      '⚠️  GOOGLE_BAA_ACTIVE is not set to "true". Document AI image OCR will be blocked by the runtime gate. ' +
-      'Set GOOGLE_BAA_ACTIVE=true after confirming Google Cloud BAA coverage for Document AI.\n'
-    );
-  }
-}
-
-// Validate critical configuration in production AND staging. Staging is
-// production-like — same DB/encryption requirements, same CORS sanity
-// check — with two explicit carveouts: demo account is allowed (needed
-// for testing flows) and BAA gate stays a warning (staging uses no real
-// PHI, so Claude calls being blocked by the runtime gate is the intended
-// behavior).
-if (config.isProduction || config.isStaging) {
-  const envLabel = config.isProduction ? 'production' : 'staging';
-
-  const requiredEnvVars = [
-    'DATABASE_URL',
-    'PHI_ENCRYPTION_KEY',
-  ];
-  const missing = requiredEnvVars.filter(key => !process.env[key]);
-
-  if (missing.length > 0) {
-    throw new Error(`Missing required environment variables for ${envLabel}: ${missing.join(', ')}`);
-  }
-
-  // Validate PHI_ENCRYPTION_KEY format and security
-  const phiKey = process.env.PHI_ENCRYPTION_KEY!;
-  const hexRegex = /^[0-9a-fA-F]+$/;
-
-  if (phiKey.length < 64) {
-    throw new Error(
-      `PHI_ENCRYPTION_KEY must be at least 64 hex characters (256 bits). Current length: ${phiKey.length}. ` +
-      `Generate with: openssl rand -hex 32`
-    );
-  }
-
-  if (!hexRegex.test(phiKey)) {
-    throw new Error(
-      'PHI_ENCRYPTION_KEY must contain only hexadecimal characters (0-9, a-f, A-F)'
-    );
-  }
-
-  // Check for known insecure/placeholder keys
-  const insecureKeys = [
-    '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
-    'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff',
-    '0000000000000000000000000000000000000000000000000000000000000000',
-  ];
-
-  if (insecureKeys.includes(phiKey.toLowerCase())) {
-    throw new Error(
-      'PHI_ENCRYPTION_KEY appears to be a placeholder/test key. ' +
-      'Generate a secure key with: openssl rand -hex 32'
-    );
-  }
-
-  // Validate CORS origin is not localhost in prod/staging.
-  // Note: Using process.stderr directly to avoid circular dependency with logger
-  // This is a critical security warning that must always display
-  const corsOrigin = config.cors.origin;
-  if (Array.isArray(corsOrigin) && corsOrigin.some(o => o.includes('localhost'))) {
-    process.stderr.write(`${new Date().toISOString()} WARN [Security] CORS origin contains localhost URLs in ${envLabel}\n`);
-  }
-
-  // F-28: GCS bucket name must be explicitly set in production. The
-  // dev/staging fallback `'ownmyhealth-user-files'` exists so local flows
-  // that don't actually upload still load the config — but writing PHI to
-  // a default bucket name in prod would either land in someone else's
-  // namespace (if the default isn't ours) or silently mis-route across
-  // environments (if the default IS ours). Hard-fail is the only safe call.
-  if (config.isProduction && !process.env.GCS_BUCKET_NAME) {
-    throw new Error(
-      'GCS_BUCKET_NAME must be set in production. The default bucket name ' +
-      'is reserved for dev/staging only — production uploads must name the ' +
-      'bucket explicitly to prevent PHI being written to the wrong namespace.'
-    );
-  }
-
-  // Demo account: blocked in prod only. Staging needs it for testing.
-  if (config.isProduction && config.demo.enabled) {
-    throw new Error(
-      'DEMO_ACCOUNT_ENABLED cannot be true in production. ' +
-      'Demo mode bypasses security controls and is only for development/testing. ' +
-      'Set DEMO_ACCOUNT_ENABLED=false or remove it from environment variables.'
-    );
-  }
-
-  // SendGrid sandbox mode validates requests but NEVER delivers, while the
-  // app still reports success. If it leaks into production (e.g. a copied
-  // staging env), every verification and password-reset email is silently
-  // dropped — new users can never verify and locked-out users can never
-  // reset. Hard-fail rather than ship a prod that can't send auth email.
-  if (config.isProduction && process.env.SENDGRID_SANDBOX_MODE === 'true') {
-    throw new Error(
-      'SENDGRID_SANDBOX_MODE cannot be true in production. Sandbox mode validates ' +
-      'but never delivers email, silently breaking verification and password reset. ' +
-      'Remove SENDGRID_SANDBOX_MODE or set it to false.'
-    );
-  }
-
-  // Non-fatal warnings for optional service credentials
-  // These services degrade gracefully but should be configured for full functionality
-  if (!process.env.ANTHROPIC_API_KEY) {
-    process.stderr.write(`${new Date().toISOString()} WARN [Config] ANTHROPIC_API_KEY is not set — AI features (biomarker guidance, document extraction, cost analysis) will be unavailable\n`);
-  }
-  if (!process.env.SENDGRID_API_KEY) {
-    process.stderr.write(`${new Date().toISOString()} WARN [Config] SENDGRID_API_KEY is not set — email functionality (verification, password reset) will be unavailable\n`);
-  }
-  if (!process.env.GCP_PROJECT_ID) {
-    process.stderr.write(`${new Date().toISOString()} WARN [Config] GCP_PROJECT_ID is not set — cloud storage and OCR services will be unavailable\n`);
-  }
+/** The boot report, for /health and tests. Names only — never values. */
+export function getConfigReport() {
+  return configReport;
 }

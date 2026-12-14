@@ -19,6 +19,7 @@ import { getUserEncryptionSalt } from './userEncryption.js';
 import { stripPHIFromText } from '../utils/phiRedaction.js';
 import { sanitizeForPrompt } from '../middleware/validation.js';
 import { logger } from '../utils/logger.js';
+import { LIST_CAPS } from '../utils/queryHelpers.js';
 import {
   getDecryptedHealthProfile,
   isEmptyProfile,
@@ -180,50 +181,129 @@ export async function assembleHealthContext(userId: string): Promise<HealthConte
   const healthProfilePromise = getDecryptedHealthProfile(userId);
 
   // ----- Phase 1: DB queries only, inside the RLS transaction -----
+  // Every count the prompt states comes from SQL (groupBy / count); rows are
+  // fetched only for the handful the prompt shows in detail, and the two
+  // encrypted sums are capped. Before this the builder loaded the whole
+  // account — seven unbounded reads per chat turn (Tier 1 item 5 follow-up).
   const raw = await withRLSContext(userId, async (tx) => {
-    const [user, biomarkers, insurancePlans, projections, actuals, goals, needs] = await Promise.all([
+    const [
+      user,
+      biomarkerGroups,
+      biomarkers,
+      planCount,
+      primaryPlans,
+      projectionCount,
+      projections,
+      actualCount,
+      actuals,
+      goalGroups,
+      activeGoals,
+      needGroups,
+      pendingNeeds,
+    ] = await Promise.all([
       tx.user.findUnique({
         where: { id: userId },
         select: { createdAt: true },
       }),
+      tx.biomarker.groupBy({
+        by: ['category', 'isOutOfRange'],
+        where: { userId },
+        _count: { _all: true },
+      }),
+      // Out-of-range first (most clinically relevant), then most recent.
       tx.biomarker.findMany({
         where: { userId },
         include: {
           history: { orderBy: { measurementDate: 'desc' }, take: 1 },
         },
         orderBy: [{ isOutOfRange: 'desc' }, { measurementDate: 'desc' }],
+        take: BIOMARKER_DETAIL_LIMIT,
       }),
+      tx.insurancePlan.count({ where: { userId, isActive: true } }),
       tx.insurancePlan.findMany({
         where: { userId, isActive: true },
-        include: { benefits: { select: { id: true } } },
+        include: { _count: { select: { benefits: true } } },
         orderBy: [{ isPrimary: 'desc' }, { effectiveDate: 'desc' }],
+        take: 1,
       }),
-      tx.expenseProjection.findMany({ where: { userId } }),
-      tx.expenseActual.findMany({ where: { userId } }),
-      tx.healthGoal.findMany({
+      tx.expenseProjection.count({ where: { userId } }),
+      // Encrypted amounts cannot be summed in SQL; fold under a cap.
+      tx.expenseProjection.findMany({
         where: { userId },
-        orderBy: { updatedAt: 'desc' },
+        select: { estimatedCostEncrypted: true, serviceTypeEncrypted: true, frequencyPerYear: true },
+        take: LIST_CAPS.AGGREGATE,
       }),
-      tx.healthNeed.findMany({ where: { userId } }),
+      tx.expenseActual.count({ where: { userId } }),
+      tx.expenseActual.findMany({
+        where: { userId },
+        select: { patientPaidEncrypted: true },
+        take: LIST_CAPS.AGGREGATE,
+      }),
+      tx.healthGoal.groupBy({ by: ['status'], where: { userId }, _count: { _all: true } }),
+      tx.healthGoal.findMany({
+        where: { userId, status: 'ACTIVE' },
+        orderBy: { updatedAt: 'desc' },
+        take: GOAL_DETAIL_LIMIT,
+      }),
+      tx.healthNeed.groupBy({ by: ['urgency', 'status'], where: { userId }, _count: { _all: true } }),
+      // Ranked by urgency in JS (URGENCY_RANK is not the enum's declared
+      // order); the set is small by construction, so the cap is a guard.
+      tx.healthNeed.findMany({
+        where: { userId, status: { notIn: ['COMPLETED', 'DISMISSED'] } },
+        take: LIST_CAPS.SMALL,
+      }),
     ]);
 
-    return { user, biomarkers, insurancePlans, projections, actuals, goals, needs };
+    return {
+      user,
+      biomarkerGroups,
+      biomarkers,
+      planCount,
+      primaryPlan: primaryPlans[0] ?? null,
+      projectionCount,
+      projections,
+      actualCount,
+      actuals,
+      goalGroups,
+      activeGoals,
+      needGroups,
+      pendingNeeds,
+    };
   });
 
   // ----- Phase 2: decrypt + map, outside the transaction -----
-  const { user, biomarkers, insurancePlans, projections, actuals, goals, needs } = raw;
+  const {
+    user,
+    biomarkerGroups,
+    biomarkers,
+    planCount,
+    primaryPlan,
+    projectionCount,
+    projections,
+    actualCount,
+    actuals,
+    goalGroups,
+    activeGoals,
+    needGroups,
+    pendingNeeds,
+  } = raw;
 
-  // Biomarkers
-  const outOfRangeBiomarkers = biomarkers.filter((b) => b.isOutOfRange);
-  const inRangeBiomarkers = biomarkers.filter((b) => !b.isOutOfRange);
+  // Biomarkers — totals and per-category counts from the group counts; the
+  // rows already arrive out-of-range first, most recent next, capped.
+  let biomarkerTotal = 0;
+  let biomarkerOutOfRange = 0;
+  const categoriesCount = new Map<string, { total: number; outOfRange: number }>();
+  for (const g of biomarkerGroups) {
+    const n = g._count._all;
+    biomarkerTotal += n;
+    if (g.isOutOfRange) biomarkerOutOfRange += n;
+    const slot = categoriesCount.get(g.category) ?? { total: 0, outOfRange: 0 };
+    slot.total += n;
+    if (g.isOutOfRange) slot.outOfRange += n;
+    categoriesCount.set(g.category, slot);
+  }
 
-  // Out-of-range first (most clinically relevant), then fill with recent in-range.
-  const biomarkerDetailSource = [
-    ...outOfRangeBiomarkers,
-    ...inRangeBiomarkers,
-  ].slice(0, BIOMARKER_DETAIL_LIMIT);
-
-  const biomarkerDetail: BiomarkerContextEntry[] = biomarkerDetailSource.map((b) => {
+  const biomarkerDetail: BiomarkerContextEntry[] = biomarkers.map((b) => {
     let value = 0;
     try {
       value = parseFloat(encryption.decrypt(b.valueEncrypted, userSalt));
@@ -245,16 +325,7 @@ export async function assembleHealthContext(userId: string): Promise<HealthConte
     };
   });
 
-  const categoriesCount = new Map<string, { total: number; outOfRange: number }>();
-  for (const b of biomarkers) {
-    const slot = categoriesCount.get(b.category) ?? { total: 0, outOfRange: 0 };
-    slot.total += 1;
-    if (b.isOutOfRange) slot.outOfRange += 1;
-    categoriesCount.set(b.category, slot);
-  }
-
   // Insurance
-  const primaryPlan = insurancePlans[0];
   const insuranceEntry: InsuranceContextEntry | null = primaryPlan
     ? {
         planName: primaryPlan.planName,
@@ -284,7 +355,7 @@ export async function assembleHealthContext(userId: string): Promise<HealthConte
         coinsuranceRate: primaryPlan.coinsuranceRate
           ? Number(primaryPlan.coinsuranceRate)
           : null,
-        benefitsCount: primaryPlan.benefits.length,
+        benefitsCount: primaryPlan._count.benefits,
       }
     : null;
 
@@ -314,17 +385,16 @@ export async function assembleHealthContext(userId: string): Promise<HealthConte
 
   const expensesContext: ExpenseContext = {
     projectionsAnnualTotal: Math.round(projectionsAnnualTotal),
-    projectionsCount: projections.length,
+    projectionsCount: projectionCount,
     actualsTotalPatientPaid: Math.round(actualsTotalPatientPaid),
-    actualsCount: actuals.length,
+    actualsCount: actualCount,
     projectedServiceTypes: Array.from(projectedServiceTypesSet).slice(0, PROJECTION_SERVICE_TYPE_LIMIT),
   };
 
-  // Goals
-  const activeGoals = goals.filter((g) => g.status === 'ACTIVE');
-  const completedGoals = goals.filter((g) => g.status === 'ACHIEVED');
-  const goalDetailSource = activeGoals.slice(0, GOAL_DETAIL_LIMIT);
-  const goalDetail: GoalContextEntry[] = goalDetailSource.map((g) => {
+  // Goals — counts by status from SQL; rows are the active few, already capped.
+  const goalCount = (status: string) => goalGroups.find((g) => g.status === status)?._count._all ?? 0;
+  const goalTotal = goalGroups.reduce((n, g) => n + g._count._all, 0);
+  const goalDetail: GoalContextEntry[] = activeGoals.map((g) => {
     const daysRemaining = Math.ceil(
       (g.targetDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24)
     );
@@ -348,10 +418,14 @@ export async function assembleHealthContext(userId: string): Promise<HealthConte
     FOLLOW_UP: 0,
     ROUTINE: 0,
   };
-  for (const n of needs) {
-    byUrgency[n.urgency] = (byUrgency[n.urgency] ?? 0) + 1;
+  let needTotal = 0;
+  let needPending = 0;
+  for (const g of needGroups) {
+    const n = g._count._all;
+    needTotal += n;
+    byUrgency[g.urgency] = (byUrgency[g.urgency] ?? 0) + n;
+    if (g.status !== 'COMPLETED' && g.status !== 'DISMISSED') needPending += n;
   }
-  const pendingNeeds = needs.filter((n) => n.status !== 'COMPLETED' && n.status !== 'DISMISSED');
   const needDetailSource = [...pendingNeeds]
     .sort((a, b) => (URGENCY_RANK[a.urgency] ?? 99) - (URGENCY_RANK[b.urgency] ?? 99))
     .slice(0, NEED_DETAIL_LIMIT);
@@ -367,9 +441,9 @@ export async function assembleHealthContext(userId: string): Promise<HealthConte
 
   return {
     biomarkers: {
-      total: biomarkers.length,
-      inRange: inRangeBiomarkers.length,
-      outOfRange: outOfRangeBiomarkers.length,
+      total: biomarkerTotal,
+      inRange: biomarkerTotal - biomarkerOutOfRange,
+      outOfRange: biomarkerOutOfRange,
       detail: biomarkerDetail,
       categoriesSummary: Array.from(categoriesCount.entries()).map(([category, counts]) => ({
         category,
@@ -378,27 +452,27 @@ export async function assembleHealthContext(userId: string): Promise<HealthConte
       })),
     },
     insurance: {
-      totalPlans: insurancePlans.length,
+      totalPlans: planCount,
       primary: insuranceEntry,
-      additionalCount: Math.max(0, insurancePlans.length - 1),
+      additionalCount: Math.max(0, planCount - 1),
     },
     expenses: expensesContext,
     goals: {
-      total: goals.length,
-      active: activeGoals.length,
-      completed: completedGoals.length,
+      total: goalTotal,
+      active: goalCount('ACTIVE'),
+      completed: goalCount('ACHIEVED'),
       detail: goalDetail,
     },
     needs: {
-      total: needs.length,
-      pending: pendingNeeds.length,
+      total: needTotal,
+      pending: needPending,
       byUrgency,
       detail: needDetail,
     },
     profile: {
       memberSince: user?.createdAt.toISOString().split('T')[0] ?? '',
-      biomarkerCount: biomarkers.length,
-      planCount: insurancePlans.length,
+      biomarkerCount: biomarkerTotal,
+      planCount,
     },
     healthProfile,
   };

@@ -7,6 +7,7 @@
  * alongside minimum-necessary principles, never as the sole control.
  *
  * Applied to BOTH input (before sending to AI) and output (after receiving).
+ * For structured (JSON) output, parse first and use stripPHIFromStrings.
  *
  * @module utils/phiRedaction
  */
@@ -85,6 +86,26 @@ const PHI_PATTERNS: Array<{ name: string; pattern: RegExp; replacement: string }
  */
 export function stripPHIFromText(text: string): string {
   return redactPHI(text).text;
+}
+
+/**
+ * Scrub PHI patterns from every string inside an already-parsed value.
+ * Objects and arrays are walked; numbers, booleans and null pass through.
+ *
+ * Use this on STRUCTURED model output, after JSON.parse. Running
+ * stripPHIFromText over the raw JSON text instead corrupts it: any 5-digit
+ * number (a family out-of-pocket max of 12000, a WBC of 10500) matches the
+ * ZIP pattern, becomes [ZIP_REDACTED], and the parse fails.
+ */
+export function stripPHIFromStrings<T>(value: T): T {
+  if (typeof value === 'string') return stripPHIFromText(value) as T;
+  if (Array.isArray(value)) return value.map((item) => stripPHIFromStrings(item)) as T;
+  if (value !== null && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value)) out[key] = stripPHIFromStrings(item);
+    return out as T;
+  }
+  return value;
 }
 
 /**

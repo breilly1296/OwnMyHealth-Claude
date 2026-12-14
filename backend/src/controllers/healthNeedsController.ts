@@ -13,7 +13,7 @@ import { getPrismaClient, withRLSTransaction } from '../services/database.js';
 import { getEncryptionService } from '../services/encryption.js';
 import { getUserEncryptionSalt } from '../services/userEncryption.js';
 import { getAuditLogService } from '../services/auditLog.js';
-import { parseStringParam } from '../utils/queryHelpers.js';
+import { parseStringParam, LIST_CAPS } from '../utils/queryHelpers.js';
 import type { HealthNeed as PrismaHealthNeed } from '../../generated/prisma/index.js';
 
 const RESOURCE_TYPE = 'HealthNeed';
@@ -407,14 +407,17 @@ export async function analyzeHealthNeeds(
 
   const { outOfRangeBiomarkers, existingConditions } = await withRLSTransaction(userId, async (tx) => {
     // Get user's biomarkers that are out of range
+    // Suggestions are a handful; the inputs need not be the whole set.
     const outOfRangeBiomarkers = await tx.biomarker.findMany({
       where: { userId, isOutOfRange: true },
       select: { id: true, name: true, category: true },
+      take: LIST_CAPS.SMALL,
     });
 
     // Get existing health needs marked as conditions
     const existingConditions = await tx.healthNeed.findMany({
       where: { userId, needType: 'CONDITION' },
+      take: LIST_CAPS.SMALL,
     });
 
     return { outOfRangeBiomarkers, existingConditions };

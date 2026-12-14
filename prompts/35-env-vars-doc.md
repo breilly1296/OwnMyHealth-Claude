@@ -6,10 +6,24 @@ tags:
   - reference
 type: prompt
 priority: 2
-updated: 2026-06-16
+updated: 2026-08-01
 ---
 
 # Generate ENV_VARS.md
+
+> **New since 2026-06-16 (OF-23)** — both must appear in the generated table:
+> - `STORAGE_BACKEND` — `gcs` | `local`. Validated in **every** environment (`config/envSchema.ts:236-245`)
+>   and **refused in production/staging** (`config/envSchema.ts:236-245`, because Cloud Run disks are
+>   ephemeral and must never hold PHI files). `local` is the development default.
+> - `LOCAL_STORAGE_DIR` — root for the local encrypted-disk backend, default
+>   `backend/.local-storage` (`config/index.ts:229`). Git-ignored at `backend/.gitignore:49`.
+>
+> Document the **coupling**, not just the two rows: with `STORAGE_BACKEND=local`,
+> `PHI_ENCRYPTION_KEY` becomes the at-rest key for uploaded **files** as well as PHI columns
+> (`localBackend.ts:46-55`), which changes that variable's blast radius. Classify accordingly.
+>
+> **Posture stamp required** (see `_doc-quality.md`): Secret Manager sourcing is the *launch*
+> configuration; as of 2026-07-14 the only live secret surface is local `.env` files.
 
 ## Required reading before generating
 
@@ -97,7 +111,7 @@ The output `ENV_VARS.md` must contain, in order:
 
 At minimum, cover (verify each by reading `config/index.ts` — the canonical inventory below is ~42 vars; these are the **real** names, not the pre-2026-04 names this prompt used to list):
 
-- **Core/server**: `NODE_ENV`, `PORT`, `DATABASE_URL`, `DATABASE_POOL_SIZE` (read directly in `database.ts`), `FRONTEND_URL`, `CORS_ORIGIN`, `OMH_DEPLOY_ENFORCE_PROD` (RT-H1 boot guard: when `'true'` on a dev-tier image the app hard-fails to refuse booting at the dev security tier — `config/index.ts:53`; a complete env SSOT must list it)
+- **Core/server**: `NODE_ENV`, `PORT`, `DATABASE_URL`, `DATABASE_POOL_SIZE` (read directly in `database.ts`), `FRONTEND_URL`, `CORS_ORIGIN`, `OMH_DEPLOY_ENFORCE_PROD` (RT-H1 boot guard: when `'true'` on a dev-tier image the app hard-fails to refuse booting at the dev security tier — `config/index.ts:81`; a complete env SSOT must list it)
 - **Auth/crypto secrets**: `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` (NOT `JWT_SECRET` — there are two, both via `requireEnv`), `JWT_ACCESS_EXPIRES_SECONDS`, `JWT_REFRESH_EXPIRES_SECONDS` (integers in seconds, NOT `JWT_*_EXPIRY` strings), `PHI_ENCRYPTION_KEY`, `AUDIT_LOG_SALT`
 - **Account security**: `BCRYPT_ROUNDS`, `MAX_LOGIN_ATTEMPTS`, `LOCKOUT_DURATION_MINUTES`
 - **Cookies**: `COOKIE_SAME_SITE`, `COOKIE_DOMAIN` (there is NO `CSRF_SECRET` — CSRF is a double-submit cookie with no server-side secret; toggled only by `DISABLE_CSRF`)

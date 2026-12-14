@@ -32,6 +32,11 @@ import { sanitizeForPrompt } from '../middleware/validation.js';
 import { trackAIUsage } from '../services/aiCostTracker.js';
 import { getAnthropicClient } from '../services/anthropicClient.js';
 import { config } from '../config/index.js';
+import {
+  AI_PROVIDER_ERROR_CODES,
+  classifyAIProviderError,
+  recordAIProviderFailure,
+} from '../services/aiProviderError.js';
 import { logger } from '../utils/logger.js';
 import { stripPHIFromText } from '../utils/phiRedaction.js';
 import { disclaimerToAppend } from '../utils/aiDisclaimer.js';
@@ -46,7 +51,7 @@ const RESOURCE_TYPE = 'HealthGuide';
 // audit trail still records the attempt (with success:false) without consuming
 // quota. Keep usageTracker unchanged — this is a controller-side fix only.
 const RESOURCE_TYPE_ATTEMPT = 'HealthGuideAttempt';
-const MODEL = 'claude-haiku-4-5-20251001';
+const MODEL = config.ai.models.chat;
 const MAX_OUTPUT_TOKENS = 1000;
 const HISTORY_MAX_MESSAGES = 20; // 10 user/assistant exchanges
 
@@ -333,11 +338,16 @@ export async function handleAIChat(req: AuthenticatedRequest, res: Response): Pr
     });
     // If we've already started streaming, emit an error SSE event.
     // Otherwise the response is still open with headers only.
+    // Legible provider failures (Tier 1 item 2): the class rides in `code`
+    // so the client and the operator can tell a credits outage from a bug.
+    const providerClass = classifyAIProviderError(err);
+    recordAIProviderFailure(providerClass);
     try {
       writeSSE(res, {
         type: 'error',
+        code: AI_PROVIDER_ERROR_CODES[providerClass],
         message:
-          err instanceof Error && err.message.includes('timed out')
+          providerClass === 'timeout'
             ? 'The assistant timed out. Please try again.'
             : 'The assistant is unavailable right now. Please try again.',
       });

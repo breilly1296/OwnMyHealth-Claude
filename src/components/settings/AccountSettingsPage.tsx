@@ -44,6 +44,7 @@ import HealthProfileSection from './HealthProfileSection';
 import PlanSection from './PlanSection';
 import NotificationSettingsSection from './NotificationSettingsSection';
 import LabConnectionsSection from './LabConnectionsSection';
+import { todayDateOnly } from '../../utils/format';
 
 function composeDisplayName(firstName: string | null, lastName: string | null, fallback: string): string {
   const parts = [firstName, lastName].filter((p): p is string => !!p && p.trim().length > 0);
@@ -178,7 +179,7 @@ export default function AccountSettingsPage({ onBack, onLabSynced }: AccountSett
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `ownmyhealth_export_${new Date().toISOString().split('T')[0]}.json`;
+      a.download = `ownmyhealth_export_${todayDateOnly()}.json`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);

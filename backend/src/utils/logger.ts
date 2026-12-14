@@ -9,6 +9,7 @@
  */
 
 import { config } from '../config/index.js';
+import { getRequestId } from './requestContext.js';
 
 // L-4: staging is a deployed, production-like tier (structured logging, same
 // rate limits/CORS — see config/index.ts). Gating log format/level and the
@@ -111,6 +112,9 @@ function log(level: LogLevel, message: string, options?: LogOptions): void {
   const timestamp = new Date().toISOString();
   const prefix = options?.prefix;
   const sanitizedData = options?.data ? sanitizeData(options.data) : undefined;
+  // Correlation id from middleware/requestId.ts — ties this line to the
+  // response the user saw. Absent outside a request (boot, schedulers).
+  const requestId = getRequestId();
 
   if (useProductionLogging) {
     // Structured JSON for Cloud Logging. stderr for warn/error so Cloud Run's
@@ -121,6 +125,7 @@ function log(level: LogLevel, message: string, options?: LogOptions): void {
       timestamp,
     };
     if (prefix) entry.service = prefix;
+    if (requestId) entry.requestId = requestId;
     if (sanitizedData) Object.assign(entry, sanitizedData);
     const line = JSON.stringify(entry) + '\n';
     if (level === 'error' || level === 'warn') {
@@ -132,7 +137,8 @@ function log(level: LogLevel, message: string, options?: LogOptions): void {
   }
 
   const prefixStr = prefix ? `[${prefix}]` : '';
-  const formattedMessage = `${timestamp} ${level.toUpperCase()} ${prefixStr} ${message}`;
+  const requestStr = requestId ? `[rid:${requestId.slice(0, 8)}]` : '';
+  const formattedMessage = `${timestamp} ${level.toUpperCase()} ${prefixStr}${requestStr} ${message}`;
 
   // SECURITY: Use explicit format string to prevent format-string injection.
   // If formattedMessage contains % specifiers (%s, %d, %o), they would be

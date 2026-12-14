@@ -29,6 +29,9 @@ import { useState, useEffect, Suspense, lazy } from 'react';
 import { ErrorBoundary } from './components/common';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
+import { ToastProvider } from './contexts/ToastContext';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { queryClient } from './lib/queryClient';
 import { authApi } from './services/api';
 import { Loader2, Heart } from 'lucide-react';
 
@@ -328,6 +331,8 @@ function App() {
   return (
     <ErrorBoundary>
       <ThemeProvider>
+        <ToastProvider>
+        <QueryClientProvider client={queryClient}>
         <AuthProvider>
           {/* Skip link — first focusable element in the tab order. Visible
               only when keyboard-focused; jumps past the header/sidebar
@@ -340,6 +345,8 @@ function App() {
           </a>
           <AppContent />
         </AuthProvider>
+        </QueryClientProvider>
+        </ToastProvider>
       </ThemeProvider>
     </ErrorBoundary>
   );

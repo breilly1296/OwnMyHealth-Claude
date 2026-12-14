@@ -24,6 +24,7 @@ import {
 import { onboardingApi } from '../../services/api';
 import type { OnboardingStatus } from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
+import { ignoreError } from '../../utils/errorHelpers';
 
 // LabUploadModal is lazy because this wizard only mounts for new users.
 const LabUploadModal = lazy(() => import('../upload/LabUploadModal'));
@@ -122,8 +123,9 @@ export default function OnboardingWizard({
     // settings, returns to the dashboard, and the wizard greets them again.
     try {
       await onboardingApi.complete();
-    } catch {
+    } catch (err) {
       // Non-fatal — next dashboard visit will auto-complete via getStatus.
+      ignoreError(err, 'onboarding completion is retried on the next dashboard visit');
     }
     onComplete();
     onOpenHealthProfile();

@@ -8,6 +8,7 @@
     "build": "vite build",
     "start": "serve dist -s -l ${PORT:-3000}",
     "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.app.json && tsc -p tsconfig.node.json && tsc -p tsconfig.test.json",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -20,6 +21,7 @@
     "prepare": "husky"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.102.8",
     "html2canvas-pro": "^1.5.8",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.2",
@@ -29,7 +31,8 @@
     "react-dom": "^18.3.1",
     "recharts": "^3.5.0",
     "serve": "^14.2.5",
-    "tesseract.js": "^5.0.4"
+    "tesseract.js": "^5.0.4",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^9.9.1",
@@ -38,6 +41,7 @@
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.0",
     "@testing-library/user-event": "^14.6.1",
+    "@types/node": "^22.20.8",
     "@types/react": "^18.3.5",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^6.0.2",

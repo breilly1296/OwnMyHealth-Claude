@@ -1,5 +1,32 @@
 # Plan Gating & Billing-Tier Security Review — 2026-06-16
 
+> **Reconciled 2026-08-01 — not re-run.** The reviewed code (`planGating.ts`, `usageTracker.ts`,
+> `plans.ts`, `planRoutes.ts`, the 11 gate mount points) is **unchanged** since this review was
+> written, so its findings stand as-is. What changed is the governance around them:
+>
+> - **Posture:** sandbox — no GCP, no deployment target, founder-only data (declared 2026-07-14).
+>   See [OPEN_FINDINGS.md §Posture](../OPEN_FINDINGS.md). Severity below is impact × exposure at
+>   2026-06-16, when a deployed stack was assumed; the ledger has since re-rated these downward.
+> - **Ledger:** [OPEN_FINDINGS.md](../OPEN_FINDINGS.md) is now the single authoritative findings
+>   ledger and owns severity. This document does **not**. Mapping:
+>
+>   | Finding here | Ledger | Current ledger severity |
+>   |---|---|---|
+>   | F-1 blocked/failed guidance burns quota | *not yet in ledger* | proposed **Medium** |
+>   | F-2 TOCTOU + batch overshoot | **OF-06** (Accepted) | **Low** (was Medium) — becomes High and a launch blocker the day plan limits guard paid entitlements |
+>   | F-3 JWT `plan` snapshot unused | *hygiene, not ledgered* | — |
+>   | F-4 prompt drift | prompt-library issue → `_drift-audit-2026-08-01.md` | — |
+>   | F-5 `normalizePlan` is the only guard on the VARCHAR column | *not ledgered* | — |
+>   | (billing stub, noted in §4) | **OF-15** (product decision) | **Low** |
+>
+> - **Also observed 2026-08-01, not in this review:** `checkPlanLimit` calls `getUserUsage`, which
+>   issues **all six** count queries when one is needed (`usageTracker.ts:199`) — a lab upload passes
+>   two gates and so fires 12 counts before the handler runs. Low; performance only.
+> - **OF-06 amendment worth making:** the ledger describes the race as "N concurrent requests
+>   overshoot by N−1". F-2 below establishes something the ledger omits — `POST /biomarkers/batch`
+>   overshoots by `batchSize − 1` with **no concurrency at all**, because the gate is per-request,
+>   not per-row.
+
 Scope: subscription plan gating and billing tiers per `prompts/43-plan-gating-billing.md`, run against live code at HEAD `fb2cd32`. Every check was executed by reading the actual source; the AI guard stack and dollar-budget governance are cross-linked, not re-audited (owned by `27-ai-integration` / `42-ai-cost-control`).
 
 ## Summary
@@ -62,14 +89,14 @@ Headline: the gate is server-side, fail-closed, RLS-scoped, and reads the live D
 
 ### F-4 — Prompt drift: line references in `prompts/43-plan-gating-billing.md` are off by a few lines — **Low**
 - **Location:** `prompts/43-plan-gating-billing.md` vs live code.
-- **Observation:** Per the protocol's "trust the code" rule, several cited line numbers have drifted: the prompt cites `requirePlanFeature` at `planGating.ts:131` (actual `:131` is correct, but the function spans `:131-133`); `insuranceController.ts:680-727` for the M13 gate (actual: the gate logic is `:680-691`, the 403 emit `:710-727` — close but the range conflates two blocks); `validation.ts:899` for `updateUserPlan` (actual `:899-902`); `PlanSection.tsx:162,163` for the TODO/`onError` (actual: TODO `:162`, `onError` `:163` — correct). Material claims (file names, function names, behavior) all hold; only some exact spans are slightly off.
+- **Observation:** Per the protocol's "trust the code" rule, several cited line numbers have drifted: the prompt cites `requirePlanFeature` at `planGating.ts:131` (actual `:131` is correct, but the function spans `:131-133`); `insuranceController.ts:680-727` for the M13 gate (actual: the gate logic is `:680-691`, the 403 emit `:710-727` — close but the range conflates two blocks); `validation.ts:660` for `updateUserPlan` (actual `:899-902`); `PlanSection.tsx:162,163` for the TODO/`onError` (actual: TODO `:162`, `onError` `:163` — correct). Material claims (file names, function names, behavior) all hold; only some exact spans are slightly off.
 - **Impact:** None functional. Drift accumulates and erodes trust in the prompt as a verification aid; flagged per the protocol's quarterly-refresh convention.
 - **Fix:** Refresh the cited line spans in the prompt at the next prompt-refresh pass.
-- **Evidence:** `requirePlanFeature` lives at `planGating.ts:131`; `validation.ts:899-902` is the `updateUserPlan` schema (verified above).
+- **Evidence:** `requirePlanFeature` lives at `planGating.ts:131`; `validation.ts:660-663` is the `updateUserPlan` schema (verified above).
 
 ### F-5 — `normalizePlan` is the *only* guard on the VARCHAR plan column; no DB constraint — **Low**
 - **Location:** `backend/prisma/schema.prisma:39` (`plan String @default("FREE") @db.VarChar(20)`); `backend/src/config/plans.ts:107-112` (`normalizePlan`); migration `backend/prisma/migrations/20260420_add_user_plan/migration.sql:13-16`.
-- **Observation:** `users.plan` is a free-form `VARCHAR(20)`, not a CHECK-constrained column or native enum. The DB will accept any ≤20-char string; the migration comment states this is intentional ("future plan tiers can be added without a migration"). Application safety rests entirely on `normalizePlan` coercing unknown values to `FREE` everywhere the column is read (`planGating.ts:72`, `usageTracker.ts:76`, `planRoutes.ts:78`). This is verified to fail *down* (unknown → FREE, never up). The single realized writer (`adminRoutes.ts:621`) is itself Zod-constrained to the three valid tiers (`validation.ts:900`).
+- **Observation:** `users.plan` is a free-form `VARCHAR(20)`, not a CHECK-constrained column or native enum. The DB will accept any ≤20-char string; the migration comment states this is intentional ("future plan tiers can be added without a migration"). Application safety rests entirely on `normalizePlan` coercing unknown values to `FREE` everywhere the column is read (`planGating.ts:72`, `usageTracker.ts:76`, `planRoutes.ts:78`). This is verified to fail *down* (unknown → FREE, never up). The single realized writer (`adminRoutes.ts:621`) is itself Zod-constrained to the three valid tiers (`validation.ts:661`).
 - **Impact:** Today, none — every write path validates and every read normalizes. The residual risk is a *future* writer (the narrated Stripe webhook, or a direct DBA edit) that bypasses `normalizePlan` on write and writes a garbage/typo'd tier; reads would silently treat it as FREE (fail-safe), but a `'pro'` (wrong case) or `'Premium'` would silently downgrade a paying customer. A DB-level CHECK would make the invalid write fail loudly instead.
 - **Fix:** Add a `CHECK (plan IN ('FREE','PRO','TEAM'))` constraint (or keep VARCHAR but document that all writers MUST go through a single typed helper), and ensure the future Stripe webhook writes a normalized tier. Low priority because the read-side coercion already fails safe.
 - **Evidence:**
@@ -99,7 +126,7 @@ Headline: the gate is server-side, fail-closed, RLS-scoped, and reads the live D
 - [x] `users.plan` has exactly one realized writer — the admin `PATCH /users/:id/plan` (`adminRoutes.ts:598-677`, write at `:621-627`), behind `authenticate` + `blockDemoAdminAccess` + `requireRole('ADMIN')` (`:30-32`), run under `withRLSContext(null, { isAdmin:true })`. The other two admin `user.update` sites (`:324`, `:473`) write role/isActive/tokensValidAfter only, never `plan` (verified the `data` objects).
 - [x] No self-service writer of `plan` — settings/health-profile/onboarding `user.update` sites (`settingsController.ts:1144,1269`, `healthProfileService.ts:105`, `onboardingService.ts:135`) write name/notification/health-profile/onboarding fields, never `plan`. The only `plan` enum in `validation.ts` is the admin-scoped `updateUserPlan:900`.
 - [x] Admin plan change is audited with before/after — `auditService.logUpdate('admin_user_plan', ...)` captures `{plan, planExpiresAt}` before vs after (`adminRoutes.ts:655-669`), `previousPlan`/`newPlan` (`:666-667`), and the acting admin id (`:660`); a separate failure `logAccess` at `:643-648`.
-- [x] No mass-assignment — admin update uses an explicit `data: { plan, planExpiresAt, planUpdatedAt }` (`adminRoutes.ts:623-627`), no `...req.body` spread; `plan`/`expiresAt` destructured from a Zod-validated body (`:606`, schema `validation.ts:899-902`).
+- [x] No mass-assignment — admin update uses an explicit `data: { plan, planExpiresAt, planUpdatedAt }` (`adminRoutes.ts:623-627`), no `...req.body` spread; `plan`/`expiresAt` destructured from a Zod-validated body (`:606`, schema `validation.ts:660-663`).
 - [x] JWT plan treated as untrusted — gate reads DB (`planGating.ts:66-72`) and fails CLOSED to FREE on DB error (`:76-88`), explicitly not reading `req.user.plan`. The fail-closed trade-off (deny premium during outage, never reopen) is the intended posture per the in-code comment (`:77-83`). (See F-3 on the unused snapshot.)
 - [x] `normalizePlan` fails down — unknown/garbage/null → `FREE` (`plans.ts:107-111`); validated by `usageTracker.test.ts:26-27`. (See F-5 on the absent DB constraint.)
 
@@ -128,7 +155,7 @@ Headline: the gate is server-side, fail-closed, RLS-scoped, and reads the live D
 - [x] Upgrade CTA is honest about unwired billing — `PlanSection.tsx:162-163` surfaces "Upgrades are not available yet. Contact us to upgrade manually." No UI implies a working purchase flow.
 
 ### 6. Demo Accounts & Feature-Flag Alignment
-- [x] Demo vs plan independence — `blockDemoAI` returns a hard 403 `ForbiddenError` (`demoProtection.ts:164-175`) regardless of plan; it stacks alongside the plan gate on AI routes (e.g. `aiRoutes.ts:33-34`). Either guard refusing is sufficient, so ordering doesn't change the outcome; a demo account is blocked from AI even if its `plan` column were elevated.
+- [x] Demo vs plan independence — `blockDemoAI` returns a hard 403 `ForbiddenError` (`demoProtection.ts:81-175`) regardless of plan; it stacks alongside the plan gate on AI routes (e.g. `aiRoutes.ts:33-34`). Either guard refusing is sufficient, so ordering doesn't change the outcome; a demo account is blocked from AI even if its `plan` column were elevated.
 - [x] Feature flags align with route gates — `questFhirIntegration` key matches `plans.ts:28`/`61`/`80`/`99` ↔ `fhirRoutes.ts:34,59`; `healthProfile` matches `plans.ts:25`/`54`/`77`/`96` ↔ `settingsRoutes.ts:80`. The §1 reconciliations hold (insurancePlans + maxBiomarkers enforced; providerSharing intentionally ungated).
 - [x] `dataExport` is `true` on every tier (`plans.ts:60,79,98`, comment "HIPAA requires this regardless of plan") and the export route is correctly NOT gated (`settingsRoutes.ts:86-90`) — a correct absence of a gate.
 - [x] `healthProfile` GET ungated (`settingsRoutes.ts:66-70`) while PATCH is gated (`:76-83`) — a downgraded user can still read/export saved profile data but cannot write new profile data, matching the comment at `settingsRoutes.ts:73-75`.

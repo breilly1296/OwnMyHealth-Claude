@@ -4,10 +4,23 @@ tags:
   - operations
 type: prompt
 priority: 2
-updated: 2026-06-16
+updated: 2026-08-01
 ---
 
 # Generate RUNBOOK.md
+
+> **Posture gate (2026-08-01).** This runbook describes operating a Cloud Run + Cloud SQL + GCS
+> stack that is **currently suspended** — GCP billing was disabled ~2026-07-12 and there is no
+> deployment target (`OPEN_FINDINGS.md` §Posture). Write it as the **launch/restore** runbook and
+> label it as such in the header stamp; do not write present-tense instructions implying a running
+> production service.
+>
+> Two sections become load-bearing under this posture:
+> 1. **Restore-from-suspension** — what must be true before GCP billing is re-enabled. Note the
+>    hard gate from OF-01: the leaked `ocr-service@` key must be deleted in IAM **first**, because
+>    re-enabling billing silently re-arms it.
+> 2. **Sandbox operations** — the procedures that *do* apply today: local Postgres, migrations,
+>    `STORAGE_BACKEND=local` file handling, resetting local state, and running the e2e suite.
 
 ## Required reading before generating
 
@@ -33,7 +46,7 @@ Produce `New Project Documents/RUNBOOK.md` — the **operator's reference**. Dep
 |---|---|
 | `backend/Dockerfile` | Runtime (Node 22 Alpine, digest-pinned, multi-stage — M15 bump off EOL Node 20), `EXPOSE 3001`, HEALTHCHECK on `/health`. CMD is `["node", "dist/app.js"]` ONLY — migrations explicitly do NOT run at boot (Dockerfile:86-93 comment); they run as a Cloud Run job (`ownmyhealth-migrate`) in `deploy.yml`. |
 | `backend/railway.toml` | Legacy Railway runtime config (`startCommand`, `healthcheckPath=/api/v1/health`). Production actually deploys to GCP Cloud Run via GitHub Actions — note the divergence. |
-| `.github/workflows/ci.yml`, `deploy.yml`, `deploy-staging.yml`, `maintenance.yml` | Deploy pipeline — image tagging, no-traffic canary + smoke-test + promote, Cloud Run update, GCS frontend `gsutil rsync`. These are the source of truth for project/region/service/bucket names. **The whole deploy is now GATED on CI**: `deploy.yml` invokes `ci.yml` as a reusable workflow (`ci: uses: ./.github/workflows/ci.yml`, deploy.yml:57-60) and `build-and-stage` has `needs: ci` (:65-66); `deploy-frontend` now has `needs: [ci, promote]` (:300-301) — previously it had no `needs` and deployed unconditionally in parallel. `maintenance.yml` runs one-time data-migration / backfill jobs (dry-run default) as the `ownmyhealth-maintenance` Cloud Run job. |
+| `.github/workflows/ci.yml`, `deploy.yml`, `deploy-staging.yml`, `maintenance.yml` | Deploy pipeline — image tagging, no-traffic canary + smoke-test + promote, Cloud Run update, GCS frontend `gsutil rsync`. These are the source of truth for project/region/service/bucket names. **The whole deploy is now GATED on CI**: `deploy.yml` invokes `ci.yml` as a reusable workflow (`ci: uses: ./.github/workflows/ci.yml`, deploy.yml:61-64) and `build-and-stage` has `needs: ci` (:65-66); `deploy-frontend` now has `needs: [ci, promote]` (:300-301) — previously it had no `needs` and deployed unconditionally in parallel. `maintenance.yml` runs one-time data-migration / backfill jobs (dry-run default) as the `ownmyhealth-maintenance` Cloud Run job. |
 | `DEPLOY.md` | Existing deploy notes — STALE (describes Railway, not the live Cloud Run pipeline). Incorporate the domain/DNS bits, but the deploy mechanics come from the workflows above. |
 | `backend/src/app.ts` | Server entry point (NOT `index.ts`). Startup assertions, `startServer()` boots all three schedulers, `app.listen(config.port)`, `/health` + `/api/health/db` endpoints, graceful shutdown. |
 | `backend/src/config/index.ts` | Boot-time env validation (JWT secret quality, PHI key format, AUDIT_LOG_SALT length, BAA gates, prod-only hard-fails). Env var matrix (cross-link to ENV_VARS.md). |
@@ -55,7 +68,7 @@ Produce `New Project Documents/RUNBOOK.md` — the **operator's reference**. Dep
 1. **Quick reference** — prod + staging URLs, GCP project IDs, repo, image repo.
 2. **Environments** — local / staging / prod — per-env: branch, deploy trigger, URL, Cloud SQL instance, GCS bucket, service account.
 3. **Deployment topology** — diagram + service list.
-4. **Deploy: backend** — automatic (push to main) + manual (gcloud commands). Document that the whole deploy is now **gated on CI** (`deploy.yml` invokes `ci.yml` via `workflow_call`; `build-and-stage` has `needs: ci`, deploy.yml:57-66) — nothing builds or ships unless lint+test:ci+build+gitleaks+the live-PG RLS suite pass. Document the **migrate-as-Cloud-Run-job** step: after image push and BEFORE the new revision is staged, `deploy.yml` runs `gcloud run jobs deploy ownmyhealth-migrate --command npx --args prisma,migrate,deploy --max-retries 0 --task-timeout 10m` as the service runtime SA, then `gcloud run jobs execute --wait` (a failed migration fails the DEPLOY, never the running service — deploy.yml:106-161). Spell out how to re-run the job manually and how to read its execution logs.
+4. **Deploy: backend** — a manual run of `deploy.yml` (`workflow_dispatch` only since 2026-12-13; the push trigger is off under the sandbox posture) + manual (gcloud commands). Document that the whole deploy is now **gated on CI** (`deploy.yml` invokes `ci.yml` via `workflow_call`; `build-and-stage` has `needs: ci`, deploy.yml:61-70) — nothing builds or ships unless lint+test:ci+build+gitleaks+the live-PG RLS suite pass. Document the **migrate-as-Cloud-Run-job** step: after image push and BEFORE the new revision is staged, `deploy.yml` runs `gcloud run jobs deploy ownmyhealth-migrate --command npx --args prisma,migrate,deploy --max-retries 0 --task-timeout 10m` as the service runtime SA, then `gcloud run jobs execute --wait` (a failed migration fails the DEPLOY, never the running service — deploy.yml:110-165). Spell out how to re-run the job manually and how to read its execution logs.
 5. **Deploy: frontend** — automatic + manual (vite build + `gsutil -m rsync`).
 6. **Rollback** — Cloud Run revision rollback, traffic-pin gotcha (cross-link to the 2026-04-17 postmortem in memory), frontend rollback.
 7. **Database operations** — connect via Cloud SQL proxy, migration procedure, common queries (with PHI-aware redaction warnings). The migration procedure on Cloud Run is the `ownmyhealth-migrate` Cloud Run job (NOT boot-time; see section 4), not the Dockerfile CMD. Also cover the **one-time maintenance / backfill jobs**: `.github/workflows/maintenance.yml` runs them (dry-run default) as the `ownmyhealth-maintenance` Cloud Run job, and the operator scripts `backfill:goal-values` (M4), `backfill:userfile-names` (L24), `consolidate:biomarkers` cannot run from a laptop — they need the per-user PHI encryption key in the deployed env. Note the open ops item: the **L24 userfile-filename re-encrypt backfill has NOT yet been run in prod** (new uploads encrypt; legacy `user_files.original_filename` rows are still plaintext, reads fall back), pending a DRY-RUN then `--apply` run of `backfill:userfile-names` and a follow-up migration to drop the plaintext column.
@@ -89,7 +102,7 @@ Produce `New Project Documents/RUNBOOK.md` — the **operator's reference**. Dep
 
 ```mermaid
 flowchart LR
-  dev[Developer push to main/master] --> gh[GitHub Actions deploy.yml]
+  dev["Manual run (workflow_dispatch)"] --> gh[GitHub Actions deploy.yml]
   gh --> img["Artifact Registry: us-central1-docker.pkg.dev/ownmyhealth-prod/ownmyhealth/ownmyhealth-backend:&lt;sha&gt;"]
   gh --> fe[gsutil rsync → GCS bucket ownmyhealth-frontend]
   img --> cr["Cloud Run: ownmyhealth-backend (us-central1)"]
@@ -223,7 +236,7 @@ Before marking anything TBD:
 - **URLs and instance names**: read `.github/workflows/deploy.yml` + `deploy-staging.yml` (the `env:` blocks hold project/region/service/bucket); `backend/railway.toml`; `DEPLOY.md` (domain/DNS only — its Railway deploy mechanics are stale); project memory `cloud-run-env-update-pinning.md`.
 - **Scheduler cadence**: read each scheduler file; look for `setInterval(ms)`. Three exist: `auditLog.ts` (`startAuditCleanup`, 24h), `authService.ts` (`startSessionCleanup`, 10 min), `schedulers/emailScheduler.ts` (`startEmailScheduler`, hourly). All three are booted from `app.ts startServer()` and stopped in `gracefulShutdown`.
 - **Database name**: cross-check `CLAUDE.md` ("verifymyprovider") with `railway.toml` / Cloud Run env vars.
-- **Migration command**: confirmed `npx prisma migrate deploy`, but it NO LONGER runs in the `backend/Dockerfile` CMD (CMD is `["node", "dist/app.js"]` only — Dockerfile:93). It runs (a) in `backend/railway.toml` startCommand (legacy Railway target, still true — railway.toml:14) and (b) on Cloud Run as the dedicated `ownmyhealth-migrate` Cloud Run job invoked in `deploy.yml` via `gcloud run jobs deploy ... --command npx --args prisma,migrate,deploy` then `gcloud run jobs execute --wait`, AFTER image push and BEFORE the new revision is staged (deploy.yml:139-161). (`backend/package.json` has no `migrate:deploy` script.)
+- **Migration command**: confirmed `npx prisma migrate deploy`, but it NO LONGER runs in the `backend/Dockerfile` CMD (CMD is `["node", "dist/app.js"]` only — Dockerfile:93). It runs (a) in `backend/railway.toml` startCommand (legacy Railway target, still true — railway.toml:14) and (b) on Cloud Run as the dedicated `ownmyhealth-migrate` Cloud Run job invoked in `deploy.yml` via `gcloud run jobs deploy ... --command npx --args prisma,migrate,deploy` then `gcloud run jobs execute --wait`, AFTER image push and BEFORE the new revision is staged (deploy.yml:143-165). (`backend/package.json` has no `migrate:deploy` script.)
 - **Rollback commands**: the `gcloud run` CLI syntax is stable; include working invocations with real service name (`ownmyhealth-backend`), region (`us-central1`), and project (`ownmyhealth-prod`).
 - **Incident playbooks**: if a scenario has no recorded playbook in repo or memory, derive one from the architecture (auth = JWT → session; DB = pool + RLS; GCS = signed URL expiry; Claude = rate limiter + BAA env var) and **mark clearly** which steps are derived vs proven.
 
