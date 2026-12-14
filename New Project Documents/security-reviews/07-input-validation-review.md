@@ -87,8 +87,8 @@ Verdict: input validation is **strong and consistent**. Every `:param` route is 
 - [x] Integer vs float distinction — `z.number().int()` on `frequencyPerYear` (`:696`) and `diagnosedYear` (`:840`); `extractionConfidence` bounded `min(0).max(1)` (`:417`).
 
 ### 5. Date Input Validation
-- [x] Strict ISO-8601 enforced (date-only or full datetime) with real-calendar-date check (rejects 2026-02-30) — `dateString` regex pair + `!Number.isNaN(new Date(val))` refine (`contracts/common.ts:41-57`).
-- [x] No loose `new Date()` parse path — the previous permissive implementation was replaced (documented at `contracts/common.ts:45-53`); extraction `effectiveDate` additionally re-validated by `sanitizeIsoDate` (`shared.ts:413-416`) and `safeDate` fallback (`sbcUploadController.ts:37-41`).
+- [x] Strict ISO-8601 enforced (date-only or full datetime) with real-calendar-date check (rejects 2026-02-30) — `dateString` regex pair + `!Number.isNaN(new Date(val))` refine (`contracts/common.ts:43-59`).
+- [x] No loose `new Date()` parse path — the previous permissive implementation was replaced (documented at `contracts/common.ts:47-55`); extraction `effectiveDate` additionally re-validated by `sanitizeIsoDate` (`shared.ts:413-416`) and `safeDate` fallback (`sbcUploadController.ts:37-41`).
 
 ### 6. API Parameter Validation
 - [x] Query params typed and bounded — `pagination` clamps `limit` to 1–100 (`validation.ts:285-288`); per-domain `listQuery` schemas repeat the clamp (biomarker `:460-464`, healthGoal `:652-659`, healthNeed `:591-598`, expense `:713-759`, admin `:880-896`).

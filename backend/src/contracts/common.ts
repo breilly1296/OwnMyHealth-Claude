@@ -36,7 +36,9 @@ export const sanitizedString = (minLength = 0, maxLength = 1000) =>
 export const optionalSanitizedString = (maxLength = 1000) =>
   z.string().max(maxLength).transform(sanitizeString).optional();
 
-export const uuid = z.string().uuid('Invalid ID format');
+// z.guid() is any 8-4-4-4-12 hex id (zod 3's .uuid()); zod 4's .uuid() also
+// enforces RFC 9562 version/variant bits. Ids here come from gen_random_uuid().
+export const uuid = z.guid('Invalid ID format');
 
 export const ISO_DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 export const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})?$/;

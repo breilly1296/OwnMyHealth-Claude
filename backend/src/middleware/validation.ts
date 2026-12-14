@@ -210,7 +210,7 @@ export function validate<TSchema extends z.ZodTypeAny>(
     } catch (error: unknown) {
       // Use type guard for proper Zod error handling
       if (isZodError(error)) {
-        const details: ValidationErrorDetail[] = error.errors.map(zodIssueToDetail);
+        const details: ValidationErrorDetail[] = error.issues.map(zodIssueToDetail);
         next(new ValidationError('Validation failed', details));
       } else {
         // Re-throw non-Zod errors
@@ -325,7 +325,7 @@ export const schemas = {
       // boundary — not just a UI checkbox. z.literal(true) rejects registration
       // unless the request explicitly accepts the current Terms + Privacy Policy.
       acceptedTerms: z.literal(true, {
-        errorMap: () => ({ message: 'You must accept the Terms of Service and Privacy Policy' }),
+        error: 'You must accept the Terms of Service and Privacy Policy',
       }),
     }),
 

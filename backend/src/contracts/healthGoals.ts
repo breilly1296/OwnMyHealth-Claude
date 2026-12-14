@@ -139,8 +139,8 @@ export const healthGoal = z.object({
 });
 
 export const goalsSummary = z.object({
-  byStatus: z.record(z.number()),
-  byCategory: z.record(z.number()),
+  byStatus: z.record(z.string(), z.number()),
+  byCategory: z.record(z.string(), z.number()),
   total: z.number(),
   active: z.number(),
   achieved: z.number(),
