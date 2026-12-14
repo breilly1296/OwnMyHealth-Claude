@@ -378,9 +378,18 @@ export async function login(
     email: result.user!.email,
   });
 
-  const response: ApiResponse<{ user: { id: string; email: string; role: string } }> = {
+  // `token` is returned for the same reason /refresh returns it: the SPA keeps
+  // it in memory for the Authorization header. Without it the bearer-only
+  // routes (POST /ai/chat, which cannot use the cookie path because it is
+  // CSRF-exempt) answered 401 after a normal sign-in until the page was
+  // reloaded and the first refresh supplied one.
+  const response: ApiResponse<{
+    token: string;
+    user: { id: string; email: string; role: string };
+  }> = {
     success: true,
     data: {
+      token: tokens.accessToken,
       user: formatUserResponse(result.user!),
     },
   };
@@ -421,11 +430,18 @@ export async function refreshToken(
   setCsrfCookie(res);
 
   // Return the access token in response body so frontend can store it
-  // for Authorization header (needed for API calls after page refresh)
-  const response: ApiResponse<{ token: string }> = {
+  // for Authorization header (needed for API calls after page refresh).
+  // `user` rides along (the rotation transaction already loaded it and
+  // checked it is active), so restoring a session on page load is ONE round
+  // trip: the SPA no longer has to follow up with GET /auth/me.
+  const response: ApiResponse<{
+    token: string;
+    user: { id: string; email: string; role: string };
+  }> = {
     success: true,
     data: {
       token: result.tokens.accessToken,
+      user: formatUserResponse(result.user),
     },
   };
 
@@ -699,9 +715,13 @@ export async function demoLogin(
   setAccessTokenCookie(res, tokens.accessToken);
   setRefreshTokenCookie(res, tokens.refreshToken, true); // true = isDemoUser
 
-  const response: ApiResponse<{ user: { id: string; email: string; role: string } }> = {
+  const response: ApiResponse<{
+    token: string;
+    user: { id: string; email: string; role: string };
+  }> = {
     success: true,
     data: {
+      token: tokens.accessToken,
       user: formatUserResponse(result.user!),
     },
   };

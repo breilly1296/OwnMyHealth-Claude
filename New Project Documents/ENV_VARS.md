@@ -39,7 +39,7 @@ backend/src/config/index.ts        Direct process.env reads             Frontend
 (typed `config` object +           (NOT in the config object)           import.meta.env.VITE_*
  ALL boot-time throws)             ─ DATABASE_URL  database.ts:58       ─ VITE_API_URL  client.ts:10
  ─ requireEnv(JWT_*)               ─ DATABASE_POOL_SIZE database.ts:108 ─ VITE_DEBUG     logger.ts:17
- ─ AUDIT_LOG_SALT gate             ─ PHI_ENCRYPTION_KEY encryption.ts:182─ VITE_DEMO_MODE App.tsx:281
+ ─ AUDIT_LOG_SALT gate             ─ PHI_ENCRYPTION_KEY encryption.ts:182─ VITE_DEMO_MODE App.tsx:292
  ─ PHI/CORS/BAA/demo gates         ─ GCP_LOCATION   ocrService.ts:117    (baked into dist/ at build time)
        │                           ─ GCP_PROCESSOR_ID ocrService.ts:88   deploy.yml sets VITE_API_URL:330
        ▼                           ─ GOOGLE_APPLICATION_CREDENTIALS ocrService.ts:91
@@ -119,8 +119,8 @@ Columns: **Name | Required? | Default | Format | Consumer(s) (file:line) | Secre
 |---|---|---|---|---|---|---|---|
 | `VITE_API_URL` | build-time | `http://localhost:3001/api/v1` | url | `src/services/api/client.ts:10`; `src/services/uploadUtils.ts:8`; `vite.config.ts:74` | no | Set in CI build step (`deploy.yml:334`) | Baked into `dist/` at build time; also rewrites the CSP `connect-src` (`vite.config.ts:32-56`). |
 | `VITE_DEBUG` | build-time | unset | bool (`'true'`) | `src/utils/logger.ts:17` | no | Build env (unset in prod) | Re-enables debug/info logs in a prod build. |
-| `VITE_DEMO_MODE` | build-time | unset | bool (`'true'`) | `src/App.tsx:281`; `src/components/dashboard/DashboardHeader.tsx:90`; `src/hooks/useBiomarkerData.ts:19` | no | Build env (unset in prod) | Shows the demo login + banner; demo data path requires `import.meta.env.DEV` too (`useBiomarkerData.ts:19`). |
-| `import.meta.env.DEV` / `import.meta.env.PROD` | build-time (Vite built-in) | derived from `--mode` | bool | `src/utils/logger.ts:14`; `src/components/auth/LoginPage.tsx:79,90`; `src/services/api/client.ts:129,248` | no | n/a (Vite internal) | Vite-injected mode flags, not user-set env vars. |
+| `VITE_DEMO_MODE` | build-time | unset | bool (`'true'`) | `src/App.tsx:292`; `src/components/dashboard/DashboardHeader.tsx:90`; `src/hooks/useBiomarkerData.ts:19` | no | Build env (unset in prod) | Shows the demo login + banner; demo data path requires `import.meta.env.DEV` too (`useBiomarkerData.ts:19`). |
+| `import.meta.env.DEV` / `import.meta.env.PROD` | build-time (Vite built-in) | derived from `--mode` | bool | `src/utils/logger.ts:14`; `src/components/auth/LoginPage.tsx:121,90`; `src/services/api/client.ts:161,248` | no | n/a (Vite internal) | Vite-injected mode flags, not user-set env vars. |
 
 ### CI/CD — GitHub Secret (deploy time only, never read at runtime)
 

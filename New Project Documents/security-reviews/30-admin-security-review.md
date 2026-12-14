@@ -30,7 +30,7 @@ Bottom line: the admin surface is one of the strongest-defended areas of the cod
 - **Location:** `backend/src/routes/adminRoutes.ts:42` (`GET /users`), `:860` (`GET /stats`), `:953` (`GET /audit-logs`); global limiter at `backend/src/app.ts:220`.
 - **Observation:** Only `DELETE /users/:id/permanent` carries a dedicated limiter. `GET /audit-logs` runs a `findMany` + `count` over the 7-year `audit_logs` table (with per-row metadata decryption — `adminRoutes.ts:1028-1032`) and `GET /stats` runs 7 aggregate queries per call (`:877-899`); both are throttled only by the global `standardLimiter` (`RATE_LIMIT_MAX_REQUESTS`, default 100/window). This is the prompt's own "gap to assess" (checklist §9).
 - **Impact:** An authenticated admin could issue up to ~100 audit-log or stats queries per window per replica, each non-trivial DB work. No PHI exposure (the audit route withholds `previousValueEncrypted`/`newValueEncrypted`, `:1000-1021`) and lookback is capped to 1 year route-side (`:971-989`), so this is a DoS/cost-hygiene concern against a privileged actor, not a data-exposure path.
-- **Fix:** Apply `sensitiveLimiter` (or a tuned `bulkOperationLimiter`) to `GET /audit-logs` and `GET /stats`, keyed by `req.user.id` as `sensitiveLimiter` already is (`rateLimiter.ts:164-168`).
+- **Fix:** Apply `sensitiveLimiter` (or a tuned `bulkOperationLimiter`) to `GET /audit-logs` and `GET /stats`, keyed by `req.user.id` as `sensitiveLimiter` already is (`rateLimiter.ts:197-201`).
 - **Evidence:**
   ```ts
   router.get('/audit-logs', validate(schemas.admin.auditLogQuery, 'query'), asyncHandler(async (req, res) => {
@@ -105,7 +105,7 @@ Bottom line: the admin surface is one of the strongest-defended areas of the cod
 - [x] Trigger admin bypass keys off `is_admin_session()` — `migration.sql:34`; `is_admin_session()` reads `app.is_admin` defaulting false (`20260107_add_rls_policies/migration.sql:28-36`); only `withRLSContext(..., {isAdmin:true})` sets it (`database.ts:425-427`), used solely by admin routes.
 - [x] `requireRole('ADMIN')` reads `req.user.role` from the verified JWT each request, no cross-request caching — `rbac.ts:68-72`.
 - [x] Admin mutations revoke target access on ANY consent-bearing change (`mustRevoke = !!password || roleChanged || deactivated`) + soft-delete stamps `tokensValidAfter` — `adminRoutes.ts:317-321,478`.
-- [x] Cross-instance access-token revocation wired — `tokensValidAfter` stamp followed by `invalidateTokensValidAfterCache(id)` at `:363` and `:485`; `authenticate()` rejects pre-cutoff tokens on every replica via `isAccessTokenStale` (`auth.ts:106-108`; `authService.ts:298-325`).
+- [x] Cross-instance access-token revocation wired — `tokensValidAfter` stamp followed by `invalidateTokensValidAfterCache(id)` at `:363` and `:485`; `authenticate()` rejects pre-cutoff tokens on every replica via `isAccessTokenStale` (`auth.ts:106-108`; `authService.ts:302-329`).
 - [x] No hidden admin routes via enumeration — all live under `/api/v1/admin` (`routes/index.ts:92`); handlers inline in `adminRoutes.ts` (no separate controller).
 
 ### 6. Demo Account Protections
@@ -127,11 +127,11 @@ Bottom line: the admin surface is one of the strongest-defended areas of the cod
 
 ### 8. Frontend Admin Security
 - [x] `AdminPage` lazy-loaded in `Dashboard.tsx` — `lazy(() => import('../admin/AdminPage'))` at `Dashboard.tsx:55`.
-- [x] Admin nav gated by `roles: ['ADMIN']`, resolved via role — `sampleData.ts:237`; nav filtered by `c.roles.includes(role)` at `Dashboard.tsx:135`. `useRBAC` exposes only role helpers (no capability-flags object) — `useRBAC.ts:23-29,81-88`.
-- [x] Frontend gating is UX-only with independent server RBAC — AdminPage header comment asserts it (`AdminPage.tsx:4-6`); render-site role recheck at `Dashboard.tsx:248-268` shows an access notice for deep-link access (defense beyond nav hide).
+- [x] Admin nav gated by `roles: ['ADMIN']`, resolved via role — `sampleData.ts:237`; nav filtered by `c.roles.includes(role)` at `Dashboard.tsx:143`. `useRBAC` exposes only role helpers (no capability-flags object) — `useRBAC.ts:23-29,81-88`.
+- [x] Frontend gating is UX-only with independent server RBAC — AdminPage header comment asserts it (`AdminPage.tsx:4-6`); render-site role recheck at `Dashboard.tsx:263-283` shows an access notice for deep-link access (defense beyond nav hide).
 - [x] `RoleGuard` available for component gating — `src/components/common/RoleGuard.tsx:55-120`, exported via barrel (`common/index.ts:5-11`).
 - [x] Admin API calls fail gracefully on 403 — `adminApi` uses `apiFetch`; AdminPage routes errors through `extractErrorMessage` + `onError` notify, not a crash (`AdminPage.tsx:35,70`).
-- [x] No admin-only data prefetched for non-admins — admin fetches are inside AdminPage's own `useEffect`s, which only mount when the ADMIN-gated 'Admin' category is selected (`Dashboard.tsx:249,336-341`).
+- [x] No admin-only data prefetched for non-admins — admin fetches are inside AdminPage's own `useEffect`s, which only mount when the ADMIN-gated 'Admin' category is selected (`Dashboard.tsx:264,336-341`).
 
 ### 9. Rate Limiting
 - [x] Permanent delete rate-limited via `sensitiveLimiter` (only admin route with a dedicated limiter) — `adminRoutes.ts:502`.

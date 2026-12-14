@@ -261,7 +261,7 @@ function ActivityRow({ item }: { item: ActivityItem }) {
         <p className="text-sm text-slate-900 dark:text-white truncate">
           <ActivityDescription item={item} />
         </p>
-        <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
+        <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
           {formatRelative(item.at, item.kind === 'biomarker' && item.dateOnly)}
         </p>
       </div>
@@ -280,7 +280,7 @@ function ActivityCard({ item }: { item: ActivityItem }) {
       <p className="text-sm text-slate-900 dark:text-white">
         <ActivityDescription item={item} />
       </p>
-      <p className="text-xs text-slate-400 dark:text-slate-500 mt-1">
+      <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
         {formatRelative(item.at, item.kind === 'biomarker' && item.dateOnly)}
       </p>
     </div>

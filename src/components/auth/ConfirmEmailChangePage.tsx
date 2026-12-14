@@ -123,7 +123,7 @@ export default function ConfirmEmailChangePage({
                 <div className="space-y-3">
                   <button
                     onClick={onNavigateToLogin}
-                    className="w-full py-3.5 px-4 bg-gradient-to-r from-brand-500 to-brand-600 text-white font-semibold rounded-xl hover:from-brand-600 hover:to-brand-700 transition-all shadow-lg shadow-brand-500/25"
+                    className="w-full py-3.5 px-4 bg-gradient-to-r from-brand-700 to-brand-800 text-white font-semibold rounded-xl hover:from-brand-800 hover:to-brand-900 transition-all shadow-lg shadow-brand-500/25"
                   >
                     Go to Login
                   </button>

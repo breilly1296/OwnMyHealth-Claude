@@ -146,7 +146,7 @@ const [result] = await client.processDocument(request, { timeout: 60_000 });
 ```
 
 - **Metered**: per page processed (image OCR). Cost: TBD (external: GCP Document AI pricing page).
-- **Bounded only by counts**: `uploadLimiter` (20/hr, `rateLimiter.ts:134`) + the `pdfUploadsPerMonth` plan quota (`uploadRoutes.ts:137`). It is **never** bounded by the dollar circuit breaker — `processDocument` records no usage, so Document AI dollars do not accrue against `AI_DAILY_BUDGET_USD`. This is the single biggest gap in dollar-level cost protection.
+- **Bounded only by counts**: `uploadLimiter` (20/hr, `rateLimiter.ts:167`) + the `pdfUploadsPerMonth` plan quota (`uploadRoutes.ts:137`). It is **never** bounded by the dollar circuit breaker — `processDocument` records no usage, so Document AI dollars do not accrue against `AI_DAILY_BUDGET_USD`. This is the single biggest gap in dollar-level cost protection.
 
 ### 3c. SendGrid email
 
@@ -298,13 +298,13 @@ All windows from `rateLimiter.ts`:
 
 | Endpoint family | Limit | Source | Max calls/user/month (count bound) | Max cost/user/month (binding) |
 |---|---|---|---|---|
-| AI guidance / chat / extraction | `aiLimiter` 10/hr/user | `rateLimiter.ts:177-179` | ~7,200 (10 × 720 hr) | **min(count × per-call, $150/mo dollar cap)** → $150 cap binds first |
-| Upload (Document AI / GCS) | `uploadLimiter` 20/hr | `rateLimiter.ts:134-137` | ~14,400 | `pages × $/page` (Document AI) — **NO dollar cap**; also bounded by `pdfUploadsPerMonth` plan quota |
-| Sensitive ops (export/delete) | `sensitiveLimiter` 10/hr | `rateLimiter.ts:151-153` | ~7,200 | negligible (no metered third-party service; DB + GCS delete only) |
-| Provider access requests | `providerAccessRequestLimiter` 10/hr/user | `rateLimiter.ts:211-214` | ~7,200 | negligible (no metered service; may send SendGrid invite email) |
+| AI guidance / chat / extraction | `aiLimiter` 10/hr/user | `rateLimiter.ts:210-212` | ~7,200 (10 × 720 hr) | **min(count × per-call, $150/mo dollar cap)** → $150 cap binds first |
+| Upload (Document AI / GCS) | `uploadLimiter` 20/hr | `rateLimiter.ts:167-170` | ~14,400 | `pages × $/page` (Document AI) — **NO dollar cap**; also bounded by `pdfUploadsPerMonth` plan quota |
+| Sensitive ops (export/delete) | `sensitiveLimiter` 10/hr | `rateLimiter.ts:184-186` | ~7,200 | negligible (no metered third-party service; DB + GCS delete only) |
+| Provider access requests | `providerAccessRequestLimiter` 10/hr/user | `rateLimiter.ts:244-247` | ~7,200 | negligible (no metered service; may send SendGrid invite email) |
 
 ```ts
-// Source: backend/src/middleware/rateLimiter.ts:L177-L194 (the AI limiter)
+// Source: backend/src/middleware/rateLimiter.ts:L210-L227 (the AI limiter)
 export const aiLimiter = rateLimit({
   store: createRateLimitStore('ai'),
   windowMs: 60 * 60 * 1000, // 1 hour
@@ -315,7 +315,7 @@ export const aiLimiter = rateLimit({
   },
 ```
 
-**Eight named limiters total** (`rateLimiter.ts`): `standardLimiter` (:66), `authLimiter` (:88), `strictAuthLimiter` (:105), `uploadLimiter` (:134), `sensitiveLimiter` (:151), `aiLimiter` (:177), `providerAccessRequestLimiter` (:211), `bulkOperationLimiter` (:240).
+**Nine named limiters total** (`rateLimiter.ts`): `standardLimiter` (:66), `authLimiter` (:88), `strictAuthLimiter` (:105), `emailActionLimiter` (:142), `uploadLimiter` (:167), `sensitiveLimiter` (:184), `aiLimiter` (:210), `providerAccessRequestLimiter` (:244), `bulkOperationLimiter` (:273).
 
 > **Answer to "which caps Anthropic cost — limiter or budget?":** The per-user `$5/day` dollar cap. At Haiku worst case, 10 calls/hr × 720 hr = 7,200 calls/mo; even at $0.006/call that is only ~$43/mo, but a *Sonnet* abuse path at $0.054/call × 7,200 = ~$389/mo would exceed $150 — and the `$5/day = $150/mo` dollar cap binds first either way. The 10/hr count is the loose bound; the dollar cap is the tight one.
 

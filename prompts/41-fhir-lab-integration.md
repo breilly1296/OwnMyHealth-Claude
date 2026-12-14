@@ -37,7 +37,7 @@ updated: 2026-09-01
 - `backend/src/services/userEncryption.ts` (`getUserEncryptionSalt` — per-user salt source)
 - `backend/src/middleware/planGating.ts` (`requirePlanFeature('questFhirIntegration')` → `requirePlanLimit`; plan read fresh from DB under RLS)
 - `backend/src/middleware/demoProtection.ts` (`blockDemoAI` at `demoProtection.ts:81`)
-- `backend/src/middleware/rateLimiter.ts` (`sensitiveLimiter` at `rateLimiter.ts:151` — 10 req/hour, `:153-154`)
+- `backend/src/middleware/rateLimiter.ts` (`sensitiveLimiter` at `rateLimiter.ts:184` — 10 req/hour, `:153-154`)
 - `backend/src/middleware/validation.ts` (`schemas.connectionIdParam` / `schemas.uuidParam` — both `z.object` of a UUID)
 - `backend/src/config/plans.ts` (`questFhirIntegration` feature flag — `false` on FREE (`plans.ts:61`), `true` on PRO/TEAM (`:80`/`:99`))
 - `backend/src/controllers/settingsController.ts` (`revokeAllUserConnections` called from the two account-deletion paths at `settingsController.ts:854` and `:975`)

@@ -123,7 +123,7 @@ order**. `ALL` means a single `FOR ALL` policy covers every command.
 - **OF-25** — `revoked_access_tokens` has no RLS UPDATE policy but is written by `upsert` —
   **confirmed unchanged**. Policies at
   `backend/prisma/migrations/20260613_revoked_access_tokens/migration.sql:29-39` (select/insert/delete
-  only); the `upsert` at `backend/src/services/authService.ts:378-382` runs under
+  only); the `upsert` at `backend/src/services/authService.ts:382-386` runs under
   `withRLSContext(verifiedUserId, …)` with `update: {}` as its conflict branch. Matches the ledger.
 - **OF-26** — maintenance jobs UPDATE tables with no UPDATE policy — **confirmed, with a new bounding
   observation.** The ledger names `biomarker_history` as UPDATEd by `tx.biomarkerHistory.updateMany`
@@ -137,17 +137,17 @@ order**. `ALL` means a single `FOR ALL` policy covers every command.
   `sessions_update_own` exists with matching `USING` and `WITH CHECK`
   (`backend/prisma/migrations/20260712_add_sessions_update_policy/migration.sql`), and the lock it
   protects is the raw `SELECT … FOR UPDATE` on `sessions` at
-  `backend/src/services/authService.ts:729-735`. Policy and lock still pair correctly.
+  `backend/src/services/authService.ts:733-739`. Policy and lock still pair correctly.
 
 ## Checks passed
 
 - [x] **Every row lock has a matching UPDATE policy.** Searching `FOR UPDATE` / `FOR SHARE` across
   `backend/src` (excluding tests) returns exactly one real lock —
-  `backend/src/services/authService.ts:734` on `sessions`, which has `sessions_update_own`. The other
-  three hits are prose in comments (`authService.ts:693,767`, `usageTracker.ts:190`).
+  `backend/src/services/authService.ts:738` on `sessions`, which has `sessions_update_own`. The other
+  three hits are prose in comments (`authService.ts:697,767`, `usageTracker.ts:190`).
 - [x] **Every `upsert` conflict branch has an UPDATE policy, or is a tracked finding.** Three call
   sites exist: `providerRoutes.ts:268` → `provider_patients` (**has** UPDATE policy);
-  `labSyncService.ts:156` → `lab_connections` (**has**); `authService.ts:378` →
+  `labSyncService.ts:156` → `lab_connections` (**has**); `authService.ts:382` →
   `revoked_access_tokens` (**missing** — OF-25, already tracked).
 - [x] **`provider_patients` UPDATE policy survived its drop.**
   `20260615_provider_consent_immutable_audit_insert_check` drops and immediately recreates it with

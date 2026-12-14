@@ -6,9 +6,10 @@ import {
   apiFetch,
   setAuthToken,
   clearAuthToken,
-  attemptTokenRefresh,
+  refreshSession,
   getAuthToken,
 } from './client';
+import type { ApiError, SessionUser } from './client';
 
 export interface LoginCredentials {
   email: string;
@@ -92,19 +93,33 @@ export const authApi = {
     return response.data;
   },
 
-  async refreshToken(): Promise<{ token?: string }> {
+  /**
+   * Rotate the session and report who it belongs to. `user` is present when
+   * the API sends it with the new token (it does since the one-request
+   * restore); callers fall back to getCurrentUser() when it is absent.
+   * Rejects with `status: 0` / `code: 'NETWORK_ERROR'` when the server could
+   * not be reached, so the caller can tell that from "no session".
+   */
+  async refreshToken(): Promise<{ token?: string; user?: SessionUser }> {
     // Single-flighted through the client's shared refresh promise. The refresh
     // token is SINGLE-USE (server-side rotation): two parallel raw POSTs — e.g.
     // React StrictMode double-mounting the AuthContext boot effect, or two tabs
     // restoring at once — race the rotation, and the loser lands in the
     // server's reuse branch and 401s, flakily logging the user out on reload.
-    // attemptTokenRefresh dedupes concurrent callers onto one request and
-    // stores the new access token itself.
-    const refreshed = await attemptTokenRefresh();
-    if (!refreshed) {
+    // refreshSession dedupes concurrent callers onto one request and stores
+    // the new access token itself.
+    const outcome = await refreshSession();
+    if (!outcome.ok) {
+      if (outcome.unreachable) {
+        throw {
+          message: 'Unable to reach the server',
+          code: 'NETWORK_ERROR',
+          status: 0,
+        } as ApiError;
+      }
       throw new Error('Refresh token invalid or expired');
     }
-    return { token: getAuthToken() ?? undefined };
+    return { token: getAuthToken() ?? undefined, user: outcome.user };
   },
 
   async changePassword(currentPassword: string, newPassword: string): Promise<void> {

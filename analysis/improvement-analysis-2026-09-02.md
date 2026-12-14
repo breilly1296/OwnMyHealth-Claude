@@ -142,7 +142,7 @@ the three domains that drifted (goals, biomarkers, insurance).
 
 **Evidence.** No router dependency. `App.tsx` and `Dashboard.tsx` implement navigation with
 `window.history.pushState`, a `popstate` listener and a 46-line `categoryRouting.ts` path map
-(`Dashboard.tsx:101`).
+(`Dashboard.tsx:106`).
 
 **Consequence.** The QA pass's D-17: the URL does not change on login/logout, category pages are not
 addressable, the back button misbehaves. Some navigations are full page loads, which is what fed the

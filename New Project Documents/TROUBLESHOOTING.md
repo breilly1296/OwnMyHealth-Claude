@@ -91,13 +91,13 @@ User reports "I'm stuck on login"
    │                                                │                 else ──▶ JWT secret rotated;
    │                                                │                  see RUNBOOK.md
    │                                                ├── no (429) ──▶ rate-limited; client logs out
-   │                                                │                 deliberately (client.ts:174-181)
+   │                                                │                 deliberately (client.ts:206-213)
    │                                                └── yes ──▶ AuthContext ordering bug
    │                                                            ("Data disappears on refresh")
    └── no (UI just loops) ──▶ frontend redirect loop; see "Data disappears…"
 ```
 
-The client treats a refresh **429** as terminal (logs the user out instead of amplifying the storm) — `src/services/api/client.ts:174-181`. `/auth/refresh`, `/auth/logout`, `/auth/logout-all` are exempt from the generic 401-retry path to prevent recursion (`client.ts:269-272`).
+The client treats a refresh **429** as terminal (logs the user out instead of amplifying the storm) — `src/services/api/client.ts:206-213`. `/auth/refresh`, `/auth/logout`, `/auth/logout-all` are exempt from the generic 401-retry path to prevent recursion (`client.ts:332-335`).
 
 ---
 
@@ -172,27 +172,38 @@ If the first query returns rows for the app role, the role has `BYPASSRLS` and i
 
 **Workaround (historical)**: hard refresh twice — the in-flight refresh completed before the 2nd mount.
 
-**Fix (shipped)**: mount-time `checkAuth` now `await authApi.refreshToken()` **first**, then `getCurrentUser()`:
+**Fix (shipped)**: mount-time `checkAuth` refreshes **first**. Since 2026-12-14 the refresh response also carries the signed-in user, so `getCurrentUser()` is only a fallback, and a browser with no session cookie hint skips the request altogether:
 
 ```ts
-// Source: src/contexts/AuthContext.tsx:153-169
+// Source: src/contexts/AuthContext.tsx:168-190
+let restoredUser: User | undefined;
 try {
-  await authApi.refreshToken();
+  const refreshed = await authApi.refreshToken();
+  restoredUser = refreshed?.user;
+  // Routed through authLogger so the message is gated on production
+  // and goes through the PHI-redaction sanitizer. Raw console.log
+  // leaked auth-flow details to the browser console (audit F-18).
   authLogger.debug('Access token refreshed from refresh token');
-} catch {
-  authLogger.debug('Refresh token invalid, user not authenticated');
+} catch (err) {
+  // Either there is no usable session (the ordinary signed-out state,
+  // no message) or the server could not be reached. In the second case
+  // the user may well still be signed in, so say what happened instead
+  // of silently presenting the sign-in form as if they had signed out.
+  authLogger.debug('Session restore failed, user not authenticated');
   setUser(null);
+  if ((err as { status?: number } | null)?.status === 0) {
+    setError("We couldn't reach the server. Check your connection and try again.");
+  }
   setIsLoading(false);
   return;
 }
-// Now get current user with the fresh access token
-const currentUser = await authApi.getCurrentUser();
-setUser(currentUser);
+
+setUser(restoredUser ?? (await authApi.getCurrentUser()));
 ```
 
 Fixed in commit `195ccc1` ("Fix auth token restoration order on page refresh"). (Do **not** cite `50d7426` for this — that is the unrelated "add domain to all auth cookies for cross-domain support" cookie fix.)
 
-**Files**: `src/contexts/AuthContext.tsx:144-180` (mount-time `checkAuth`).
+**Files**: `src/contexts/AuthContext.tsx:147-199` (mount-time `checkAuth`).
 
 **Cross-link**: [`ERROR_RECOVERY.md` → `UNAUTHORIZED` / `TOKEN_EXPIRED`](./ERROR_RECOVERY.md).
 
@@ -232,15 +243,15 @@ if (await isAccessTokenStale(decoded.id, decoded.iat, decoded.jti)) {
 
 **Symptom**: after ~15 minutes of no interaction the user is bounced to `/?sessionExpired=true` with "Your session ended due to inactivity." A warning dialog appears 2 minutes before.
 
-**Root cause**: this is the intentional HIPAA automatic-logoff watchdog. Timers: 15-min hard logout, 13-min warning (`src/contexts/AuthContext.tsx:40-41`). Activity is `mousedown|keydown|touchstart|scroll` only — **mouse move is deliberately excluded** so a wandering cursor on a second monitor cannot keep a session alive (`AuthContext.tsx:42, 286-289`).
+**Root cause**: this is the intentional HIPAA automatic-logoff watchdog. Timers: 15-min hard logout, 13-min warning (`src/contexts/AuthContext.tsx:43-44`). Activity is `mousedown|keydown|touchstart|scroll` only — **mouse move is deliberately excluded** so a wandering cursor on a second monitor cannot keep a session alive (`AuthContext.tsx:45, 286-289`).
 
-**Cross-tab behavior**: tabs broadcast bare `{type:'activity'}` pings (throttled to 1/30s) over a `BroadcastChannel` so an actively-used tab keeps idle tabs alive; the tab that idle-fires broadcasts `{type:'logged-out'}` so siblings redirect immediately (`AuthContext.tsx:53-57, 300-316`).
+**Cross-tab behavior**: tabs broadcast bare `{type:'activity'}` pings (throttled to 1/30s) over a `BroadcastChannel` so an actively-used tab keeps idle tabs alive; the tab that idle-fires broadcasts `{type:'logged-out'}` so siblings redirect immediately (`AuthContext.tsx:56-60, 300-316`).
 
-**On the `?sessionExpired=true` reload, the silent refresh is deliberately skipped** so a raced revocation cannot resurrect the session (`AuthContext.tsx:122-142`).
+**On the `?sessionExpired=true` reload, the silent refresh is deliberately skipped** so a raced revocation cannot resurrect the session (`AuthContext.tsx:125-145`).
 
-**Workaround/fix**: not a bug. To lengthen the window, change `INACTIVITY_TIMEOUT_MS` (`AuthContext.tsx:40`).
+**Workaround/fix**: not a bug. To lengthen the window, change `INACTIVITY_TIMEOUT_MS` (`AuthContext.tsx:43`).
 
-**Files**: `src/contexts/AuthContext.tsx:37-68, 245-345`.
+**Files**: `src/contexts/AuthContext.tsx:40-71, 245-345`.
 
 ---
 
@@ -251,7 +262,7 @@ if (await isAccessTokenStale(decoded.id, decoded.iat, decoded.jti)) {
 **Root cause**: this app uses a **stateless double-submit cookie** — there is no server-side CSRF secret. The `csrf_token` cookie is JS-readable (`httpOnly:false`, per the auth/session fact digest, `csrf.ts:43`); the client must echo it in the `X-CSRF-Token` header. `validateCsrfToken` requires `header === cookie`, compared constant-time (`csrf.ts:172-183`). The client attaches it for all mutations:
 
 ```ts
-// Source: src/services/api/client.ts:316-326
+// Source: src/services/api/client.ts:396-408
 const method = (options.method || 'GET').toUpperCase();
 if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
   const csrfToken = getCsrfToken();
@@ -267,8 +278,8 @@ if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
 
 | Cause | Symptom detail | Fix |
 |---|---|---|
-| Cookie name mismatch | `getCsrfToken()` returns `''`; header omitted | The cookie is named exactly `csrf_token`; the regex is anchored to a cookie-name boundary so `xsrf_csrf_token`/`notcsrf_token` can't satisfy it (`client.ts:120-127`). Re-read the cookie. |
-| `/auth/refresh` 403 → forced logout | refresh recovery fails | `/auth/refresh` is **no longer CSRF-exempt** (post-2026-06); the SPA must double-submit on refresh. The raw recovery fetch attaches the header (`client.ts:149-159`). |
+| Cookie name mismatch | `getCsrfToken()` returns `''`; header omitted | The cookie is named exactly `csrf_token`; the regex is anchored to a cookie-name boundary so `xsrf_csrf_token`/`notcsrf_token` can't satisfy it (`client.ts:152-159`). Re-read the cookie. |
+| `/auth/refresh` 403 → forced logout | refresh recovery fails | `/auth/refresh` is **no longer CSRF-exempt** (post-2026-06); the SPA must double-submit on refresh. The raw recovery fetch attaches the header (`client.ts:181-191`). |
 | Upload route 403 | upload mutation rejected | **Upload routes are no longer CSRF-exempt** (per auth/session fact digest, `csrf.ts:147-152`). The upload client must send the header. |
 | Cross-domain cookie not set | cookie missing entirely | Cookie `SameSite`/`Secure`/`domain` resolution — see commits `8db4317`, `50d7426`, `b06756d`. With `COOKIE_DOMAIN` set, `SameSite=None` + `Secure` are forced (`config/index.ts:81-81`). |
 | Dev disable flag | n/a in prod | `DISABLE_CSRF=true` skips CSRF **only** when `config.isDevelopment` (`csrf.ts:159`, `app.ts:215`). It is ignored in prod. |
@@ -423,13 +434,13 @@ gcloud run services update-traffic <service> --region=us-central1 --to-revisions
 
 **Symptom**: the app renders nothing (white screen), no obvious error toast.
 
-**Most common cause**: the SPA shell loaded but the bundle threw at import time, or the auth gate is stuck `isLoading`. The mount-time `checkAuth` always resolves `setIsLoading(false)` in its `finally` (`src/contexts/AuthContext.tsx:174-176`), so a hung loading state points to a thrown error **before** that effect ran — check the browser console for a bundle/import error.
+**Most common cause**: the SPA shell loaded but the bundle threw at import time, or the auth gate is stuck `isLoading`. The mount-time `checkAuth` always resolves `setIsLoading(false)` in its `finally` (`src/contexts/AuthContext.tsx:193-195`), so a hung loading state points to a thrown error **before** that effect ran — check the browser console for a bundle/import error.
 
 **Historical bundling cause**: a `forwardRef` error from React and recharts ending up in separate bundles produced a blank render — fixed by keeping them in the same bundle (commit `1e1bac0`, "fix: keep React and recharts in same bundle to fix forwardRef error").
 
 **Fix**: open DevTools console; if it is a chunk/`forwardRef` error, check the Vite manualChunks config; if the network shows the API base is wrong, verify `VITE_API_URL` (per env-vars fact digest, `.env.example:15`).
 
-**Files**: `src/contexts/AuthContext.tsx:121-180`; `src/services/api/client.ts:10`.
+**Files**: `src/contexts/AuthContext.tsx:124-199`; `src/services/api/client.ts:10`.
 
 ### CORS rejection
 
@@ -498,7 +509,7 @@ export function redactPHI(text: string): { text: string; firedPatterns: string[]
 }
 ```
 
-There is **no** `pdfRedaction.ts` — it (and `redactPatientBanner`) was deleted post-2026-06-01; do not look for it. The frontend loggers (`authLogger`/`apiLogger`) gate `debug`/`info` in prod and route through the sanitizer (`AuthContext.tsx:155-158`, `client.ts:129-136`).
+There is **no** `pdfRedaction.ts` — it (and `redactPatientBanner`) was deleted post-2026-06-01; do not look for it. The frontend loggers (`authLogger`/`apiLogger`) gate `debug`/`info` in prod and route through the sanitizer (`AuthContext.tsx:169-173`, `client.ts:161-168`).
 
 **Fix**: route the offending string through `redactPHI`/`stripPHIFromText` before logging; for AI calls, pass redacted text. Confirm no raw `console.log` of request bodies remains.
 
@@ -569,7 +580,7 @@ The guard reserves a fixed `$0.05` estimate before the call (`aiCostTracker.ts:6
 
 **Symptom**: an AI route returns **429** (not 503).
 
-**Root cause**: this is the separate `aiLimiter` **rate** limiter (request-count over a window), distinct from the dollar spend cap. The client retries 429 with exponential backoff (1s/2s/4s ±25% jitter, up to 3 times) honoring `Retry-After` (`client.ts:200, 291-301`).
+**Root cause**: this is the separate `aiLimiter` **rate** limiter (request-count over a window), distinct from the dollar spend cap. The client retries 429 with exponential backoff (1s/2s/4s ±25% jitter, up to 3 times) honoring `Retry-After` (`client.ts:250, 291-301`).
 
 **Distinguish 503 vs 429**: 503 = dollar budget exhausted (`aiSpendGuard`); 429 = too many requests too fast (`aiLimiter`). The 503 message references "budget"/"usage limit"; the 429 carries a `Retry-After`.
 

@@ -431,7 +431,7 @@ npx prisma migrate reset --force
 | To reset… | Do this |
 |---|---|
 | Local DB / schema | `cd backend && npx prisma migrate reset --force` |
-| Sessions (force re-login) | Restart backend; or delete cookie jar (`rm cookies.txt`) and re-login. Server-side: `POST /api/v1/auth/logout-all` (`backend/src/routes/authRoutes.ts:117`). |
+| Sessions (force re-login) | Restart backend; or delete cookie jar (`rm cookies.txt`) and re-login. Server-side: `POST /api/v1/auth/logout-all` (`backend/src/routes/authRoutes.ts:118`). |
 | A wedged `.env` | Re-copy `cp backend/.env.example backend/.env` and regenerate the 4 secrets ([§3](#3-environment-setup)). |
 | Prisma client out of sync | `cd backend && npx prisma generate`. |
 

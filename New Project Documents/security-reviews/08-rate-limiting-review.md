@@ -110,18 +110,18 @@ The rate-limiting subsystem is in good shape: all 8 limiters exist with unique s
 ### Limiter inventory (all 8 exist, unique prefixes)
 - [x] `standardLimiter` — `config.rateLimit.windowMs`/`maxRequests` (100/15min default), IP-keyed — `rateLimiter.ts:66-85`, defaults at `config/index.ts:150-153`.
 - [x] `authLimiter` — 20/15min — `rateLimiter.ts:88-102`.
-- [x] `strictAuthLimiter` — 5/15min, keyed `email:IP`, `skipSuccessfulRequests: true` — `rateLimiter.ts:105-131`.
-- [x] `uploadLimiter` — 20/hour — `rateLimiter.ts:134-148`.
-- [x] `sensitiveLimiter` — 10/hour, user-keyed w/ IP fallback — `rateLimiter.ts:151-174`.
-- [x] `aiLimiter` — 10/hour, user-keyed w/ /64 IP fallback — `rateLimiter.ts:177-203`.
-- [x] `providerAccessRequestLimiter` — 10/hour, user-keyed — `rateLimiter.ts:211-237`.
-- [x] `bulkOperationLimiter` — 30/hour — `rateLimiter.ts:240-254`.
+- [x] `strictAuthLimiter` — 5/15min, keyed `email:IP`, `skipSuccessfulRequests: true` — `rateLimiter.ts:105-164`.
+- [x] `uploadLimiter` — 20/hour — `rateLimiter.ts:167-181`.
+- [x] `sensitiveLimiter` — 10/hour, user-keyed w/ IP fallback — `rateLimiter.ts:184-207`.
+- [x] `aiLimiter` — 10/hour, user-keyed w/ /64 IP fallback — `rateLimiter.ts:210-236`.
+- [x] `providerAccessRequestLimiter` — 10/hour, user-keyed — `rateLimiter.ts:244-270`.
+- [x] `bulkOperationLimiter` — 30/hour — `rateLimiter.ts:273-287`.
 - [x] All 8 use a distinct `createRateLimitStore('<prefix>')` prefix (standard / auth / strict-auth / upload / sensitive / ai / provider-access-request / bulk) — verified no collisions, `rateLimiter.ts:67,89,106,135,152,178,212,241`.
 
 ### Auth endpoints
 - [x] `POST /auth/login` — `strictAuthLimiter` (5/15min) — `authRoutes.ts:48-53`.
 - [x] `authLimiter` registered globally on the auth router via `router.use(authLimiter)` — `authRoutes.ts:34` (covers `/register` etc.).
-- [x] `POST /auth/forgot-password`, `/reset-password`, `/resend-verification`, `/confirm-email-change`, `/change-email` — all `strictAuthLimiter` to prevent token brute-force/enumeration/email-bombing — `authRoutes.ts:79-92,71-76,96-101,133-139`.
+- [x] `POST /auth/forgot-password`, `/reset-password`, `/resend-verification`, `/confirm-email-change`, `/change-email` — all `strictAuthLimiter` to prevent token brute-force/enumeration/email-bombing — `authRoutes.ts:79-93,71-76,96-101,133-139`.
 
 ### Resource-intensive endpoints
 - [x] `router.use(uploadLimiter)` on all upload routes — `uploadRoutes.ts:27`.
@@ -143,7 +143,7 @@ The rate-limiting subsystem is in good shape: all 8 limiters exist with unique s
 
 ### Rate limit key
 - [x] Unauthenticated limiters key by IP via `ipKeyGenerator` wrapper, collapsing IPv6 to /64 (L-2) and avoiding `ERR_ERL_KEY_GEN_IPV6` — `rateLimiter.ts:14-21`.
-- [x] Authenticated cost/abuse limiters (`aiLimiter`, `sensitiveLimiter`, `providerAccessRequestLimiter`) key by `req.user.id` with IP fallback — `rateLimiter.ts:164-168,190-193,224-227`. All three sit behind `authenticate`/`requireBearerAuth`/`requireRole`, so the IP fallback is effectively unreachable in normal flow (answers prompt Q1).
+- [x] Authenticated cost/abuse limiters (`aiLimiter`, `sensitiveLimiter`, `providerAccessRequestLimiter`) key by `req.user.id` with IP fallback — `rateLimiter.ts:197-201,190-193,224-227`. All three sit behind `authenticate`/`requireBearerAuth`/`requireRole`, so the IP fallback is effectively unreachable in normal flow (answers prompt Q1).
 - [x] Login email is normalized (trim+lowercase) before keying to prevent budget multiplication (L-1) — `rateLimiter.ts:29-33,123`.
 - [x] `app.set('trust proxy', 1)` so `req.ip` reflects the real client behind Cloud Run's LB — `app.ts:120`.
 

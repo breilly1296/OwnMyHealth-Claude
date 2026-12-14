@@ -263,11 +263,26 @@ describe('LoginPage', () => {
   });
 
   describe('Loading State', () => {
-    it('should disable form inputs when loading', () => {
+    it('makes the inputs read-only, not disabled, while signing in', () => {
       render(<LoginPage {...defaultProps} isLoading={true} />);
 
-      expect(screen.getByLabelText(/email address/i)).toBeDisabled();
-      expect(screen.getByLabelText(/^password/i)).toBeDisabled();
+      // Disabling the focused input drops keyboard focus to the document;
+      // read-only keeps it where the user was.
+      const email = screen.getByLabelText(/email address/i);
+      const password = screen.getByLabelText(/^password/i);
+      expect(email).not.toBeDisabled();
+      expect(password).not.toBeDisabled();
+      expect(email).toHaveAttribute('readonly');
+      expect(password).toHaveAttribute('readonly');
+    });
+
+    it('ignores a second submit while one is in flight', () => {
+      render(<LoginPage {...defaultProps} isLoading={true} />);
+
+      fireEvent.change(screen.getByLabelText(/email address/i), { target: { value: 'a@b.co' } });
+      fireEvent.submit(screen.getByLabelText(/email address/i).closest('form')!);
+
+      expect(mockOnLogin).not.toHaveBeenCalled();
     });
 
     it('should disable submit button when loading', () => {
@@ -354,10 +369,125 @@ describe('LoginPage', () => {
       fireEvent.click(submitButton);
 
       await waitFor(() => {
-        // The email should be validated without the trim being passed
-        // but the actual value passed may or may not be trimmed
-        expect(mockOnLogin).toHaveBeenCalled();
+        expect(mockOnLogin).toHaveBeenCalledWith('test@example.com', 'password123');
       });
+    });
+  });
+
+  describe('Validation in a real browser flow', () => {
+    it('leaves validation to the page, not the browser', () => {
+      render(<LoginPage {...defaultProps} />);
+
+      // Without noValidate the browser's own bubbles pre-empt the submit and
+      // the inline messages below never run.
+      expect(screen.getByLabelText(/email address/i).closest('form')).toHaveAttribute('novalidate');
+    });
+
+    it('shows both problems inline, links them to the fields, and focuses the first', async () => {
+      const user = userEvent.setup();
+      render(<LoginPage {...defaultProps} />);
+
+      await user.click(screen.getByRole('button', { name: /sign in/i }));
+
+      const email = screen.getByLabelText(/email address/i);
+      const password = screen.getByLabelText(/^password/i);
+      expect(email).toHaveAttribute('aria-invalid', 'true');
+      expect(email).toHaveAccessibleDescription('Email is required');
+      expect(password).toHaveAttribute('aria-invalid', 'true');
+      expect(password).toHaveAccessibleDescription('Password is required');
+      expect(email).toHaveFocus();
+      expect(mockOnLogin).not.toHaveBeenCalled();
+    });
+
+    it('focuses the password when only the password is missing', async () => {
+      const user = userEvent.setup();
+      render(<LoginPage {...defaultProps} />);
+
+      await user.type(screen.getByLabelText(/email address/i), 'test@example.com');
+      await user.click(screen.getByRole('button', { name: /sign in/i }));
+
+      expect(screen.getByLabelText(/^password/i)).toHaveFocus();
+      expect(screen.getByLabelText(/email address/i)).not.toHaveAttribute('aria-invalid');
+    });
+  });
+
+  describe('After a failed sign-in', () => {
+    const fillAndSubmit = async () => {
+      const user = userEvent.setup();
+      await user.type(screen.getByLabelText(/email address/i), 'test@example.com');
+      await user.type(screen.getByLabelText(/^password/i), 'password123');
+      await user.click(screen.getByRole('button', { name: /sign in/i }));
+      return user;
+    };
+
+    it('keeps the email, clears the password and returns focus to it on wrong credentials', async () => {
+      mockOnLogin.mockRejectedValue({ status: 401, code: 'UNAUTHORIZED', message: 'Invalid email or password' });
+      render(<LoginPage {...defaultProps} />);
+
+      await fillAndSubmit();
+
+      const password = screen.getByLabelText(/^password/i);
+      await waitFor(() => expect(password).toHaveValue(''));
+      expect(screen.getByLabelText(/email address/i)).toHaveValue('test@example.com');
+      expect(password).toHaveFocus();
+    });
+
+    it('keeps a typed password when the failure was the network, not the credentials', async () => {
+      mockOnLogin.mockRejectedValue({ status: 0, code: 'NETWORK_ERROR', message: 'Unable to connect' });
+      render(<LoginPage {...defaultProps} />);
+
+      await fillAndSubmit();
+
+      await waitFor(() => expect(mockOnLogin).toHaveBeenCalled());
+      expect(screen.getByLabelText(/^password/i)).toHaveValue('password123');
+    });
+
+    it('offers to resend the verification email when the address is unverified', async () => {
+      mockOnLogin.mockRejectedValue({ status: 403, code: 'EMAIL_NOT_VERIFIED', message: 'Email not verified' });
+      const onResend = vi.fn().mockResolvedValue(undefined);
+      render(<LoginPage {...defaultProps} onResendVerification={onResend} />);
+
+      const user = await fillAndSubmit();
+      await user.click(await screen.findByRole('button', { name: /resend verification email/i }));
+
+      expect(onResend).toHaveBeenCalledWith('test@example.com');
+      expect(await screen.findByRole('status')).toHaveTextContent(/verification email sent to test@example\.com/i);
+    });
+
+    it('does not offer a resend for an ordinary wrong password', async () => {
+      mockOnLogin.mockRejectedValue({ status: 401, code: 'UNAUTHORIZED', message: 'Invalid email or password' });
+      render(<LoginPage {...defaultProps} onResendVerification={vi.fn()} />);
+
+      await fillAndSubmit();
+
+      await waitFor(() => expect(mockOnLogin).toHaveBeenCalled());
+      expect(screen.queryByRole('button', { name: /resend verification email/i })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Structure', () => {
+    it('has one page heading, and it is the sign-in heading', () => {
+      render(<LoginPage {...defaultProps} />);
+
+      const h1s = screen.getAllByRole('heading', { level: 1 });
+      expect(h1s).toHaveLength(1);
+      expect(h1s[0]).toHaveTextContent(/welcome back/i);
+    });
+
+    it('puts "Forgot password?" after the password field in tab order', () => {
+      render(<LoginPage {...defaultProps} onForgotPassword={vi.fn()} />);
+
+      const password = screen.getByLabelText(/^password/i);
+      const forgot = screen.getByRole('button', { name: /forgot password/i });
+      // Tab from email used to land on this link before the password field.
+      expect(password.compareDocumentPosition(forgot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('makes no compliance or "never shared" claims', () => {
+      render(<LoginPage {...defaultProps} />);
+
+      expect(screen.queryByText(/hipaa/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/never shared/i)).not.toBeInTheDocument();
     });
   });
 

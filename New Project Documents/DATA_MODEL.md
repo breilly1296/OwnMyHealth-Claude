@@ -727,7 +727,7 @@ shipped SELECT/INSERT/DELETE only. But **PostgreSQL applies UPDATE-policy checks
 the session row exactly that way:
 
 ```ts
-// Source: backend/src/services/authService.ts:729-735
+// Source: backend/src/services/authService.ts:733-739
 const locked = await tx.$queryRaw<...>`
   SELECT id, user_id AS "userId", expires_at AS "expiresAt"
   FROM sessions
@@ -761,11 +761,11 @@ role.
 | `audit_logs` | none | **No — intentional.** Audit rows are immutable by design |
 | `biomarker_history` | none | **Yes** — `tx.biomarkerHistory.updateMany` (`biomarkerConsolidation.ts:145`, history re-parenting) |
 | `goal_progress_history` | none | **Yes** — `tx.goalProgressHistory.update` (`goalValueBackfill.ts:127`, PHI re-encryption) |
-| `revoked_access_tokens` | none | **Yes** — written by `upsert`, whose conflict branch is an UPDATE (`authService.ts:378-382`) |
+| `revoked_access_tokens` | none | **Yes** — written by `upsert`, whose conflict branch is an UPDATE (`authService.ts:382-386`) |
 
 The last three are the same latent shape OF-22 had. All three run under a **user** RLS context, not
 admin (`withRLSTransaction(userId, …)` at `consolidateBiomarkerSeries.ts:103`,
-`backfillGoalValues.ts:113`; `withRLSContext(verifiedUserId, …)` at `authService.ts:377`), so
+`backfillGoalValues.ts:113`; `withRLSContext(verifiedUserId, …)` at `authService.ts:381`), so
 `is_admin_session()` does not rescue them — and with no UPDATE policy at all, nothing can. These are
 recorded as findings in [44-token-revocation-review](./security-reviews/44-token-revocation-review.md)
 and are **not yet confirmed to fail at runtime**; confirming them requires executing against the
@@ -808,7 +808,7 @@ Both wrappers run the callback inside a Prisma `$transaction` and issue `SELECT 
 | `backend/src/routes/providerRoutes.ts:194` | `withRLSContext(..., { isAdmin: true })` | `null` | Provider listing of consented patients |
 | `backend/src/services/userEncryption.ts:30,89` | `withRLSContext(null, …, { isAdmin: true })` | `null` | Per-user salt lookup/create (infra, not user-scoped) |
 | `backend/src/services/auditLog.ts:338,610,626` | `withRLSContext(null, …, { isAdmin: true })` | `null` | System audit insert + retention cleanup |
-| `backend/src/services/authService.ts:599,624,981,…` (27 sites) | mixed, mostly `{ isAdmin: true }` | `null` | Login/session/token lifecycle (no user RLS context yet) |
+| `backend/src/services/authService.ts:603,624,981,…` (27 sites) | mixed, mostly `{ isAdmin: true }` | `null` | Login/session/token lifecycle (no user RLS context yet) |
 | `backend/src/schedulers/emailScheduler.ts:193,246,293,378,402` | `withRLSContext(null, …, { isAdmin: true })` | `null` | At-most-once email claiming across instances |
 | `backend/src/maintenance/backfillGoalValues.ts:59` | `withRLSContext(null, …)` | `null` | Backfill job: list users (admin) then per-user re-encrypt |
 | `backend/src/maintenance/consolidateBiomarkerSeries.ts:49` | `withRLSContext(null, …)` | `null` | Series consolidation maintenance job |

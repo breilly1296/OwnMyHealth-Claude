@@ -49,8 +49,8 @@ Produce `New Project Documents/ERROR_RECOVERY.md` — the **every-error-code pla
 2. **HTTP status conventions** — 400 / 401 / 403 / 404 / 409 / 413 / 422 / 429 / 500 / 502 / 503 mapping. (There is NO 419 in this codebase — session/token expiry surfaces as 401 `TOKEN_EXPIRED`. Oversize uploads are 413 `FILE_TOO_LARGE`.)
 3. **Master error-code table** (see Required artifacts) — every `code` constant from all four sources.
 4. **Per-code deep dives** — H3 per code, grouped by family (auth/token, CSRF, validation, RBAC, rate limit — 8 distinct limiter codes, plan gating, AI/spend, FHIR/lab-sync, storage, system).
-5. **Frontend interpretation layer** — how `client.ts` (a fetch wrapper) maps codes via `ERROR_MESSAGES`, the one-shot 401 → `/auth/refresh` retry, the **429 retry-with-backoff** (`client.ts:200` `MAX_RETRY_429=3`; `:291-301` honors `Retry-After`, else exponential 1s/2s/4s + ±25% jitter before surfacing — note this is NOT a blanket "hard-logout on 429"; only a 429 on the `/auth/refresh` path forces hard-logout), and `isPlanLimitError()` upgrade-CTA handling.
-6. **Auth state decision tree** — 401 (`UNAUTHORIZED` / `TOKEN_EXPIRED` / `INVALID_TOKEN`) vs 403 (`FORBIDDEN`) flowchart (ASCII), including the auth-management-endpoint exemption (`isAuthMgmtEndpoint` = `/auth/refresh`, `/auth/logout`, `/auth/logout-all` — 3 endpoints — never trigger a refresh retry; `client.ts:269-272`).
+5. **Frontend interpretation layer** — how `client.ts` (a fetch wrapper) maps codes via `ERROR_MESSAGES`, the one-shot 401 → `/auth/refresh` retry, the **429 retry-with-backoff** (`client.ts:250` `MAX_RETRY_429=3`; `:291-301` honors `Retry-After`, else exponential 1s/2s/4s + ±25% jitter before surfacing — note this is NOT a blanket "hard-logout on 429"; only a 429 on the `/auth/refresh` path forces hard-logout), and `isPlanLimitError()` upgrade-CTA handling.
+6. **Auth state decision tree** — 401 (`UNAUTHORIZED` / `TOKEN_EXPIRED` / `INVALID_TOKEN`) vs 403 (`FORBIDDEN`) flowchart (ASCII), including the auth-management-endpoint exemption (`isAuthMgmtEndpoint` = `/auth/refresh`, `/auth/logout`, `/auth/logout-all` — 3 endpoints — never trigger a refresh retry; `client.ts:332-335`).
 7. **Recovery playbooks** — four full recipes: "user stuck with 401 loop", "AI endpoint returning 500 / 503 budget exhaustion", "upload 413 FILE_TOO_LARGE", "Quest FHIR lab sync failing (sync throws `ExternalServiceError` → 502 `EXTERNAL_SERVICE_ERROR`; `SYNC_FAILED` is audit-only; OAuth `error=connection_failed`)".
 8. **Logging + audit** — which errors must emit an audit log (e.g., failed login) and which are noise.
 9. **Known error drift** — error codes thrown in code but not documented here at first pass; a second pass closes them.
@@ -112,7 +112,7 @@ throw new UnauthorizedError('Authentication required');
 
 **Audit log**: yes — failed login emits `LOGIN_FAILED` via `auditService.logAuth('LOGIN_FAILED', ...)` at `authController.ts:289` (and `:347,:356`); `ACCOUNT_LOCKOUT` is audited at `:310,:334`.
 
-**Frontend handling**: `src/services/api/client.ts:308` (parse-error path) and `:327` (normal path) — the fetch wrapper detects `status === 401` (when `!isRetry && !isAuthMgmtEndpoint`) and calls `attemptTokenRefresh()`.
+**Frontend handling**: `src/services/api/client.ts:388` (parse-error path) and `:327` (normal path) — the fetch wrapper detects `status === 401` (when `!isRetry && !isAuthMgmtEndpoint`) and calls `attemptTokenRefresh()`.
 ```
 
 ### 401 vs 403 flowchart
@@ -140,7 +140,7 @@ Write three or four end-to-end playbooks, e.g.:
 
 #### Playbook: user stuck with `401` loop
 
-1. The fetch wrapper is one-shot by design (`client.ts:308,327` guard on `!isRetry && !isAuthMgmtEndpoint`); a true loop means the original request is re-issued without the retry flag — inspect callers.
+1. The fetch wrapper is one-shot by design (`client.ts:388,327` guard on `!isRetry && !isAuthMgmtEndpoint`); a true loop means the original request is re-issued without the retry flag — inspect callers.
 2. Check `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` rotation — if a deploy rotated secrets, all existing sessions are invalid and `/auth/refresh` will 401.
 3. Inspect access/refresh TTLs (`JWT_ACCESS_EXPIRES_SECONDS`, `JWT_REFRESH_EXPIRES_SECONDS` in `config/index.ts`).
 4. Forced resolution: revoke sessions server-side (DB-backed `Session` table) so the next refresh fails cleanly into hard-logout.
@@ -172,7 +172,7 @@ After writing the doc, self-answer each **using only the doc + siblings**:
 5. What header carries reset timing on a `429` (`standardHeaders: true`), and which of the 8 limiters set each distinct code?
 6. When an AI call hits the spend budget, what status + code is returned (503, not 429), and where (`aiSpendGuard.ts:54-67`, the `!admission.admitted` branch — not `:42`, the store-error log)?
 7. Which errors are audited, and where? (e.g., `LOGIN_FAILED` via `auditService.logAuth(...)` at `authController.ts:289,347,356`; `ACCOUNT_LOCKOUT` at `:310,334`)
-8. Does the frontend auto-refresh the access token on 401? Where, and what makes it one-shot? (`client.ts:308,327`, guarded by `!isRetry && !isAuthMgmtEndpoint`)
+8. Does the frontend auto-refresh the access token on 401? Where, and what makes it one-shot? (`client.ts:388,327`, guarded by `!isRetry && !isAuthMgmtEndpoint`)
 9. What's the recovery for `PHI_ENCRYPTION_KEY` rotation mid-session?
 10. What happens if a protected endpoint is hit with no/invalid auth? Status + code? (`auth.ts:83`)
 11. Which error surfaces when demo accounts try a blocked mutation — what code and status? (`demoProtection.ts` → `ForbiddenError` → 403 `FORBIDDEN`)

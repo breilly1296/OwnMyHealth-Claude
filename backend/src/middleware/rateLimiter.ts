@@ -130,6 +130,39 @@ export const strictAuthLimiter = rateLimit({
   ),
 });
 
+// Limiter for the endpoints that SEND AN EMAIL to an address the caller names
+// (/forgot-password, /resend-verification). They answer 200 whatever happens —
+// that is what keeps them from revealing whether an address is registered —
+// so the strict limiter above, which skips successful requests, never counted
+// a single hit on them: anyone could mail-bomb an address and keep
+// invalidating its owner's reset link, held back only by the 20-per-window
+// auth limiter. It also shared a bucket with failed sign-ins, so five mistyped
+// passwords locked the same person out of "Forgot password?". This one counts
+// every request and has its own bucket.
+export const emailActionLimiter = rateLimit({
+  store: createRateLimitStore('email-action'),
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: config.rateLimit.strictAuthMaxAttempts, // default 5 per window
+  message: {
+    success: false,
+    error: {
+      code: 'EMAIL_RATE_LIMIT_EXCEEDED',
+      message: 'Too many requests for this address. Please try again in 15 minutes.',
+    },
+  } as ApiResponse,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => {
+    const email = normalizeEmail(req.body?.email);
+    const ip = ipKey(req); // /64-normalized for IPv6 (L-2)
+    return `${email}:${ip}`;
+  },
+  // Log a HASHED email only — never the raw `email:IP` key (M-5).
+  handler: makeRateLimitHandler('email-action', (req) =>
+    normalizeEmail(req.body?.email),
+  ),
+});
+
 // Upload rate limiter for file uploads
 export const uploadLimiter = rateLimit({
   store: createRateLimitStore('upload'),

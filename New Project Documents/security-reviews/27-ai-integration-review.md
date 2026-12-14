@@ -108,7 +108,7 @@ not exploitable disclosure or auth-bypass paths.
 - [x] Output size capped — chat `MAX_OUTPUT_TOKENS=1000` (`aiChatController.ts:50`); guidance `max_tokens: 600` (`biomarkerRoutes.ts:247`); lab extraction 8192, SBC 16384, cost 4000 (`claudeExtraction.ts:159`, `sbcExtraction.ts:810`, `expenseController.ts:754`).
 
 ### 5. Rate Limiting & Cost Control
-- [x] `aiLimiter` on every AI route — `aiRoutes.ts:31`, `biomarkerRoutes.ts:135`, `expenseRoutes.ts:113`, `uploadRoutes.ts:81/103/134`, `insuranceRoutes.ts:124/137`; 10/hour, user-keyed with /64-IP fallback (`rateLimiter.ts:177-203`), Redis-or-memory store.
+- [x] `aiLimiter` on every AI route — `aiRoutes.ts:31`, `biomarkerRoutes.ts:135`, `expenseRoutes.ts:113`, `uploadRoutes.ts:81/103/134`, `insuranceRoutes.ts:124/137`; 10/hour, user-keyed with /64-IP fallback (`rateLimiter.ts:210-236`), Redis-or-memory store.
 - [x] Full guard stack present and ordered on all 8 AI mount points — `aiLimiter → aiSpendGuard → blockDemoAI → requirePlanLimit → validate` (`aiRoutes.ts:31-35`, `biomarkerRoutes.ts:135-139`, `expenseRoutes.ts:113-118`, `uploadRoutes.ts:81-88/103-107/134-139`, `insuranceRoutes.ts:122-126/135-139`).
 - [x] Per-user request caps via `requirePlanLimit` + `usageTracker.checkPlanLimit` against `plans.ts` — `planGating.ts:37-124`, `usageTracker.ts:156-209`; plan reads fresh from DB under RLS with `planExpiresAt` downgrade (`planGating.ts:66-75`).
 - [x] `trackAIUsage` called on EVERY successful Claude response — chat (`aiChatController.ts:308`), guidance (`biomarkerRoutes.ts:267`), cost (`expenseController.ts:779`), lab (`claudeExtraction.ts:177`), SBC (`sbcExtraction.ts:847`); all use `?? 0` for missing usage so cost tracking never silently skips.

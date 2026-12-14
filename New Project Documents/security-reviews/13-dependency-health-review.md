@@ -43,9 +43,9 @@ The single High is a **process/CI-gate** exposure, not a runtime-reachable PHI b
 
 ### F-2 — `pdf-lib` declared but has zero import sites (unused dependency) — **Low**
 - **Location:** `backend/package.json:41` (`"pdf-lib": "^1.17.1"`).
-- **Observation:** `pdf-lib` is still a runtime dependency, but it has **no import anywhere in backend source**. A Grep for `from 'pdf-lib'` / `require('pdf-lib')` across `backend/src/**/*.ts` returns no matches. Its former sole consumer (`pdfRedaction.ts` / `redactPatientBanner`) was deleted post-2026-06-01, as the prompt notes. The only non-lockfile reference repo-wide is a dead `manualChunks` branch in the *frontend* build config (`vite.config.ts:89`), which is harmless: the frontend never imports pdf-lib either, so that `id.includes('node_modules/pdf-lib/')` rule matches nothing.
+- **Observation:** `pdf-lib` is still a runtime dependency, but it has **no import anywhere in backend source**. A Grep for `from 'pdf-lib'` / `require('pdf-lib')` across `backend/src/**/*.ts` returns no matches. Its former sole consumer (`pdfRedaction.ts` / `redactPatientBanner`) was deleted post-2026-06-01, as the prompt notes. The only non-lockfile reference repo-wide is a dead `manualChunks` branch in the *frontend* build config (`vite.config.ts:83`), which is harmless: the frontend never imports pdf-lib either, so that `id.includes('node_modules/pdf-lib/')` rule matches nothing.
 - **Impact:** Dead dependency. Minor: enlarges the backend dependency tree / lockfile surface and `npm ci` install footprint, and is one more package to track for advisories with no offsetting value. No exploit path.
-- **Fix:** `cd backend && npm uninstall pdf-lib` (removes from `package.json` + lockfile). Optionally remove the now-dead `id.includes('node_modules/pdf-lib/')` line at `vite.config.ts:89` for tidiness.
+- **Fix:** `cd backend && npm uninstall pdf-lib` (removes from `package.json` + lockfile). Optionally remove the now-dead `id.includes('node_modules/pdf-lib/')` line at `vite.config.ts:83` for tidiness.
 - **Evidence:**
   ```jsonc
   // backend/package.json:41
@@ -104,7 +104,7 @@ The single High is a **process/CI-gate** exposure, not a runtime-reachable PHI b
 
 ## Unverifiable
 - **License compliance / no GPL in a commercial project** (checklist §6) — `npx license-checker` was not run (would require a network install of `license-checker` and is out of the "report findings only, don't mutate the tree" remit). No license metadata was inspected; cannot tick or fault it from source alone.
-- **Bundle-size impact / tree-shaking / duplicate dependencies** (checklist §7) — not measured. No build-size artifact or `vite build --report` output was generated this run. The `vite.config.ts:85-104` `manualChunks` strategy shows deliberate lazy-split chunking (pdf/ocr/charts), but actual bundle bytes and duplicate-dep analysis were not produced, so this is neither passed nor failed here.
+- **Bundle-size impact / tree-shaking / duplicate dependencies** (checklist §7) — not measured. No build-size artifact or `vite build --report` output was generated this run. The `vite.config.ts:83-83` `manualChunks` strategy shows deliberate lazy-split chunking (pdf/ocr/charts), but actual bundle bytes and duplicate-dep analysis were not produced, so this is neither passed nor failed here.
 - **"No manual edits to lockfiles"** (checklist §4) — both lockfiles are well-formed `lockfileVersion: 3` and the `rollup` override is correctly reflected, which is consistent with tool-generated lockfiles; but proving the *absence* of any hand edit would require a `git`-history diff / `npm ci` integrity re-resolve that wasn't run. Treated as not-fully-verified rather than passed.
 - **Open Dependabot PR triage** (checklist, Automated Updates) — the live GitHub PR list (e.g. the ~21–27 stale dep PRs referenced in project memory, including any `pdf-parse@2` trap PR to close) was not queried via `gh`; that is a GitHub-state check, not a source check, and outside this static review.
 

@@ -102,6 +102,7 @@ vi.mock('../services/auditLog.js', () => ({
 vi.mock('../middleware/rateLimiter.js', () => ({
   authLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   strictAuthLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
+  emailActionLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
 
 // Keep the REAL csrfProtection (exercised by the app.ts-parity suite below);

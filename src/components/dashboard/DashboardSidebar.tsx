@@ -5,6 +5,7 @@
  * Uses CollapsibleNavGroup for organized category navigation.
  */
 
+import { useEffect } from 'react';
 import { Heart, Zap, X, Shield, AlertCircle, TrendingUp, FileUp, Settings } from 'lucide-react';
 import CollapsibleNavGroup from './CollapsibleNavGroup';
 import CategoryTab from './CategoryTab';
@@ -126,13 +127,30 @@ export function DashboardSidebar({
   // scroll-lock. The hook owns all of those, so the panel only needs the dialog ref
   // + ARIA attributes below.
   const drawerRef = useFocusTrap<HTMLElement>(showMobileSidebar, onCloseMobileSidebar);
+  // The drawer exists only below the `lg` breakpoint. If the window is widened
+  // past it while the drawer is open, CSS hides the overlay but the focus trap
+  // and the body scroll lock would stay on — close it instead.
+  useEffect(() => {
+    if (!showMobileSidebar || typeof window.matchMedia !== 'function') return;
+    const wide = window.matchMedia('(min-width: 1024px)');
+    if (wide.matches) {
+      onCloseMobileSidebar();
+      return;
+    }
+    const onChange = (e: MediaQueryListEvent) => {
+      if (e.matches) onCloseMobileSidebar();
+    };
+    wide.addEventListener('change', onChange);
+    return () => wide.removeEventListener('change', onChange);
+  }, [showMobileSidebar, onCloseMobileSidebar]);
+
   const handleMobileCategorySelect = (category: string) => {
     onCategorySelect(category);
     onCloseMobileSidebar();
   };
 
   const renderNavigation = (onSelect: (category: string) => void) => (
-    <nav className="space-y-1">
+    <nav aria-label="Main" className="space-y-1">
       {navGroups.map((group) => {
         const groupCategories = categories.filter(cat => cat.group === group.id);
         return (
@@ -167,7 +185,7 @@ export function DashboardSidebar({
     <>
       {/* Mobile Sidebar Overlay */}
       {showMobileSidebar && (
-        <div className="fixed inset-0 z-50 md:hidden">
+        <div className="fixed inset-0 z-50 lg:hidden">
           {/* Backdrop */}
           <div
             className="absolute inset-0 bg-black/50 backdrop-blur-sm"
@@ -194,7 +212,7 @@ export function DashboardSidebar({
                 className="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                 aria-label="Close menu"
               >
-                <X className="w-5 h-5 text-slate-600 dark:text-slate-300" />
+                <X className="w-5 h-5 text-slate-600 dark:text-slate-300" aria-hidden="true" />
               </button>
             </div>
             <div className="p-4">
@@ -204,8 +222,9 @@ export function DashboardSidebar({
         </div>
       )}
 
-      {/* Desktop Sidebar - Hidden on Mobile */}
-      <aside className="hidden md:block w-72 bg-white/50 dark:bg-slate-900/50 backdrop-blur-sm border-r border-slate-200/60 dark:border-slate-700/60 h-[calc(100vh-4rem)] sticky top-16 overflow-y-auto sidebar-scroll">
+      {/* Desktop Sidebar — docked from `lg` (1024px) up. At 768px it used to
+          stay docked and take more than a third of the width. */}
+      <aside className="hidden lg:block w-72 bg-white/50 dark:bg-slate-900/50 backdrop-blur-sm border-r border-slate-200/60 dark:border-slate-700/60 h-[calc(100vh-4rem)] sticky top-16 overflow-y-auto sidebar-scroll">
         <div className="p-5 pb-8">
           {renderNavigation(onCategorySelect)}
 

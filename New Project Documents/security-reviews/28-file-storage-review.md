@@ -128,7 +128,7 @@ Overall the file-storage surface is in good shape: the signed-read-URL egress ve
 - [x] Export audit logged BEFORE streaming — `logExport(..., 'FILE_DOWNLOAD', ...)` at `fileController.ts:244-250`, before `getFileStream`.
 - [x] `getFile` no longer mints a `downloadUrl` — returns metadata only (`fileController.ts:138-196`); single egress is `/files/:id/download`.
 - [x] Stream errors handled without leaking internals — 502 JSON if headers unsent, else `res.end()` (`fileController.ts:281-300`); the error message is generic (`'Unable to read file from storage'`).
-- [x] Download endpoint rate-limited — `sensitiveLimiter` (10/hr, user-keyed) on `GET /files/:id/download` (`fileRoutes.ts:59-64`, `rateLimiter.ts:151-174`).
+- [x] Download endpoint rate-limited — `sensitiveLimiter` (10/hr, user-keyed) on `GET /files/:id/download` (`fileRoutes.ts:59-64`, `rateLimiter.ts:184-207`).
 
 ### 4. File Processing Security
 - [x] PDF parsing routed through `secureParsePdf` on both paths — `pdfTextExtraction.ts:46` (primary Claude path) and `pdfParser.ts:892,1344` (regex SBC/lab fallback); Grep confirms no bare `pdfParse(buffer)` bypass (the only `pdfParse` import is wrapped in `secureParsePdf`, `pdfTextExtraction.ts:18,46`).
@@ -162,8 +162,8 @@ Overall the file-storage surface is in good shape: the signed-read-URL egress ve
 - [x] No file enumeration — `id` is a UUID (`schema.prisma:151`, `validate(schemas.uuidParam)` on routes `fileRoutes.ts:53-70`); storage key uses random UUID, not sequential IDs.
 
 ### 8. Rate Limiting, Plan Gating & AI-Cost Control
-- [x] `uploadLimiter` (20/hr) on ALL upload routes via `router.use` — `uploadRoutes.ts:27` + limiter def `rateLimiter.ts:134-148`.
-- [x] `aiLimiter` (10/hr, user-keyed) stacked on lab-report, SBC, OCR — `uploadRoutes.ts:81,103,134`; def `rateLimiter.ts:177-203`.
+- [x] `uploadLimiter` (20/hr) on ALL upload routes via `router.use` — `uploadRoutes.ts:27` + limiter def `rateLimiter.ts:167-181`.
+- [x] `aiLimiter` (10/hr, user-keyed) stacked on lab-report, SBC, OCR — `uploadRoutes.ts:81,103,134`; def `rateLimiter.ts:210-236`.
 - [x] `aiSpendGuard` (dollar circuit breaker, reserve+settle, 503 fail-closed) on all three upload routes — `uploadRoutes.ts:82,104,135`; impl `aiSpendGuard.ts:28-78` (fails closed on store error and on budget reached).
 - [x] `sensitiveLimiter` (10/hr) on the download endpoint — `fileRoutes.ts:61`.
 - [x] `requirePlanLimit('pdfUploadsPerMonth')` on each upload; `requirePlanLimit('maxBiomarkers')` also on lab-report + OCR (M12) — `uploadRoutes.ts:84,88,106,137,139`; planGating fails CLOSED to FREE on DB error (`planGating.ts:76-88`) and enforces `planExpiresAt` downgrade (`:73-75`).

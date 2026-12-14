@@ -34,7 +34,7 @@ The audit subsystem is in strong shape. The service is a single, well-documented
   ```
 
 ### F-2 — Auth state-change events are best-effort, not fail-closed — **Low**
-- **Location:** `backend/src/services/auditLog.ts:504-512` (`logAuth`); call sites `backend/src/controllers/authController.ts:641` (`PASSWORD_CHANGE`), `:859/:876` (`PASSWORD_RESET_COMPLETE`), `:991` (`EMAIL_CHANGE_COMPLETE`)
+- **Location:** `backend/src/services/auditLog.ts:504-512` (`logAuth`); call sites `backend/src/controllers/authController.ts:657` (`PASSWORD_CHANGE`), `:859/:876` (`PASSWORD_RESET_COMPLETE`), `:991` (`EMAIL_CHANGE_COMPLETE`)
 - **Observation:** `logAuth()` never sets `failClosed`, so its underlying `log()` swallows a write failure (auditLog.ts:358-362 only re-throws when `failClosed` is set). For *read* and *login* events this best-effort posture is the documented, correct trade-off (a transient audit hiccup must not deny logins). But it also covers security-state mutations — password change, password-reset completion, email-change completion — which are credential/identity changes whose audit trail is exactly what an incident responder needs. If the audit write fails, these complete silently with no durable record.
 - **Impact:** A credential change could succeed while its audit row is lost (e.g. DB hiccup, encryption transient). Defense-in-depth gap, not directly exploitable; an attacker cannot force the audit write to fail on demand. The mutation itself is correctly performed; only the trail is at risk.
 - **Fix:** Add an optional `AuditOutcome`-style `failClosed` parameter to `logAuth` (the plumbing already exists for the value-bearing wrappers) and set it `true` for `PASSWORD_CHANGE`, `PASSWORD_RESET_COMPLETE`, and `EMAIL_CHANGE_COMPLETE`. Keep `LOGIN`/`LOGIN_FAILED`/`LOGOUT`/`PASSWORD_RESET_REQUEST` best-effort.
@@ -78,7 +78,7 @@ The audit subsystem is in strong shape. The service is a single, well-documented
 
 ### F-5 — Untyped metadata `[key: string]` index relies on developer discipline — **Info**
 - **Location:** `backend/src/services/auditLog.ts:35` (`AuditMetadata`), `:57` (`SystemAuditDetails`)
-- **Observation:** Both metadata interfaces end with an open index signature (`[key: string]: string | number | boolean | string[] | undefined`), so any field can be attached to an audit row's metadata. There is no allowlist or PHI/secret guard. The blast radius is contained because metadata is now encrypted at rest (`metadataEncrypted`, AES-256-GCM, system salt — auditLog.ts:301) and the admin view decrypts only for ADMIN sessions, so even an accidental PHI/secret in metadata is encrypted. Reviewed call sites already avoid raw secrets (e.g. `PASSWORD_RESET_REQUEST` logs `tokenGenerated: !!result.token`, not the token — authController.ts:814-817; file audits log the non-PHI storage key `file.filename`, not `originalFilename` — fileController.ts:249).
+- **Observation:** Both metadata interfaces end with an open index signature (`[key: string]: string | number | boolean | string[] | undefined`), so any field can be attached to an audit row's metadata. There is no allowlist or PHI/secret guard. The blast radius is contained because metadata is now encrypted at rest (`metadataEncrypted`, AES-256-GCM, system salt — auditLog.ts:301) and the admin view decrypts only for ADMIN sessions, so even an accidental PHI/secret in metadata is encrypted. Reviewed call sites already avoid raw secrets (e.g. `PASSWORD_RESET_REQUEST` logs `tokenGenerated: !!result.token`, not the token — authController.ts:834-837; file audits log the non-PHI storage key `file.filename`, not `originalFilename` — fileController.ts:249).
 - **Impact:** None observed. Latent risk that a future call site logs a secret/PHI into metadata; encryption-at-rest mitigates the at-rest exposure but not an authorized-admin-view exposure.
 - **Fix:** Optional hardening — narrow the metadata type to a closed union, or add a runtime denylist (`/token|secret|password|authorization/i`) before encryption. Not actionable as a finding.
 - **Evidence:**
@@ -135,7 +135,7 @@ The audit subsystem is in strong shape. The service is a single, well-documented
 
 ### 4. Sensitive Data in Logs
 - [x] PHI values encrypted before logging — `previousValue`/`newValue`/`metadata` all run through `encryptValue()` (AES-256-GCM, system salt) before the row write — `auditLog.ts:299-301`.
-- [x] No plaintext passwords in audit metadata — password-reset audit logs `tokenGenerated: !!result.token` boolean, not the token (`authController.ts:814-817`); password verification uses `verifyPassword` and the password is never threaded to audit metadata (`settingsController.ts:784,966`).
+- [x] No plaintext passwords in audit metadata — password-reset audit logs `tokenGenerated: !!result.token` boolean, not the token (`authController.ts:834-837`); password verification uses `verifyPassword` and the password is never threaded to audit metadata (`settingsController.ts:784,966`).
 - [x] No reset tokens / OAuth tokens in audit metadata — FHIR audits log `provider`/`operation`/`externalApiCall` only (`fhirController.ts:118-124`); OAuth tokens are encrypted into `LabConnection.*Encrypted`, not audited.
 - [x] Encryption failure re-throws instead of persisting a counterfeit `[ENCRYPTION_FAILED]` ciphertext (#28) — `auditLog.ts:252-262`.
 

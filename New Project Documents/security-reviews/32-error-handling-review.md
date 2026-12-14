@@ -95,11 +95,11 @@ The error pipeline is in strong shape. The central handler collapses all unmappe
 ### 5. Status code correctness
 - [x] 400 for invalid JSON (`SyntaxError`→`INVALID_JSON`, `errorHandler.ts:163-164`), bad Prisma refs (P2003/P2014→400, `:112-113`), generic Multer errors (`UPLOAD_ERROR`, `:173`).
 - [x] 401 for auth failures incl. `JsonWebTokenError`→`INVALID_TOKEN`, `TokenExpiredError`→`TOKEN_EXPIRED` — `errorHandler.ts:122-131,161-162`.
-- [x] 403 for authz failures and `PLAN_LIMIT_EXCEEDED` with `{ limit, current, feature, upgradeRequired }` extra fields — `insuranceController.ts:715-725`; the fields are non-sensitive usage counts, consumed by `client.ts:356-369`.
+- [x] 403 for authz failures and `PLAN_LIMIT_EXCEEDED` with `{ limit, current, feature, upgradeRequired }` extra fields — `insuranceController.ts:715-725`; the fields are non-sensitive usage counts, consumed by `client.ts:445-458`.
 - [x] 404 generic via Prisma P2025 (`:111`) and `NotFoundError`; the AI-guidance IDOR path returns 404 for both "not found" and "other user's resource" (`biomarkerRoutes.ts:186-191`) — no enumeration oracle.
 - [x] 409 for conflicts via P2002 (`:110`) / `ConflictError`.
 - [x] 413 for oversize uploads — `MulterError LIMIT_FILE_SIZE`→`FILE_TOO_LARGE` (`errorHandler.ts:170-171`), no longer an opaque 500.
-- [x] 422 is the real `ValidationError` status (`:69`); frontend treats 422 distinctly, returning the server message (`client.ts:100-101`).
+- [x] 422 is the real `ValidationError` status (`:69`); frontend treats 422 distinctly, returning the server message (`client.ts:132-133`).
 - [x] 429 handled by the rate limiters directly, not the error handler (`RateLimitError` exists but limiters respond) — consistent with `client.ts` 429 backoff path.
 - [x] 500 is generic — `GENERIC_ERROR_MESSAGE = 'An unexpected error occurred. Please try again later.'` (`errorHandler.ts:105`), codes `INTERNAL_ERROR`/`DATABASE_ERROR`.
 - [x] 502 `ExternalServiceError` (`:98-102`), 503 `ServiceUnavailableError` (`:86-90`); BAA-off AI path returns 503 inline (`aiChatController.ts:156`).
@@ -119,9 +119,9 @@ The error pipeline is in strong shape. The central handler collapses all unmappe
 - [x] Validation runs before the controller (the `validate(schema, source)` factory is middleware that replaces `req[source]` with parsed+sanitized output via `sanitizeString`/`sanitizeForPrompt`) — `validation.ts:190-221`, applied in route definitions (e.g. `biomarkerRoutes.ts:88,106`).
 
 ### 8. Timing attack defense
-- [x] Login message identical for unknown email vs wrong password — both return `'Invalid email or password'` (`authService.ts:1129,1159,1170`; controller `authController.ts:352,361`); `remainingAttempts` is deliberately NOT leaked to the client (`authController.ts:340-352`).
-- [x] Password comparison uses `bcrypt.compare` — `authService.ts:410`; unknown-email path runs `bcrypt.compare(password, TIMING_SAFE_DUMMY_HASH)` to equalize timing (`:1125`).
-- [x] Enumeration endpoints respond identically — `resendVerification` always returns the same generic 200 (`authController.ts:779-793`, L-17); `forgotPassword` (`:800+`) follows the same pattern.
+- [x] Login message identical for unknown email vs wrong password — both return `'Invalid email or password'` (`authService.ts:1156,1159,1170`; controller `authController.ts:352,361`); `remainingAttempts` is deliberately NOT leaked to the client (`authController.ts:340-352`).
+- [x] Password comparison uses `bcrypt.compare` — `authService.ts:414`; unknown-email path runs `bcrypt.compare(password, TIMING_SAFE_DUMMY_HASH)` to equalize timing (`:1125`).
+- [x] Enumeration endpoints respond identically — `resendVerification` always returns the same generic 200 (`authController.ts:799-813`, L-17); `forgotPassword` (`:800+`) follows the same pattern.
 
 ### 9. Error to logs
 - [x] Every 5xx logged at `error` level — `errorHandler.ts:190-192`.
@@ -131,11 +131,11 @@ The error pipeline is in strong shape. The central handler collapses all unmappe
 - [x] 401/403 logged with context for brute-force detection — `auditService.logAuth('LOGIN_FAILED'…)` records email + reason + IP (via `getClientIp`) — `authController.ts:347-351`.
 
 ### 10. Frontend consumption
-- [x] `client.ts` parses both string and object `error` shapes and normalizes to `ApiError { message, code?, status, planLimit? }` — `client.ts:341-352`; `getUserFriendlyMessage` echoes the server message only for 4xx, generic for 5xx (`:86-112`).
-- [x] 401 triggers `attemptTokenRefresh()` + one retry, then `onAuthFailureCallback`; `/auth/refresh`, `/auth/logout`, `/auth/logout-all` exempt from the retry loop — `client.ts:269-272,308-339`.
+- [x] `client.ts` parses both string and object `error` shapes and normalizes to `ApiError { message, code?, status, planLimit? }` — `client.ts:422-441`; `getUserFriendlyMessage` echoes the server message only for 4xx, generic for 5xx (`:86-112`).
+- [x] 401 triggers `attemptTokenRefresh()` + one retry, then `onAuthFailureCallback`; `/auth/refresh`, `/auth/logout`, `/auth/logout-all` exempt from the retry loop — `client.ts:332-335,308-339`.
 - [x] `PLAN_LIMIT_EXCEEDED` 403 special-cased via `isPlanLimitError` + `apiError.planLimit` — `client.ts:54-62,356-369`; doesn't fall through to the generic Forbidden toast.
-- [x] 429 retried with `Retry-After` / exponential backoff + ±25% jitter (`MAX_RETRY_429 = 3`), auth-mgmt endpoints exempt, `retryCount429` preserved across the 401-refresh retry so it can't amplify load — `client.ts:200-221,286-301,334`.
-- [x] Network errors (status 0 → `NETWORK_ERROR`) and timeouts (`AbortError` → 408 `TIMEOUT`) distinguished — `client.ts:378-394`.
+- [x] 429 retried with `Retry-After` / exponential backoff + ±25% jitter (`MAX_RETRY_429 = 3`), auth-mgmt endpoints exempt, `retryCount429` preserved across the 401-refresh retry so it can't amplify load — `client.ts:250-273,286-301,334`.
+- [x] Network errors (status 0 → `NETWORK_ERROR`) and timeouts (`AbortError` → 408 `TIMEOUT`) distinguished — `client.ts:467-483`.
 - [x] `ErrorBoundary` renders a fallback (incl. a dedicated stale-chunk "new version" screen) and shows error detail only when `NODE_ENV === 'development'` — `ErrorBoundary.tsx:111-141,161-179`.
 - [x] AI chat consumes `text/event-stream` via a fetch reader, distinguishing `content_block_delta`, `message_stop`, `{ type: 'error' }`, a silent mid-stream disconnect, timeout, and caller-cancel — `src/services/api/ai.ts:185-229`.
 

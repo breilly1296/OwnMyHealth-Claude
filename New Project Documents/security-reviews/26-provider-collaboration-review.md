@@ -135,7 +135,7 @@ Overall: this is the most thoroughly hardened domain in the codebase. App-layer 
 - [x] `@@unique([providerId, patientId])` enforced; request uses `upsert` on the compound key. Verified `schema.prisma:143` and `providerRoutes.ts:267-273`.
 - [x] `relationshipType` validated against the enum via Zod. Verified `validation.ts:487`.
 - [x] Patient email validated as email; message sanitized + capped at 500. Verified `validation.ts:438-442`.
-- [x] Rate limiting on request endpoint — `providerAccessRequestLimiter` 10/hour, user-keyed, Redis-capable. Verified `rateLimiter.ts:211-237` and mount at `providerRoutes.ts:173`.
+- [x] Rate limiting on request endpoint — `providerAccessRequestLimiter` 10/hour, user-keyed, Redis-capable. Verified `rateLimiter.ts:244-270` and mount at `providerRoutes.ts:173`.
 
 ### 7. Frontend Authorization
 - [x] `useRBAC` provides role checks (advisory; backend is the boundary). Verified `src/hooks/useRBAC.ts:34-47`.

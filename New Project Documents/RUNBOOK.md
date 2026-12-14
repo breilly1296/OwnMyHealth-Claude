@@ -838,7 +838,7 @@ Re-verify the [Acceptance questions](#acceptance-questions) quarterly per `_doc-
 9. **Post-deploy smoke test + endpoints?** `/health`, `/api/health/db`, `/api/v1/health` (the CI target) — [§14](#14-smoke-test-after-deploy).
 10. **Log filter for RLS-denied in last hour?** `resource.type="cloud_run_revision" jsonPayload.rls_denied=true` with `--freshness=1h` — [§9](#9-log-access--filtering).
 11. **Claude outage playbook + AI budget exhaustion?** Claude: check `ANTHROPIC_BAA_ACTIVE` + pinning gotcha, flip flag + `--to-latest`. Budget: 503 from `aiSpendGuard`; raise `AI_DAILY_BUDGET_USD`/`AI_USER_DAILY_BUDGET_USD` or suspend the abuser; clears at UTC rollover — [§13](#playbook-claude-api-outage--baa-misconfiguration).
-12. **Three in-process schedulers + cadence?** Session cleanup (10 min, `authService.ts:1407`), audit retention (24h, `auditLog.ts:582`), email engagement (hourly, `emailScheduler.ts:311`) — [§10](#10-schedulers).
+12. **Three in-process schedulers + cadence?** Session cleanup (10 min, `authService.ts:1440`), audit retention (24h, `auditLog.ts:582`), email engagement (hourly, `emailScheduler.ts:311`) — [§10](#10-schedulers).
 13. **How is the Cloud Scheduler endpoint authed + 404 behavior?** `X-Cleanup-Token` shared secret, constant-time compared; `404` when `AUDIT_CLEANUP_TOKEN` unset, `401` on bad token, `200 {deletedCount}` on success — [§11](#11-cloud-scheduler--internal-endpoint).
 14. **What does `REDIS_URL` change + fallback?** Switches all 8 limiters from per-instance MemoryStore to shared Memorystore; unset (or ioredis load failure) → MemoryStore fallback — [§12](#12-redis-rate-limit-store).
 
