@@ -44,7 +44,7 @@ Produce `New Project Documents/FINANCIAL_TRACKER.md` — the **unit-economics + 
 | `backend/src/config/plans.ts` | **In-code pricing tiers** (FREE $0, PRO $9.99/mo · $99/yr, TEAM $19.99/mo · $199/yr) and per-tier usage limits (AI chats/day, PDF uploads/month, etc.). Prices are display-only — no billing processor wired yet. Real input for the break-even table. |
 | `backend/src/services/usageTracker.ts` + `backend/src/middleware/planGating.ts` | Per-user usage counters enforced against `plans.ts` limits — maps tier → consumable resource caps that drive per-tier variable cost. |
 | `backend/src/services/claudeExtraction.ts`, `sbcExtraction.ts`, `controllers/expenseController.ts`, `controllers/aiChatController.ts` | Anthropic model name(s) + input/output size → unit cost per call. NOTE: two models in use — `claude-haiku-4-5-20251001` (biomarker guidance, doc extraction, AI chat) and `claude-sonnet-4-5-20250929` (SBC extraction, expense cost analysis). |
-| `backend/src/services/ocrService.ts` | Google Document AI processor — units metered per page (also has a Claude PDF-extraction path `processPDFWithClaude` at `ocrService.ts:205`, routed via `processDocument` and tagged `processorType: 'claude-api'` at `ocrService.ts:254`). **Document AI cost is NOT tracked**: `processDocument` makes the paid `client.processDocument` call with no `trackAIUsage`, so Document AI dollars never accrue against `AI_DAILY_BUDGET_USD` (see section 4). |
+| `backend/src/services/ocrService.ts` | Google Document AI processor — units metered per page (also has a Claude PDF-extraction path `processPDFWithClaude` at `ocrService.ts:205`, routed via `processDocument` and tagged `processorType: 'claude-api'` at `ocrService.ts:255`). **Document AI cost is NOT tracked**: `processDocument` makes the paid `client.processDocument` call with no `trackAIUsage`, so Document AI dollars never accrue against `AI_DAILY_BUDGET_USD` (see section 4). |
 | `backend/src/services/storageService.ts` | GCS read/write/storage metered unit. |
 | `backend/src/services/emailService.ts` | SendGrid tier. |
 | `backend/src/services/fhir/*` | Quest SMART-on-FHIR lab sync — external API calls (no in-repo dollar cost, but a future metered integration to flag). |
@@ -98,7 +98,7 @@ cost_per_user_per_month =
   + GCS_storage_per_user * cost_per_GB_month
 ```
 
-Use the actual per-token prices from `aiCostTracker.ts` `PRICING` (Haiku $0.80 in / $4.00 out, Sonnet $3.00 in / $15.00 out per 1M tokens) to compute `avg_cost_per_call` per endpoint, weighted by which model each endpoint uses.
+Use the actual per-token prices from `aiCostTracker.ts` `PRICING` (Haiku $1.00 in / $5.00 out, Sonnet $3.00 in / $15.00 out per 1M tokens) to compute `avg_cost_per_call` per endpoint, weighted by which model each endpoint uses.
 
 State each assumption explicitly (e.g., "assume 20 AI biomarker guidance calls/user/month; bounded by `aiLimiter` at 10/hour AND by the per-user `AI_USER_DAILY_BUDGET_USD` dollar cap").
 

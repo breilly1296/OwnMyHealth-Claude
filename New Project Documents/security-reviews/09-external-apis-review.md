@@ -17,13 +17,13 @@ No Critical or High findings. The external-API surface is well-hardened: a singl
 ## Findings
 
 ### F-1 — Google Document AI spend is untracked; the dollar circuit breaker bounds only Claude — **Medium**
-- **Location:** `backend/src/services/ocrService.ts:300` (the paid `client.processDocument` call); confirmed absence of accounting throughout `ocrService.ts` (no `trackAIUsage` / `admitAISpend` / `aiCostTracker` import anywhere in the file).
-- **Observation:** The OCR routes are gated by `aiSpendGuard` (`uploadRoutes.ts:82,104,135`), but that middleware only places/refunds a fixed `RESERVATION_USD = 0.05` Claude estimate (`aiCostTracker.ts:67`, `aiSpendGuard.ts:74-75`) and `trackAIUsage` only ever records token-priced Claude cost (`aiCostTracker.ts:302-304`, pricing table at `aiCostTracker.ts:33-36` covers only the two Claude models). Document AI's per-page billing from `processDocument` (`ocrService.ts:300`) is never recorded against `AI_DAILY_BUDGET_USD` / `AI_USER_DAILY_BUDGET_USD`. The scanned-PDF fallback (`ocrService.ts:421-426`) routes raw PDF bytes to the same untracked call.
+- **Location:** `backend/src/services/ocrService.ts:301` (the paid `client.processDocument` call); confirmed absence of accounting throughout `ocrService.ts` (no `trackAIUsage` / `admitAISpend` / `aiCostTracker` import anywhere in the file).
+- **Observation:** The OCR routes are gated by `aiSpendGuard` (`uploadRoutes.ts:82,104,135`), but that middleware only places/refunds a fixed `RESERVATION_USD = 0.05` Claude estimate (`aiCostTracker.ts:67`, `aiSpendGuard.ts:74-75`) and `trackAIUsage` only ever records token-priced Claude cost (`aiCostTracker.ts:302-304`, pricing table at `aiCostTracker.ts:33-36` covers only the two Claude models). Document AI's per-page billing from `processDocument` (`ocrService.ts:301`) is never recorded against `AI_DAILY_BUDGET_USD` / `AI_USER_DAILY_BUDGET_USD`. The scanned-PDF fallback (`ocrService.ts:422-427`) routes raw PDF bytes to the same untracked call.
 - **Impact:** The dollar spend cap — the documented backstop against "runaway billing from a buggy loop, compromised key, or abusive account" (`aiSpendGuard.ts:5-8`) — does not bound Google Document AI spend at all. The only bound on OCR volume is the count-based `pdfUploadsPerMonth` plan quota + `aiLimiter` rate limit (`uploadRoutes.ts:81,84`). A high-page-count abuse pattern within quota can still run up a Document AI bill the dollar cap is blind to.
 - **Fix:** Record Document AI cost after `processDocument` returns — derive an estimate from `document.pages.length` × a configured per-page price and call a cost-recording path (e.g. extend `aiCostTracker` with a non-Claude `recordExternalSpend(userId, costUsd)` and invoke it in `processImageWithDocumentAI` after line 300), or make `aiSpendGuard` reserve a page-aware Document-AI estimate for the OCR routes. At minimum, document that the dollar cap excludes Document AI (the prompt already flags this as a known gap — confirm it is an accepted product decision).
 - **Evidence:**
   ```ts
-  // ocrService.ts:300 — paid call, no cost accounting follows
+  // ocrService.ts:301 — paid call, no cost accounting follows
   const [result] = await client.processDocument(request, { timeout: 60_000 });
   ```
   (`Grep "trackAIUsage|admitAISpend|aiCostTracker"` in `ocrService.ts` → No matches.)
@@ -79,7 +79,7 @@ No Critical or High findings. The external-API surface is well-hardened: a singl
 - [x] All keys loaded from env — `ANTHROPIC_API_KEY` (`anthropicClient.ts:49`), `SENDGRID_API_KEY` (`config/index.ts:184`), GCP credentials (`ocrService.ts:91`, `storageService.ts:17`), Quest creds (`config/index.ts:241-257`).
 - [x] No keys hardcoded — secrets are all `process.env`/`config`-sourced; no literal key strings (greps for `new Anthropic(` show only the env-fed constructor at `anthropicClient.ts:54`).
 - [x] Keys not logged — Anthropic key never logged; SendGrid init logs only "client initialized" (`emailService.ts:64`); Document AI logs "with JSON credentials"/"with credentials file" but not the value (`ocrService.ts:96,105`).
-- [x] Keys redacted in error messages — Claude/SBC error handlers log `errorMessage` strings that are SDK messages, not the key (`claudeExtraction.ts:246-271`, `sbcExtraction.ts:997-1025`); 401 path maps to a generic message.
+- [x] Keys redacted in error messages — Claude/SBC error handlers log `errorMessage` strings that are SDK messages, not the key (`claudeExtraction.ts:262-287`, `sbcExtraction.ts:997-1025`); 401 path maps to a generic message.
 - [x] JWT/PHI/audit-salt secrets validated at startup (format + length + blocklist) — `config/index.ts:48-50`; BAA flags + GCS bucket validated at boot (`config/envSchema.ts:203-223`).
 
 ### 2. SSRF Prevention
@@ -91,13 +91,13 @@ No Critical or High findings. The external-API surface is well-hardened: a singl
 
 ### 3. Anthropic Claude API
 - [x] Key from `ANTHROPIC_API_KEY` — `anthropicClient.ts:49`.
-- [x] Single shared client (no copy-pasted singletons) — only one `new Anthropic(` in the repo at `anthropicClient.ts:54`; all 4 callers (`claudeExtraction.ts:17,115`, `sbcExtraction.ts:16,776`, `aiChatController.ts:33,231`, `expenseController.ts:34,748`) use `getAnthropicClient()`. Defaults 30s/2 retries (`anthropicClient.ts:24-25`); chat overrides 60s/1 retry via per-call opts (`aiChatController.ts:77,239`); `reset()` for rotation (`anthropicClient.ts:75-77`).
-- [x] BAA runtime gate enforced before any PHI — `claudeExtraction.ts:107-112`, `sbcExtraction.ts:768-773`, `expenseController.ts:680-688`, `aiChatController.ts:146-165`; boot hard-fail in prod when key set but flag unset (`config/envSchema.ts:203-223`).
-- [x] Error handling for timeouts/rate-limits/5xx — `claudeExtraction.ts:248-271`, `sbcExtraction.ts:999-1025`, `expenseController.ts:762-770`, `aiChatController.ts:330-362` (SSE error event, no crash).
-- [x] Cost tracking + reserve/settle spend cap — `trackAIUsage` at every call site (`claudeExtraction.ts:170`, `sbcExtraction.ts:847`, `aiChatController.ts:308`, `expenseController.ts:779`); `admitAISpend` reserve/settle (`aiSpendGuard.ts:37,74-75`, `aiCostTracker.ts:285`); `isAISpendExceeded` is gone (grep → No matches); 8 `aiSpendGuard` mounts across 5 route files (ai/biomarker/expense/insurance×2/upload×3).
-- [x] No PHI sent to Claude — local PDF text extraction then `redactPHI` before the prompt (`claudeExtraction.ts:118-161`, `sbcExtraction.ts:779-819`); raw PDF bytes never sent to Claude; scanned PDFs refused at the Claude layer (`claudeExtraction.ts:124-133`). Document body delimited as untrusted data (`validation.ts:117-139`).
-- [x] No PHI logged in prompts/responses — extraction logs lengths/firedPatterns/token counts only (`claudeExtraction.ts:138-142,186-191`); SBC logs `planType` enum, not `planName`/`insurerName` (`sbcExtraction.ts:927-947`); chat audit "never logs the user question or Claude's response" (`aiChatController.ts:316-329`).
-- [x] AI responses validated before storage/display — strict JSON parse with markdown-fence handling + shape/`isNaN` filters (`claudeExtraction.ts:194-235`, `sbcExtraction.ts:855-925`); response re-scrubbed via `stripPHIFromText` before persist + display (`expenseController.ts:776-777`); chat scrubs across SSE chunk boundaries + appends educational disclaimer (`aiChatController.ts:249-295`).
+- [x] Single shared client (no copy-pasted singletons) — only one `new Anthropic(` in the repo at `anthropicClient.ts:54`; all 4 callers (`claudeExtraction.ts:18,115`, `sbcExtraction.ts:16,776`, `aiChatController.ts:33,231`, `expenseController.ts:34,748`) use `getAnthropicClient()`. Defaults 30s/2 retries (`anthropicClient.ts:24-25`); chat overrides 60s/1 retry via per-call opts (`aiChatController.ts:77,239`); `reset()` for rotation (`anthropicClient.ts:75-77`).
+- [x] BAA runtime gate enforced before any PHI — `claudeExtraction.ts:110-115`, `sbcExtraction.ts:768-773`, `expenseController.ts:680-688`, `aiChatController.ts:146-165`; boot hard-fail in prod when key set but flag unset (`config/envSchema.ts:203-223`).
+- [x] Error handling for timeouts/rate-limits/5xx — `claudeExtraction.ts:264-287`, `sbcExtraction.ts:999-1025`, `expenseController.ts:762-770`, `aiChatController.ts:330-362` (SSE error event, no crash).
+- [x] Cost tracking + reserve/settle spend cap — `trackAIUsage` at every call site (`claudeExtraction.ts:177`, `sbcExtraction.ts:847`, `aiChatController.ts:308`, `expenseController.ts:779`); `admitAISpend` reserve/settle (`aiSpendGuard.ts:37,74-75`, `aiCostTracker.ts:285`); `isAISpendExceeded` is gone (grep → No matches); 8 `aiSpendGuard` mounts across 5 route files (ai/biomarker/expense/insurance×2/upload×3).
+- [x] No PHI sent to Claude — local PDF text extraction then `redactPHI` before the prompt (`claudeExtraction.ts:121-168`, `sbcExtraction.ts:779-819`); raw PDF bytes never sent to Claude; scanned PDFs refused at the Claude layer (`claudeExtraction.ts:127-136`). Document body delimited as untrusted data (`validation.ts:117-139`).
+- [x] No PHI logged in prompts/responses — extraction logs lengths/firedPatterns/token counts only (`claudeExtraction.ts:141-149,186-191`); SBC logs `planType` enum, not `planName`/`insurerName` (`sbcExtraction.ts:927-947`); chat audit "never logs the user question or Claude's response" (`aiChatController.ts:316-329`).
+- [x] AI responses validated before storage/display — strict JSON parse with markdown-fence handling + shape/`isNaN` filters (`claudeExtraction.ts:203-250`, `sbcExtraction.ts:855-925`); response re-scrubbed via `stripPHIFromText` before persist + display (`expenseController.ts:776-777`); chat scrubs across SSE chunk boundaries + appends educational disclaimer (`aiChatController.ts:249-295`).
 
 ### 4. Google Cloud Storage
 - [x] Credentials from `GOOGLE_APPLICATION_CREDENTIALS`, project from `GCP_PROJECT_ID` — `storageService.ts:16-18`.
@@ -108,12 +108,12 @@ No Critical or High findings. The external-API surface is well-hardened: a singl
 
 ### 5. Google Document AI (OCR)
 - [x] GCP creds secured — file path OR inline JSON parsed safely (`ocrService.ts:91-107`); processor/location/project from env (`ocrService.ts:116-120`, default location `'us'`).
-- [x] BAA gate refuses before any image/PDF bytes leave — `ocrService.ts:276-282`; boot hard-fail in prod when processor set but flag unset (`config/envSchema.ts:203-223`).
-- [x] Scope correct: images → Document AI; PDFs try Claude text-path first, scanned-PDF fallback to Document AI only when BAA active — `ocrService.ts:401-446`. Page-limit hard-reject re-thrown before any per-page OCR cost (L28) — `ocrService.ts:414-416`.
+- [x] BAA gate refuses before any image/PDF bytes leave — `ocrService.ts:277-283`; boot hard-fail in prod when processor set but flag unset (`config/envSchema.ts:203-223`).
+- [x] Scope correct: images → Document AI; PDFs try Claude text-path first, scanned-PDF fallback to Document AI only when BAA active — `ocrService.ts:402-447`. Page-limit hard-reject re-thrown before any per-page OCR cost (L28) — `ocrService.ts:415-417`.
 - [x] Document/extracted text not logged — logs lengths/page counts/confidence only; raw biomarker values suppressed (H-1) — `ocrService.ts:224-229,310-313,351-357`.
 - [x] OCR results validated — `validateBiomarkerValue` filters (`ocrService.ts:221-232,338-347`).
-- [x] Processing timeout 60s — `ocrService.ts:300`.
-- [x] Errors mapped to safe messages without crashing — DEADLINE_EXCEEDED/PERMISSION_DENIED/NOT_FOUND/INVALID_ARGUMENT (`ocrService.ts:451-484`).
+- [x] Processing timeout 60s — `ocrService.ts:301`.
+- [x] Errors mapped to safe messages without crashing — DEADLINE_EXCEEDED/PERMISSION_DENIED/NOT_FOUND/INVALID_ARGUMENT (`ocrService.ts:452-485`).
 
 ### 6. SendGrid Email Service
 - [x] Key from env; client lazy-loaded via dynamic import with a 10s timeout — `emailService.ts:56-71`.
@@ -136,15 +136,15 @@ No Critical or High findings. The external-API surface is well-hardened: a singl
 - [x] No PHI (observation values) logged during sync; synced values encrypted via the same per-user pipeline as manual entry — `labSyncService.ts:332,340-354,406-411` (logs unmapped LOINC codes, not values); FHIR-derived free text sanitized (`labSyncService.ts:526-528,559-566`).
 
 ### 8. Error Handling
-- [x] External errors don't crash the server — all provider calls wrapped (`claudeExtraction.ts:114-272`, `sbcExtraction.ts:775-1027`, `ocrService.ts:449-484`, `fhirController.ts:191-227`, `aiChatController.ts:330-363`).
-- [x] Timeouts on every external call — Claude 30s/2 (60s/1 chat), SendGrid 10s, Document AI 60s, FHIR 30s, SMART 15s (`anthropicClient.ts:24-25`, `aiChatController.ts:77`, `emailService.ts:63`, `ocrService.ts:300`, `fhirClient.ts:26,45-46`, `smartAuth.ts:85-95`).
+- [x] External errors don't crash the server — all provider calls wrapped (`claudeExtraction.ts:117-288`, `sbcExtraction.ts:775-1027`, `ocrService.ts:450-485`, `fhirController.ts:191-227`, `aiChatController.ts:330-363`).
+- [x] Timeouts on every external call — Claude 30s/2 (60s/1 chat), SendGrid 10s, Document AI 60s, FHIR 30s, SMART 15s (`anthropicClient.ts:24-25`, `aiChatController.ts:77`, `emailService.ts:63`, `ocrService.ts:301`, `fhirClient.ts:26,45-46`, `smartAuth.ts:85-95`).
 - [x] Retry/backoff where appropriate — Anthropic SDK `maxRetries` (`anthropicClient.ts:57`).
 - [x] Fallback when unavailable — email logs-only without key (`emailService.ts:312-319`); `anthropicClient.isEnabled()` for "feature unavailable" UI (`anthropicClient.ts:67-69`); FHIR feature 503 when unconfigured (`fhirController.ts:45-55`).
 
 ### 9. Response Validation
 - [x] Responses validated before use — Claude JSON parse + shape filters (above); FHIR `tokenSetFromResponse` requires `access_token` (`smartAuth.ts:279-291`); SMART discovery requires authorize+token endpoints (`smartAuth.ts:137-139`); FHIR bundle entries guarded (`fhirClient.ts:120-131`).
-- [x] JSON parse errors handled — try/catch around `JSON.parse` (`claudeExtraction.ts:213-221`, `sbcExtraction.ts:874-882`).
-- [x] Unexpected shapes don't crash — missing JSON → `InternalServerError`, not throw-on-undefined (`claudeExtraction.ts:204-210`); FHIR `valueQuantity` absence → skip (`labSyncService.ts:515`).
+- [x] JSON parse errors handled — try/catch around `JSON.parse` (`claudeExtraction.ts:222-231`, `sbcExtraction.ts:874-882`).
+- [x] Unexpected shapes don't crash — missing JSON → `InternalServerError`, not throw-on-undefined (`claudeExtraction.ts:213-219`); FHIR `valueQuantity` absence → skip (`labSyncService.ts:515`).
 
 ### 10. Secrets in URLs/Logs
 - [x] No API keys in query strings — provider keys travel in headers (Bearer/Basic), not URLs.
@@ -165,4 +165,4 @@ No Critical or High findings. The external-API surface is well-hardened: a singl
 - **Encryption-service correctness and `PHI_FIELDS` ↔ schema lockstep** — owned by `prompts/02-encryption.md` / `_phi-inventory.md`; this review confirmed only that FHIR OAuth tokens (`LabConnection.accessTokenEncrypted`/`refreshTokenEncrypted`) and the Claude cost-analysis response (`CostAnalysis.claudeResponseEncrypted`) are encrypted before write at their call sites.
 
 ## Prompt drift
-None material. The prompt's specific line-number anchors all resolved correctly (e.g. `ocrService.ts:300` paid call, `:414-416` page-limit re-throw, `:421-426` BAA fallback; `aiCostTracker.ts:67,285,302`; `aiSpendGuard.ts:24,37`). The "8 mount points across 5 route files" and "single `new Anthropic(`" claims are exact. `isAISpendExceeded` is confirmed deleted (grep → No matches), consistent with the prompt's instruction to flag any reference to it.
+None material. The prompt's specific line-number anchors all resolved correctly (e.g. `ocrService.ts:301` paid call, `:414-416` page-limit re-throw, `:421-426` BAA fallback; `aiCostTracker.ts:67,285,302`; `aiSpendGuard.ts:24,37`). The "8 mount points across 5 route files" and "single `new Anthropic(`" claims are exact. `isAISpendExceeded` is confirmed deleted (grep → No matches), consistent with the prompt's instruction to flag any reference to it.

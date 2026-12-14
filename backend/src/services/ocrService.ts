@@ -236,7 +236,8 @@ async function processPDFWithClaude(
 
   ocrLogger.info('Claude PDF extraction complete', {
     biomarkersFound: validatedBiomarkers.length,
-    labDate: claudeResult.labDate,
+    // The collection date is PHI; log only whether one was found.
+    hasLabDate: Boolean(claudeResult.labDate),
     labName: claudeResult.labName,
     processingTimeMs,
   });

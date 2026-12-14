@@ -116,7 +116,7 @@ Fixed infra is modest on Cloud Run + GCS + Cloud SQL. The variable risk is **AI 
 
 ### 2B. AI + OCR variable cost (the floor that scales with actives)
 
-Model pricing (brief, per Mtok in/out): **Haiku $0.80/$4.00**, **Sonnet $3.00/$15.00**. Routing: chat + lab-extraction on **Haiku**; SBC parsing + cost-analysis on **Sonnet**. Document AI OCR is **per-page** and must be dollar-tracked (P0-7).
+Model pricing (brief, per Mtok in/out): **Haiku $1.00/$5.00**, **Sonnet $3.00/$15.00**. Routing: chat + lab-extraction on **Haiku**; SBC parsing + cost-analysis on **Sonnet**. Document AI OCR is **per-page** and must be dollar-tracked (P0-7).
 
 **Illustrative per-active-paid-user monthly AI/OCR floor (estimate):**
 

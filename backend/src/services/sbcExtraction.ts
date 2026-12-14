@@ -12,7 +12,7 @@ import { AppError, InternalServerError, ValidationError } from '../middleware/er
 import { delimitDocumentForPrompt } from '../middleware/validation.js';
 import { trackAIUsage } from './aiCostTracker.js';
 import { extractTextFromPDF } from './pdfTextExtraction.js';
-import { redactPHI, stripPHIFromText } from '../utils/phiRedaction.js';
+import { redactPHI, stripPHIFromStrings } from '../utils/phiRedaction.js';
 import { getAnthropicClient } from './anthropicClient.js';
 import { config } from '../config/index.js';
 import {
@@ -836,12 +836,12 @@ export async function extractInsuranceFromSBC(
       throw new InternalServerError('Claude returned no text content');
     }
 
-    // Defense-in-depth: strip any PHI Claude may have echoed back (e.g., a
-    // subscriber name pulled from a vision-path page that slipped past the
-    // banner cover, or a member ID quoted in a warnings string). Matches
-    // the posture in claudeExtraction.ts. Applied before JSON parsing so
-    // parser sees only scrubbed text.
-    const responseText = stripPHIFromText(textContent.text);
+    // PHI Claude may have echoed back (a subscriber name, a member ID quoted
+    // in a warnings string) is stripped from the parsed strings below, not
+    // from this raw text: scrubbing the JSON text turned every 5-digit amount
+    // ("oopMaxFamily": 12000) into [ZIP_REDACTED], the parse failed, and the
+    // upload silently fell back to the regex parser.
+    const responseText = textContent.text;
     sbcLogger.info('Received Claude SBC response', {
       responseLength: responseText.length,
       processingTimeMs,
@@ -877,7 +877,7 @@ export async function extractInsuranceFromSBC(
 
     let result: ExtractedInsuranceData;
     try {
-      result = JSON.parse(jsonMatch[0]);
+      result = stripPHIFromStrings(JSON.parse(jsonMatch[0]) as ExtractedInsuranceData);
     } catch (parseError) {
       sbcLogger.error('Failed to parse Claude SBC JSON response', {
         parseError: parseError instanceof Error ? parseError.message : 'Unknown',

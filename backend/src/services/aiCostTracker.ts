@@ -32,7 +32,7 @@ const aiCostLogger = logger.createServiceLogger('AICost');
 
 // Token pricing (update when Anthropic changes pricing)
 const PRICING: Record<string, { input: number; output: number }> = {
-  'claude-haiku-4-5-20251001': { input: 0.80 / 1_000_000, output: 4.0 / 1_000_000 },
+  'claude-haiku-4-5-20251001': { input: 1.0 / 1_000_000, output: 5.0 / 1_000_000 },
   'claude-sonnet-4-5-20250929': { input: 3.0 / 1_000_000, output: 15.0 / 1_000_000 },
 };
 
@@ -309,6 +309,12 @@ export function assertModelPricing(models: readonly string[]): string[] {
   return [...new Set(models)].filter((m) => !(m in PRICING));
 }
 
+/** Cost of one call at list price. A model with no pricing row is costed at the Sonnet 4.5 rate. */
+export function estimateCostUsd(model: string, inputTokens: number, outputTokens: number): number {
+  const pricing = PRICING[model] || PRICING['claude-sonnet-4-5-20250929'];
+  return inputTokens * pricing.input + outputTokens * pricing.output;
+}
+
 export function trackAIUsage(record: AIUsageInput): void {
   // A successful, billed call means the provider is reachable — clear any
   // sticky billing/auth failure /health is reporting.
@@ -321,8 +327,7 @@ export function trackAIUsage(record: AIUsageInput): void {
       endpoint: record.endpoint,
     });
   }
-  const pricing = PRICING[record.model] || PRICING['claude-sonnet-4-5-20250929'];
-  const estimatedCostUsd = (record.inputTokens * pricing.input) + (record.outputTokens * pricing.output);
+  const estimatedCostUsd = estimateCostUsd(record.model, record.inputTokens, record.outputTokens);
 
   void getStore()
     .record(record.userId, estimatedCostUsd)

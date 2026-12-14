@@ -73,19 +73,19 @@ not exploitable disclosure or auth-bypass paths.
 - [x] `ANTHROPIC_API_KEY` loaded from env, not hardcoded — `config/index.ts:215` (`process.env.ANTHROPIC_API_KEY`), `anthropicClient.ts:49`.
 - [x] Key not empty-checked into a usable client; missing key throws rather than silently constructing — `anthropicClient.ts:49-52` (`if (!apiKey) throw InternalServerError`).
 - [x] Key never logged / never in error messages — the throw at `anthropicClient.ts:51` emits only the variable NAME, not the value; no `apiKey` interpolation in any logger call (verified across all callers).
-- [x] Lazy single-client init; all callers go through `getAnthropicClient()` — the only `new Anthropic(...)` in the tree is `anthropicClient.ts:54` (grep confirmed); callers: `aiChatController.ts:231`, `expenseController.ts:748`, `biomarkerRoutes.ts:244`, `claudeExtraction.ts:115`, `sbcExtraction.ts:776`.
+- [x] Lazy single-client init; all callers go through `getAnthropicClient()` — the only `new Anthropic(...)` in the tree is `anthropicClient.ts:54` (grep confirmed); callers: `aiChatController.ts:231`, `expenseController.ts:748`, `biomarkerRoutes.ts:244`, `claudeExtraction.ts:118`, `sbcExtraction.ts:776`.
 - [x] `reset()` invalidates the cached client on rotation — `anthropicClient.ts:75-77` (`client = null`).
 - [x] `isEnabled()` is a UX/feature-availability helper, NOT the BAA gate — `anthropicClient.ts:67-69`; the guidance route requires BOTH `isAnthropicEnabled()` AND `config.anthropic.baaActive` (`biomarkerRoutes.ts:150`), so an enabled key without a BAA is still refused.
 
 ### 2. PHI in AI Prompts
 - [x] Chat context is structured-fields-only, no identifiers — `healthContextService.ts:172-405` selects values/trends/counts; no name/DOB/phone/address/memberId/groupId/provider-name decrypt; the only decrypts are biomarker value (`:229`), expense cost/serviceType (`:296-298`), patientPaid (`:309`). Grep for `firstNameEncrypted|lastNameEncrypted|dateOfBirthEncrypted|memberIdEncrypted` in this file returns nothing.
 - [x] Serialized context is re-scrubbed with `stripPHIFromText` as defense-in-depth — `healthContextService.ts:591`.
-- [x] Lab/SBC extraction: PDF text extracted locally, `redactPHI` applied before the prompt — `claudeExtraction.ts:118-161`, `sbcExtraction.ts:779-819`; raw PDF bytes never sent (text-only path, no document/base64 block).
-- [x] Extraction prompt instructs Claude to preserve `[*_REDACTED]` tokens and never reconstruct identifiers — `claudeExtraction.ts:73-76`, `sbcExtraction.ts:819` ("Do not attempt to reconstruct them").
+- [x] Lab/SBC extraction: PDF text extracted locally, `redactPHI` applied before the prompt — `claudeExtraction.ts:121-168`, `sbcExtraction.ts:779-819`; raw PDF bytes never sent (text-only path, no document/base64 block).
+- [x] Extraction prompt instructs Claude to preserve `[*_REDACTED]` tokens and never reconstruct identifiers — `claudeExtraction.ts:74-77`, `sbcExtraction.ts:819` ("Do not attempt to reconstruct them").
 - [x] Cost-analysis prompt omits planName/insurerName by type, then whole prompt is `stripPHIFromText`'d before send — `expenseController.ts:904-912` (`PlanForAnalysis` excludes plan/insurer names), `:743` (`stripPHIFromText(rawPrompt)`).
 - [x] Biomarker-guidance prompt uses only name/value/unit/range/status/history, all sanitized — `biomarkerRoutes.ts:197-218` (`sanitizeForPrompt(name/unit)`).
 - [x] No encrypted blob is decrypted straight into a prompt without going through sanitize/redact — verified at all 5 call sites.
-- [x] AI responses re-scrubbed before display/storage, including across SSE chunk boundaries — chat `PHI_SCRUB_WINDOW=64` trailing buffer (`aiChatController.ts:63`, `:249-283`); guidance `stripPHIFromText` (`biomarkerRoutes.ts:257`); cost `stripPHIFromText` before both DB and client sinks (`expenseController.ts:776-777`); extractors strip response before JSON parse (`claudeExtraction.ts:185`, `sbcExtraction.ts:839`).
+- [x] AI responses re-scrubbed before display/storage, including across SSE chunk boundaries — chat `PHI_SCRUB_WINDOW=64` trailing buffer (`aiChatController.ts:63`, `:249-283`); guidance `stripPHIFromText` (`biomarkerRoutes.ts:257`); cost `stripPHIFromText` before both DB and client sinks (`expenseController.ts:776-777`); extractors strip response before JSON parse (`claudeExtraction.ts:192`, `sbcExtraction.ts:839`).
 - [x] Document uploads scrubbed before AI processing — extraction redacts text (above); document body wrapped/defanged via `delimitDocumentForPrompt` (`validation.ts:117-139`).
 
 ### 3. Prompt Injection Prevention
@@ -99,19 +99,19 @@ not exploitable disclosure or auth-bypass paths.
 - [x] AI responses not executed as code or DB queries — responses are rendered as markdown text (`renderMarkdown`) or JSON-parsed into validated/filtered structs; never `eval`'d or used in a query.
 
 ### 4. Response Handling
-- [x] Extraction responses validated/filtered before use — `claudeExtraction.ts:224-235` (filters non-numeric/empty biomarkers), `sbcExtraction.ts:885-925` (filters benefits, validates planType enum, clamps confidence).
+- [x] Extraction responses validated/filtered before use — `claudeExtraction.ts:234-250` (filters non-numeric/empty biomarkers), `sbcExtraction.ts:885-925` (filters benefits, validates planType enum, clamps confidence).
 - [x] Cost-analysis AI text encrypted before DB storage — `expenseController.ts:801` (`claudeResponseEncrypted: encryption.encrypt(...)`).
 - [x] Chat responses NOT persisted — `aiChatController.ts` only streams + audit-logs metadata; no DB write of the answer (grep confirms no `create`/`update` of response text).
 - [x] Educational-disclaimer ENFORCED server-side — `utils/aiDisclaimer.ts:12` (`AI_DISCLAIMER`), `:24` (`disclaimerToAppend`); chat appends a final SSE delta when missing (`aiChatController.ts:289-295`), guidance appends to the string (`biomarkerRoutes.ts:260-261`); UI also surfaces its own disclaimer (`BiomarkerAIGuidance.tsx:240`, `:252`) and renders the streamed text incl. the appended disclaimer (`HealthGuidePage.tsx` via `renderMarkdown`).
-- [x] Timeouts handled — shared default 30s/2 retries (`anthropicClient.ts:24-25`); chat overrides 60s/1 (`aiChatController.ts:77`); guidance/extractors surface a typed timeout message (`biomarkerRoutes.ts:298-306`, `claudeExtraction.ts:249-251`, `sbcExtraction.ts:1000-1002`, `expenseController.ts:763-765`).
-- [x] Malformed AI responses handled safely — JSON parse wrapped in try/catch with typed errors, no crash (`claudeExtraction.ts:204-221`, `sbcExtraction.ts:865-882`).
-- [x] Output size capped — chat `MAX_OUTPUT_TOKENS=1000` (`aiChatController.ts:50`); guidance `max_tokens: 600` (`biomarkerRoutes.ts:247`); lab extraction 8192, SBC 16384, cost 4000 (`claudeExtraction.ts:152`, `sbcExtraction.ts:810`, `expenseController.ts:754`).
+- [x] Timeouts handled — shared default 30s/2 retries (`anthropicClient.ts:24-25`); chat overrides 60s/1 (`aiChatController.ts:77`); guidance/extractors surface a typed timeout message (`biomarkerRoutes.ts:298-306`, `claudeExtraction.ts:265-267`, `sbcExtraction.ts:1000-1002`, `expenseController.ts:763-765`).
+- [x] Malformed AI responses handled safely — JSON parse wrapped in try/catch with typed errors, no crash (`claudeExtraction.ts:213-231`, `sbcExtraction.ts:865-882`).
+- [x] Output size capped — chat `MAX_OUTPUT_TOKENS=1000` (`aiChatController.ts:50`); guidance `max_tokens: 600` (`biomarkerRoutes.ts:247`); lab extraction 8192, SBC 16384, cost 4000 (`claudeExtraction.ts:159`, `sbcExtraction.ts:810`, `expenseController.ts:754`).
 
 ### 5. Rate Limiting & Cost Control
 - [x] `aiLimiter` on every AI route — `aiRoutes.ts:31`, `biomarkerRoutes.ts:135`, `expenseRoutes.ts:113`, `uploadRoutes.ts:81/103/134`, `insuranceRoutes.ts:124/137`; 10/hour, user-keyed with /64-IP fallback (`rateLimiter.ts:177-203`), Redis-or-memory store.
 - [x] Full guard stack present and ordered on all 8 AI mount points — `aiLimiter → aiSpendGuard → blockDemoAI → requirePlanLimit → validate` (`aiRoutes.ts:31-35`, `biomarkerRoutes.ts:135-139`, `expenseRoutes.ts:113-118`, `uploadRoutes.ts:81-88/103-107/134-139`, `insuranceRoutes.ts:122-126/135-139`).
 - [x] Per-user request caps via `requirePlanLimit` + `usageTracker.checkPlanLimit` against `plans.ts` — `planGating.ts:37-124`, `usageTracker.ts:156-209`; plan reads fresh from DB under RLS with `planExpiresAt` downgrade (`planGating.ts:66-75`).
-- [x] `trackAIUsage` called on EVERY successful Claude response — chat (`aiChatController.ts:308`), guidance (`biomarkerRoutes.ts:267`), cost (`expenseController.ts:779`), lab (`claudeExtraction.ts:170`), SBC (`sbcExtraction.ts:847`); all use `?? 0` for missing usage so cost tracking never silently skips.
+- [x] `trackAIUsage` called on EVERY successful Claude response — chat (`aiChatController.ts:308`), guidance (`biomarkerRoutes.ts:267`), cost (`expenseController.ts:779`), lab (`claudeExtraction.ts:177`), SBC (`sbcExtraction.ts:847`); all use `?? 0` for missing usage so cost tracking never silently skips.
 - [x] Dollar circuit-breaker: `aiSpendGuard` calls `admitAISpend` BEFORE the call and registers `settle()` on finish/close — `aiSpendGuard.ts:37`, `:74-75`; `RESERVATION_USD = 0.05` (`aiCostTracker.ts:67`); real cost added post-call by `trackAIUsage`.
 - [x] Fails closed with 503 on budget reached AND on shared-store error — `aiSpendGuard.ts:42-52` (Redis error → 503), `:54-68` (budget reached → 503); `0` disables a scope (`aiCostTracker.ts:130/134`, `:209/213`).
 - [x] Shared store implemented — `RedisSpendStore` with atomic `INCRBYFLOAT` selected when `REDIS_URL` set, else `InMemorySpendStore` (`aiCostTracker.ts:95`, `:172`, `:257-274`); N×budget per-instance caveat documented.
@@ -121,20 +121,20 @@ not exploitable disclosure or auth-bypass paths.
 - [x] `isAISpendExceeded` removed and replaced by reserve+check `admitAISpend` — grep returns no `isAISpendExceeded`; only `admitAISpend` (`aiCostTracker.ts:285`).
 
 ### 6. Availability & Graceful Degradation
-- [x] AI failure doesn't break core flows — extraction failure falls back (Claude→Document AI when BAA active, else clean 400) `ocrService.ts:401-445`; guidance/cost/chat return typed errors, not crashes.
-- [x] Timeouts on all Claude calls — see §4 (shared 30s default + per-call overrides); Document AI `timeout: 60_000` (`ocrService.ts:300`).
+- [x] AI failure doesn't break core flows — extraction failure falls back (Claude→Document AI when BAA active, else clean 400) `ocrService.ts:402-446`; guidance/cost/chat return typed errors, not crashes.
+- [x] Timeouts on all Claude calls — see §4 (shared 30s default + per-call overrides); Document AI `timeout: 60_000` (`ocrService.ts:301`).
 - [x] User informed when AI unavailable — 503 with explanatory message on BAA-off (`aiChatController.ts:156-164`, `biomarkerRoutes.ts:157-163`, `expenseController.ts:685-687`) and on budget reached (`aiSpendGuard.ts:60-67`); frontend renders the message and suppresses retry for terminal codes (`ai.ts:124-160`, `HealthGuidePage.tsx:30`).
 - [x] No blocking of critical paths on AI availability — biomarker CRUD, file storage, insurance plan CRUD all function without Claude; AI is additive.
 
 ### 7. Google Document AI (OCR)
 - [x] GCP credentials sourced from `GOOGLE_APPLICATION_CREDENTIALS` (file or inline JSON) — `ocrService.ts:91-107`; never logged.
-- [x] Image OCR gated by `GOOGLE_BAA_ACTIVE` / `config.gcp.documentAiBaaActive` — `ocrService.ts:276-282`; gate preserved inside `processImageWithDocumentAI` even when reached via the PDF fallback (`ocrService.ts:421-426`).
-- [x] OCR results validated before biomarker extraction — `ocrService.ts:338-347` (`validateBiomarkerValue` filter); raw value not logged (H-1, `:341-345`).
-- [x] Documents processed in memory — multer `memoryStorage()` (`uploadRoutes.ts:31`, `:48`; `insuranceRoutes.ts:39`); base64 from the in-memory buffer (`ocrService.ts:295`); no disk write.
-- [x] Document content not logged — only lengths/page counts/biomarker names logged (`ocrService.ts:310-313`, `:351-357`); SBC plan/insurer names excluded from logs (`sbcExtraction.ts:927-933`).
-- [x] OCR errors handled without crashing — typed mapping for DEADLINE/PERMISSION/NOT_FOUND/INVALID_ARGUMENT (`ocrService.ts:451-484`).
+- [x] Image OCR gated by `GOOGLE_BAA_ACTIVE` / `config.gcp.documentAiBaaActive` — `ocrService.ts:277-283`; gate preserved inside `processImageWithDocumentAI` even when reached via the PDF fallback (`ocrService.ts:422-427`).
+- [x] OCR results validated before biomarker extraction — `ocrService.ts:339-348` (`validateBiomarkerValue` filter); raw value not logged (H-1, `:341-345`).
+- [x] Documents processed in memory — multer `memoryStorage()` (`uploadRoutes.ts:31`, `:48`; `insuranceRoutes.ts:39`); base64 from the in-memory buffer (`ocrService.ts:296`); no disk write.
+- [x] Document content not logged — only lengths/page counts/biomarker names logged (`ocrService.ts:311-314`, `:351-357`); SBC plan/insurer names excluded from logs (`sbcExtraction.ts:927-933`).
+- [x] OCR errors handled without crashing — typed mapping for DEADLINE/PERMISSION/NOT_FOUND/INVALID_ARGUMENT (`ocrService.ts:452-485`).
 - [x] File-type validation before send — multer `fileFilter` (`uploadRoutes.ts:36-43`, `:53-68`) + `validateFile` MIME allowlist + size cap (`ocrService.ts:40-150`).
-- [x] Over-long PDF hard-rejects rather than degrading to per-page Document AI billing — `ocrService.ts:414` re-throws `PdfPageLimitError` (L28).
+- [x] Over-long PDF hard-rejects rather than degrading to per-page Document AI billing — `ocrService.ts:415` re-throws `PdfPageLimitError` (L28).
 - [x] `GCP_LOCATION` / `GCP_PROCESSOR_ID` actually read in the processor name — `ocrService.ts:115-121` (`GCP_LOCATION` default `'us'`, `GCP_PROCESSOR_ID` required at `:87`).
 
 ### 8. Audit Logging
@@ -143,10 +143,10 @@ not exploitable disclosure or auth-bypass paths.
 - [x] Blocked/failed chat calls audited — `CHAT_BLOCKED_NO_BAA` (`aiChatController.ts:153`), `CHAT_FAILED` (`:357`).
 - [x] Fail-closed PRE-FLIGHT `CHAT_INITIATED` audit before PHI leaves — `aiChatController.ts:212-218` (`failClosed: true`, before `flushHeaders`); `failClosed` re-throws on write failure (`auditLog.ts:355-362`).
 - [x] Chat attempts logged under SEPARATE `HealthGuideAttempt` so they don't consume quota (L-35) — `aiChatController.ts:48`, `:147-150`, `:213`, `:352-353`; successful `CHAT` stays on `HealthGuide` (`:320`). (NB: the biomarker-guidance path does NOT mirror this — see **F-1**.)
-- [x] Log captures user/op/timestamp/model/tokens/success — chat metadata (`aiChatController.ts:320-329`); `AICost` structured log carries model + token counts + `estimatedCostUsd` (`aiCostTracker.ts:315-322`).
+- [x] Log captures user/op/timestamp/model/tokens/success — chat metadata (`aiChatController.ts:320-329`); `AICost` structured log carries model + token counts + `estimatedCostUsd` (`aiCostTracker.ts:321-328`).
 - [x] AI prompts NOT logged — no controller logs the question; chat audit records only metadata + knowledge-doc IDs (`aiChatController.ts:316-329`).
 - [x] AI responses NOT logged in plaintext; cost-analysis stored encrypted — `expenseController.ts:801`; extraction logs only lengths, not response text.
-- [x] Cost per request tracked — `trackAIUsage` emits `estimatedCostUsd` (`aiCostTracker.ts:320`).
+- [x] Cost per request tracked — `trackAIUsage` emits `estimatedCostUsd` (`aiCostTracker.ts:326`).
 
 ### 9. HIPAA Compliance
 - [x] BAA is a runtime gate, not just docs — `config.anthropic.baaActive` from `ANTHROPIC_BAA_ACTIVE==='true'` (`config/index.ts:220`); re-checked at every Claude caller (chat `:146`, guidance `:150`, cost `:680`, lab `:107`, SBC `:768`).

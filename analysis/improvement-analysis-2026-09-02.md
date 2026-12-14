@@ -242,7 +242,7 @@ nor notifies. Closes the UX half of OF-42 and the app-side halves of D-2/D-6/D-1
 - **One place for AI models.** Two model ids are pinned across nine production sites in five files
   (`claude-haiku-4-5-20251001` for chat, guidance and lab extraction; `claude-sonnet-4-5-20250929` for
   SBC extraction and cost analysis). Both are priced today, but nothing *enforces* that:
-  `aiCostTracker.ts:324` silently costs any model it does not know at the sonnet-4-5 fallback rate,
+  `aiCostTracker.ts:314` silently costs any model it does not know at the sonnet-4-5 fallback rate,
   so the next pin drift mis-costs the budget without a log line. Put
   `config.ai.models.{chat, guidance, labExtraction, sbcExtraction, costAnalysis}` in one place, key the
   pricing table from the same constants, and assert at boot that every configured model has a price.

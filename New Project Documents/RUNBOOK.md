@@ -402,7 +402,7 @@ Prod + staging secrets live in **GCP Secret Manager** (staging variants use a `-
 | `PHI_ENCRYPTION_KEY` | `config/envSchema.ts:248-251`; `encryption.ts` (PHI cipher) | 64 hex chars, prod-validated (`:358-369`). **Load-bearing — see [§8.3](#83-rotating-phi_encryption_key-load-bearing).** |
 | `AUDIT_LOG_SALT` | `config/envSchema.ts:192-200` (audit-log PHI salt) | Min 16 chars; boot **hard-fails** if unset/short (`:284-293`). **Rotating destroys all historic audit-log decryptability — see [§8.4](#84-audit_log_salt--do-not-rotate-casually).** |
 | `ANTHROPIC_API_KEY` | `config/index.ts:155` | Optional; if set, prod also requires `ANTHROPIC_BAA_ACTIVE=true` (`:300-306`) or boot fails. |
-| `ANTHROPIC_BAA_ACTIVE` | `config/index.ts:159`; gate in `claudeExtraction.ts:106` | `"true"` asserts a signed BAA. Toggling it is the 2026-04-17 pinning-gotcha case. |
+| `ANTHROPIC_BAA_ACTIVE` | `config/index.ts:159`; gate in `claudeExtraction.ts:109` | `"true"` asserts a signed BAA. Toggling it is the 2026-04-17 pinning-gotcha case. |
 | `SENDGRID_API_KEY` | `config/index.ts:124` | Optional; absence disables email (warn at `:434`). |
 | `REDIS_URL` | `config/index.ts:100`; `rateLimitStore.ts:33` | Optional; enables shared rate-limit store — see [§12](#12-redis-rate-limit-store). |
 | `AUDIT_CLEANUP_TOKEN` | `config/index.ts:110`; `internalRoutes.ts:43` | Optional; enables Cloud Scheduler audit cleanup — see [§11](#11-cloud-scheduler--internal-endpoint). |
@@ -690,7 +690,7 @@ Confirm boot log `✓ Rate limiters using shared Redis store` (`rateLimitStore.t
 
 ### Playbook: Claude API outage / BAA misconfiguration
 
-**Symptoms**: AI features (biomarker guidance, SBC/lab extraction, cost analysis) fail. If `ANTHROPIC_BAA_ACTIVE` is not `"true"`, the runtime gate throws *before* any Claude call (`claudeExtraction.ts:106-110`).
+**Symptoms**: AI features (biomarker guidance, SBC/lab extraction, cost analysis) fail. If `ANTHROPIC_BAA_ACTIVE` is not `"true"`, the runtime gate throws *before* any Claude call (`claudeExtraction.ts:109-113`).
 
 **Diagnosis**:
 1. Confirm BAA flag: `gcloud run services describe ownmyhealth-backend … --format='value(spec.template.spec.containers[0].env)'` → look for `ANTHROPIC_BAA_ACTIVE=true`. Prod **won't boot** with `ANTHROPIC_API_KEY` set but flag false (`config/index.ts:271-276`).
@@ -760,7 +760,7 @@ Confirm boot log `✓ Rate limiters using shared Redis store` (`rateLimitStore.t
 2. Determine source: the prod morgan format strips query strings (`app.ts:231-244`) and `phiRedaction.ts` scrubs app text — a leak implies a code path that bypassed both.
 
 **Remediation (derived)**:
-1. Patch the offending logger call to route through `stripPHIFromText`/`redactPHI` (`phiRedaction.ts:86,97`) or remove the field.
+1. Patch the offending logger call to route through `stripPHIFromText`/`redactPHI` (`phiRedaction.ts:87,97`) or remove the field.
 2. Purge the affected Cloud Logging entries (Logs Router / log-based exclusion + delete) — a GCP-Console operation. TBD (external: log-purge is performed in GCP Console; capture the exact steps in HIPAA_CHECKLIST.md).
 3. Record an audit-log entry of the incident; assess breach-notification obligations per [`HIPAA_CHECKLIST.md`](./HIPAA_CHECKLIST.md).
 

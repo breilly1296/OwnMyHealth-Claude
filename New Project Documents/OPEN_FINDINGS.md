@@ -9,7 +9,7 @@
 
 | Field | Value |
 |---|---|
-| **Last updated** | 2026-09-01 (OF-32–OF-37 from the targeted prompt re-run; OF-38–OF-46 from the first browser QA pass, four fixed the same day) |
+| **Last updated** | 2026-12-13 (OF-47–OF-49 from the re-entry analysis, fixed the same day on this branch); before that 2026-09-01 (OF-32–OF-37 from the targeted prompt re-run; OF-38–OF-46 from the first browser QA pass, four fixed the same day) |
 | **Posture** | **Sandbox — no GCP** (see §Posture) |
 | **Code state** | `docs/prompt-library-and-doc-refresh-2026-08-01` @ `478b98b`. Last commit touching application code is `5e067db` (2026-07-14); everything since is docs/CI |
 | **Sources reconciled** | This ledger @ `2656a82`; founder posture decision (2026-07-14 session); repo re-verification 2026-07-14 (OF-01 blob presence via `git cat-file -e`, commits `8ec3989`/`0456c50`, migrations through `20260712`, PR #227 state). **2026-08-01**: full RLS policy inventory across all 34 migrations, `prompts/_drift-audit-2026-08-01.md`, and `security-reviews/44-token-revocation-review.md` **2026-09-01**: full policy × command matrix (all four commands, DROP-aware) across all 34 migrations, and the first review of `importObservations`; see `security-reviews/01-database-schema-review.md`, `41-fhir-lab-integration-review.md`, `42-ai-cost-control-review.md`. **2026-09-01 (b)**: `qa-reports/QA_REPORT_2026-09-01.md` (Claude-in-Chrome pass, 20 defects), each High+ claim re-verified against code and the backend log. |
@@ -74,6 +74,19 @@ Status values: **Open** · **In progress** (fix drafted/uncommitted) · **Accept
 
 
 ---
+
+### OF-47 — AI extraction redacted its own JSON: any 5-digit number became [ZIP_REDACTED] and the parse failed
+- **Class**: correctness / core flow · **Status**: **Fixed 2026-12-13** (on this branch — move to §Closed on merge) · **Found**: 2026-12-13 (re-entry analysis, N1)
+- **Fact (reproduced)**: `claudeExtraction.ts` and `sbcExtraction.ts` ran `stripPHIFromText` over Claude's raw JSON *before* `JSON.parse`. Its ZIP pattern turns `"oopMaxFamily": 12000` into `"oopMaxFamily": [ZIP_REDACTED]`, which does not parse. SBC uploads for most family plans (family out-of-pocket max ≥ $10,000) silently fell back to the regex `parseSBC`; a lab report with any 5-digit value (e.g. WBC 10500) failed extraction outright. No fixture contained a 5-digit number.
+- **Why High**: rubric — a core flow broken under normal ops, silently.
+- **Done 2026-12-13**: both services parse first, then scrub only the parsed strings (`stripPHIFromStrings`, `utils/phiRedaction.ts`). Tests: `claudeExtraction.test.ts` (5-digit value), `sbcExtraction.test.ts` (12000 / 24000 family maxima), `phiRedaction.test.ts` (numbers untouched, nested strings scrubbed) — the extraction tests fail against the old code.
+
+### OF-48 — AI-extracted lab results were dated the day of upload
+- **Class**: correctness / data integrity · **Status**: **Fixed 2026-12-13** (on this branch — move to §Closed on merge) · **Found**: 2026-12-13 (re-entry analysis, N2)
+- **Fact (traced)**: `redactPHI` replaces every MM/DD/YYYY date before the text reaches Claude, so the model never sees the collection date; the Claude path's `labDate` came only from the model, and the summary text it returns has no dates, so `labUploadController` fell back to `new Date()`. Every US-format report extracted by Claude was plotted on its upload day, corrupting trends.
+- **Why High**: core flow produces wrong data under normal ops.
+- **Done 2026-12-13**: the collection date is read locally from the unredacted text before redaction (`utils/labReportDate.ts` — labelled collected/received/reported dates only, never an unlabelled date, which is usually the DOB; built from parts, no timezone parsing). The model's date is kept only as a real YYYY-MM-DD when the report has no labelled date, and the prompt now tells it to omit rather than guess. The date is no longer logged (PHI); logs carry `labDateSource` / `hasLabDate`. Tests: `labReportDate.test.ts` (16), `claudeExtraction.test.ts` (3).
+- **Not changed**: `extractDateFromText` (Document AI path) still falls back to the first unlabelled date in the text, which can be a DOB — candidate follow-up: try `extractCollectionDate` first.
 
 ## Medium
 
@@ -322,6 +335,12 @@ Status values: **Open** · **In progress** (fix drafted/uncommitted) · **Accept
 
 ---
 
+### OF-49 — Haiku 4.5 spend costed at Haiku 3.5's price
+- **Class**: cost · **Status**: **Fixed 2026-12-13** (on this branch — move to §Closed on merge) · **Found**: 2026-12-13 (re-entry analysis, N3)
+- **Fact**: `aiCostTracker.ts` priced `claude-haiku-4-5-20251001` at $0.80 / $4 per million tokens; list price is $1 / $5. Haiku traffic (chat, guidance, lab extraction) was under-counted by 20% against the spend caps.
+- **Why Low**: the per-user `$5/day` cap still binds well before the under-count matters in the sandbox.
+- **Done 2026-12-13**: pricing corrected; the calculation is exported as `estimateCostUsd` and pinned by `aiCostTracker.pricing.test.ts`. `FINANCIAL_TRACKER.md` §3a's worked example and the figures derived from it are recomputed ($0.005 → $0.006 per Haiku call).
+
 ## Dormant — launch checklist (not current risks; reactivation severity in parentheses)
 
 These items were open operational risks under the deployed-on-GCP posture. Under the sandbox posture they have no exposure surface. **They reopen automatically at the listed severity on any global reactivation trigger** (§Posture). Platform-specific wording is generalized — the next deploy may not be GCP.
@@ -349,6 +368,19 @@ These items were open operational risks under the deployed-on-GCP posture. Under
 - **Aliases**: L-1 (KNOWN_ISSUES), scrutiny P0-5. `src/components/settings/PlanSection.tsx` toasts "not available yet"; no Stripe in deps. Harmful only when non-founder eyes see the app; the billing-or-remove-CTA decision (P0-5) can be made any time. Done when: live checkout + webhooks, **or** the CTA is removed.
 
 ---
+
+## Revision 2026-12-13 — findings from the re-entry analysis
+
+Three findings added (OF-47–OF-49), all fixed the same day on this branch. Source:
+the 2026-12-13 re-entry analysis (its N1–N3); OF-47 reproduced by running the
+redactor on a sample extraction response, OF-48 traced through `ocrService` →
+`labUploadController`.
+
+| ID | Title | Severity | Status |
+|---|---|---|---|
+| OF-47 | AI extraction redacted its own JSON; 5-digit numbers broke the parse | High | Fixed 2026-12-13 (branch) |
+| OF-48 | AI-extracted lab results dated the day of upload | High | Fixed 2026-12-13 (branch) |
+| OF-49 | Haiku 4.5 costed at Haiku 3.5's price | Low | Fixed 2026-12-13 (branch) |
 
 ## Revision 2026-09-01 (b) — findings from the first browser QA pass
 

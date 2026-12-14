@@ -176,7 +176,7 @@ Use these when the prompts contradict each other. Counts exclude `*.test.ts` unl
 | Prisma models | 19 | `backend/prisma/schema.prisma` |
 | Prisma migrations | **34** directories (newest `20260712_add_sessions_update_policy`) | `backend/prisma/migrations/` |
 | Encrypted PHI | `PHI_FIELDS` = 14 models / 39 fields, in lockstep with the schema's 39 `*Encrypted` columns | `backend/src/services/encryption.ts` |
-| Backend test files | **77** `*.test.ts` | `backend/src/` |
+| Backend test files | **78** `*.test.ts` | `backend/src/` |
 | Frontend test files | **41** | `src/` |
 | GitHub workflows | **5** — `ci.yml`, `deploy-staging.yml`, `deploy.yml`, `maintenance.yml`, `secret-history-scan.yml` | `.github/workflows/` |
 | CI jobs in `ci.yml` | **5** — `frontend`, `backend`, `security`, `rls`, `e2e` | `.github/workflows/ci.yml` |

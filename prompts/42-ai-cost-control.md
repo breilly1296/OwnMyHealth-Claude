@@ -136,12 +136,12 @@ response, or health values. The Anthropic key itself is owned by
 ## Checklist
 
 ### 1. Cost-accounting correctness (`trackAIUsage` on every metered call)
-- [ ] `trackAIUsage` is called on EVERY successful Claude response — confirm all five call sites fire it: chat (`aiChatController.ts:308`), biomarker guidance (`biomarkerRoutes.ts:267`), cost analysis (`expenseController.ts:779`), lab extraction (`claudeExtraction.ts:170`), SBC extraction (`sbcExtraction.ts:847`). A call site that skips it under-reports spend and lets the budget run hot.
+- [ ] `trackAIUsage` is called on EVERY successful Claude response — confirm all five call sites fire it: chat (`aiChatController.ts:308`), biomarker guidance (`biomarkerRoutes.ts:267`), cost analysis (`expenseController.ts:779`), lab extraction (`claudeExtraction.ts:177`), SBC extraction (`sbcExtraction.ts:847`). A call site that skips it under-reports spend and lets the budget run hot.
 - [ ] The token counts passed are the **actual** usage from the response (`response.usage.input_tokens` / `output_tokens`), not estimates — verify each call site reads `response.usage` (chat reads `finalMessage.usage`, `aiChatController.ts:298-299`).
 - [ ] Each call site passes the **real authenticated `userId`**, never a hardcoded `'system'` — the per-user budget and per-user log attribution depend on it (see the regression test `claudeExtraction.test.ts:184-193`).
 - [ ] `PRICING` rates match current Anthropic pricing for the models actually in use (`claude-haiku-4-5-20251001`, `claude-sonnet-4-5-20250929`, `aiCostTracker.ts:33-36`); stale rates make the budget a fiction.
 - [ ] The unknown-model fallback (`PRICING[record.model] || PRICING['claude-sonnet-4-5-20250929']`, `aiCostTracker.ts:303`) errs **expensive** (sonnet > haiku) so a model-id change never silently under-counts — confirm the fallback model is the most expensive in the table, not the cheapest.
-- [ ] `estimatedCostUsd` is logged with enough precision to be summable (`toFixed(6)`, `aiCostTracker.ts:320`) and emitted under the `AICost` service logger so spend can be aggregated downstream.
+- [ ] `estimatedCostUsd` is logged with enough precision to be summable (`toFixed(6)`, `aiCostTracker.ts:326`) and emitted under the `AICost` service logger so spend can be aggregated downstream.
 - [ ] `SpendStore.record()` increments BOTH the global total and the per-user entry (`InMemorySpendStore.record` `aiCostTracker.ts:151-155`; `RedisSpendStore.record` `aiCostTracker.ts:234-237`) — a path that updates only one breaks one of the two scopes. (The old `recordSpend`/`globalSpentUsd`/`userSpentUsd` symbols no longer exist.)
 
 ### 2. Spend-guard route coverage (GAP CLOSED — verify it stays closed)
@@ -187,7 +187,7 @@ response, or health values. The Anthropic key itself is owned by
 
 ### 7. Scope boundaries (owned elsewhere — verify the cross-link, don't re-audit)
 - [ ] BAA gating (`ANTHROPIC_BAA_ACTIVE`, the prod boot hard-exit at `config/envSchema.ts:203-223`, and the per-caller runtime refusal) is owned by [[27-ai-integration]] — this prompt does NOT re-audit it. Just confirm the spend guard runs independently of the BAA gate (a BAA-blocked call returns 503 before any spend, so it never reaches `trackAIUsage`).
-- [ ] PHI-in-prompt minimization and response scrubbing (`redactPHI`/`stripPHIFromText`) are owned by [[27-ai-integration]] and [[02-encryption]] — out of scope here except to confirm `aiCostTracker` itself logs no PHI (only `userId`, `endpoint`, `model`, token counts, `aiCostTracker.ts:315-322`).
+- [ ] PHI-in-prompt minimization and response scrubbing (`redactPHI`/`stripPHIFromText`) are owned by [[27-ai-integration]] and [[02-encryption]] — out of scope here except to confirm `aiCostTracker` itself logs no PHI (only `userId`, `endpoint`, `model`, token counts, `aiCostTracker.ts:321-328`).
 - [ ] L33 server-side disclaimer enforcement (`disclaimerToAppend()` in `utils/aiDisclaimer.ts`) is applied in BOTH Claude-spend call sites this file owns — `aiChatController.ts:289` and `biomarkerRoutes.ts:260` — so the educational disclaimer is enforced server-side, not just by the client. It is owned/deep-audited by [[27-ai-integration]]; here just confirm both spend-bearing AI responses still append it (a removed call would ship un-disclaimed AI guidance from a metered path).
 - [ ] The shared-client construction, timeouts, and key handling are owned by [[09-external-apis]] — confirm only that every metered path goes through `getAnthropicClient()` so no off-client call escapes `trackAIUsage`.
 

@@ -87,13 +87,13 @@ The historical runtime Critical, **C-8 (runtime BYPASSRLS)**, remains **RESOLVED
 - **Root cause**: the paid Document AI call has no `trackAIUsage` / Document-AI-specific cost tracking. The upload routes that reach it carry `aiSpendGuard`, but the guard only reserves/refunds the fixed `$0.05` Claude *estimate* (`backend/src/services/aiCostTracker.ts:67`) — the actual OCR cost is dropped.
 - **Evidence**:
   ```ts
-  // Source: backend/src/services/ocrService.ts:300 — the paid Document AI call;
+  // Source: backend/src/services/ocrService.ts:301 — the paid Document AI call;
   //   no trackAIUsage() and no Document-AI cost tracking anywhere for it.
   const [result] = await client.processDocument(request);
   ```
 - **Workaround / mitigation in place**: Document AI is still bounded by (1) the count-based `pdfUploadsPerMonth` plan quota on the upload routes (`backend/src/routes/uploadRoutes.ts:84,106,137`) and (2) the `aiLimiter` rate limiter — just not by dollars.
 - **Tracked in**: memory `ownmyhealth-2026-06-01-prompt-refresh.md` (AI-cost spend-gap theme) and the fact digest AI-cost section.
-- **Files**: `backend/src/services/ocrService.ts:300` (paid call), `:375` (`processDocument` wrapper), callers `backend/src/controllers/upload/labUploadController.ts:53,216`; guard mounts `backend/src/routes/uploadRoutes.ts:82,104,135`, `backend/src/routes/insuranceRoutes.ts:125,138`; reservation constant `backend/src/services/aiCostTracker.ts:67`.
+- **Files**: `backend/src/services/ocrService.ts:301` (paid call), `:375` (`processDocument` wrapper), callers `backend/src/controllers/upload/labUploadController.ts:53,216`; guard mounts `backend/src/routes/uploadRoutes.ts:82,104,135`, `backend/src/routes/insuranceRoutes.ts:125,138`; reservation constant `backend/src/services/aiCostTracker.ts:67`.
 
 ---
 

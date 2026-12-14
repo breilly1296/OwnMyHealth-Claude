@@ -46,14 +46,14 @@ The logging layer is in good shape. Backend redaction (`sanitizeData`/`sanitizeV
 
 ### F-3 — Invalid SBC benefit object logged unredacted at `warn` — **Low**
 - **Location:** `backend/src/services/sbcExtraction.ts:898`.
-- **Observation:** `sbcLogger.warn('Filtering invalid benefit', { benefit: b })` logs the full extracted benefit object. The key `benefit` is **not** in `SENSITIVE_FIELDS`, so `sanitizeData` recurses and emits the object's fields (`serviceName`, `serviceCategory`, copay/coinsurance values, etc.). This is a `warn`, so it **does** emit in production and staging. Contrast the parallel biomarker path one file over: `claudeExtraction.ts:231` uses the key `biomarker` — which **is** in `SENSITIVE_FIELDS` (`logger.ts:40`) — so that object is correctly collapsed to `[REDACTED]`. The two sibling paths are inconsistent.
+- **Observation:** `sbcLogger.warn('Filtering invalid benefit', { benefit: b })` logs the full extracted benefit object. The key `benefit` is **not** in `SENSITIVE_FIELDS`, so `sanitizeData` recurses and emits the object's fields (`serviceName`, `serviceCategory`, copay/coinsurance values, etc.). This is a `warn`, so it **does** emit in production and staging. Contrast the parallel biomarker path one file over: `claudeExtraction.ts:241` uses the key `biomarker` — which **is** in `SENSITIVE_FIELDS` (`logger.ts:40`) — so that object is correctly collapsed to `[REDACTED]`. The two sibling paths are inconsistent.
 - **Impact:** Insurance benefit structure (extracted from a user's uploaded SBC) is written to Cloud Logging unredacted. SBC benefit data is plan-structure metadata rather than core clinical PHI, but it is user-linked insurance detail derived from a document the user uploaded, so it should not ride into app logs. Low because the content is benefit metadata (and only the *invalid/filtered* subset), not member IDs or clinical values.
 - **Fix:** Either add `benefit` to `SENSITIVE_FIELDS`, or log only diagnostic fields (e.g. `{ hasServiceName: !!b.serviceName, hasCategory: !!b.serviceCategory }`) — matching the redacted-by-key approach used for `biomarker`.
 - **Evidence:**
   ```ts
   // sbcExtraction.ts:898 — full object, key 'benefit' is NOT in SENSITIVE_FIELDS
   sbcLogger.warn('Filtering invalid benefit', { benefit: b });
-  // vs claudeExtraction.ts:231 — key 'biomarker' IS in SENSITIVE_FIELDS → [REDACTED]
+  // vs claudeExtraction.ts:241 — key 'biomarker' IS in SENSITIVE_FIELDS → [REDACTED]
   extractionLogger.warn('Filtering invalid biomarker', { biomarker: b });
   ```
 
@@ -110,17 +110,17 @@ The logging layer is in good shape. Backend redaction (`sanitizeData`/`sanitizeV
 - [x] Production AND staging suppress `debug`/`info` via `useProductionLogging = config.isProduction || config.isStaging` — `logger.ts:18`, applied `:107`. `logger.auth(...)` additionally suppressed under `useProductionLogging` — `logger.ts:179`.
 - [x] No `process.env` dumps in any log path; no env-var bypass to re-enable debug — the gate keys on resolved `config.isProduction`/`isStaging` (`config/index.ts:80-80`), not a runtime-toggleable flag.
 - [x] No incoming-request / response-body logging middleware present — no morgan / pino-http / express-winston; Grep confirmed. `req.body` is read only by validation/route handlers, never logged.
-- [x] Claude API request payloads not logged: `claudeExtraction.ts:136-149` logs only lengths + `firedPatterns`; `expenseController.ts:764` and `biomarkerRoutes.ts:299,308` log only `error.message`; `aiChatController.ts:172,331` log `userId` + `error.message`. No prompt/response text logged.
+- [x] Claude API request payloads not logged: `claudeExtraction.ts:139-156` logs only lengths + `firedPatterns`; `expenseController.ts:764` and `biomarkerRoutes.ts:299,308` log only `error.message`; `aiChatController.ts:172,331` log `userId` + `error.message`. No prompt/response text logged.
 - [x] SendGrid: body never logged on the real send path; recipient masked via `maskEmail`, only template `subject` logged — `emailService.ts:349,356,359,44-51` (the dev `devBox` fallback exception is F-4).
 - [x] GCS: no signed URL is generated for PHI downloads (bytes proxied via `getFileStream`); logs carry only `storageKey`/bucket/size — `storageService.ts:73-91,108-112,126-146`.
 - [x] Document AI (OCR): no document bytes logged; only `errorMessage`, `biomarkerName` + validation reason (H-1 fix, value omitted) — `ocrService.ts:99,226-229,341-344,455-482`.
 - [x] Quest FHIR / SMART-on-FHIR: OAuth `access_token`/`refresh_token`/`code` and the `Authorization: Bearer` header are **not** logged. `smartAuth.revokeToken` logs only `status` / `err.message` (`smartAuth.ts:318,346,351`); `fhirClient.ts` builds the bearer header but has **zero** logger calls; `fhirController.ts:110` logs only truncated `err.message`, never the `code`.
 - [x] FHIR `urlSafety` SSRF guard / unmapped-LOINC logs carry operator signal (provider name, LOINC codes — standardized lab codes, not PHI) + `userId`, no clinical values — `labSyncService.ts:407-410`.
-- [x] `redactPHI`/`stripPHIFromText` applied before every Claude request with user/OCR text — `claudeExtraction.ts:136`, `sbcExtraction.ts:795`, `aiChatController.ts:264,277`, `expenseController.ts:743`, `healthContextService.ts:591`, `biomarkerRoutes.ts:257`.
-- [x] `firedPatterns` logged as diagnostics, pre-redaction `text` never logged — `claudeExtraction.ts:138-142` logs `firedPatterns` + lengths only; no caller logs the raw `text`.
-- [x] `redactPHI` applied to output too: `claudeExtraction.ts:185` / `sbcExtraction.ts:839` (`responseText`), `aiChatController.ts:264-282` (streaming deltas, cross-chunk buffer), `expenseController.ts:777` (`claudeResponse`).
-- [x] `PHI_PATTERNS` cover SSN, MRN (labeled), NPI, DEA, US phone, **email** (`[EMAIL_REDACTED]`), DOB (labeled/contextual/freestanding date), street address, ZIP (5/5+4 with reference-range lookahead), labeled patient name — `phiRedaction.ts:14-77`.
-- [x] Pattern ordering: labeled SSN→MRN→NPI→DEA run before generic Phone/Email, and labeled+contextual DOB run before the generic freestanding-date matcher — `phiRedaction.ts:17-57`.
+- [x] `redactPHI`/`stripPHIFromText` applied before every Claude request with user/OCR text — `claudeExtraction.ts:139`, `sbcExtraction.ts:795`, `aiChatController.ts:264,277`, `expenseController.ts:743`, `healthContextService.ts:591`, `biomarkerRoutes.ts:257`.
+- [x] `firedPatterns` logged as diagnostics, pre-redaction `text` never logged — `claudeExtraction.ts:141-149` logs `firedPatterns` + lengths only; no caller logs the raw `text`.
+- [x] `redactPHI` applied to output too: `claudeExtraction.ts:192` / `sbcExtraction.ts:839` (`responseText`), `aiChatController.ts:264-282` (streaming deltas, cross-chunk buffer), `expenseController.ts:777` (`claudeResponse`).
+- [x] `PHI_PATTERNS` cover SSN, MRN (labeled), NPI, DEA, US phone, **email** (`[EMAIL_REDACTED]`), DOB (labeled/contextual/freestanding date), street address, ZIP (5/5+4 with reference-range lookahead), labeled patient name — `phiRedaction.ts:15-78`.
+- [x] Pattern ordering: labeled SSN→MRN→NPI→DEA run before generic Phone/Email, and labeled+contextual DOB run before the generic freestanding-date matcher — `phiRedaction.ts:18-58`.
 - [x] No PDF-vision redaction helper remains: Grep `redactPatientBanner|pdfRedaction` over `backend/src/**/*.ts` → zero matches.
 - [x] No third-party APM without a BAA: Grep `sentry|datadog|honeybadger|newrelic` → zero matches anywhere in repo.
 - [x] Production emits single-line JSON with reserved fields; `data` runs through `sanitizeData` before merge; warn/error → `stderr`, debug/info → `stdout` — `logger.ts:113-131`. `SEVERITY_BY_LEVEL` maps to `DEBUG`/`INFO`/`WARNING`/`ERROR` (valid Cloud Logging vocabulary) — `logger.ts:90-95`.

@@ -194,4 +194,60 @@ describe('extractBiomarkersWithClaude (C-7)', () => {
       expect(usageArgs.endpoint).toBe('lab-extraction');
     });
   });
+  describe('response parsing and the report date', () => {
+    const respondWith = (payload: unknown) =>
+      mocks.messagesCreate.mockResolvedValue({ ...cannedClaudeResponse, content: [{ type: 'text', text: JSON.stringify(payload) }] });
+
+    it('parses 5-digit values (they used to be redacted as ZIP codes before parsing)', async () => {
+      mocks.extractTextFromPDF.mockResolvedValue(usableExtraction);
+      respondWith({ biomarkers: [{ name: 'WBC', value: 10500, unit: 'cells/uL' }], labName: 'Quest' });
+
+      const result = await extractBiomarkersWithClaude(Buffer.from('fake'), TEST_USER_ID);
+
+      expect(result.biomarkers).toEqual([{ name: 'WBC', value: 10500, unit: 'cells/uL' }]);
+    });
+
+    it("dates the result from the report's labelled collection date, which Claude never sees", async () => {
+      mocks.extractTextFromPDF.mockResolvedValue({
+        ...usableExtraction,
+        text: usableExtraction.text + '\nDOB: 02/03/1961\nCollected: 04/15/2026 09:12\nReported: 04/17/2026',
+      });
+      respondWith({ biomarkers: [{ name: 'Glucose', value: 95, unit: 'mg/dL' }] });
+
+      const result = await extractBiomarkersWithClaude(Buffer.from('fake'), TEST_USER_ID);
+
+      const promptText = mocks.messagesCreate.mock.calls[0][0].messages[0].content[0].text;
+      expect(promptText).not.toContain('04/15/2026');
+      expect(result.labDate).toBe('2026-04-15');
+    });
+
+    it("prefers the report's date over one the model supplies", async () => {
+      mocks.extractTextFromPDF.mockResolvedValue({ ...usableExtraction, text: usableExtraction.text + '\nDate Collected: 04/15/2026' });
+      respondWith({ biomarkers: [{ name: 'Glucose', value: 95, unit: 'mg/dL' }], labDate: '2026-01-01' });
+
+      const result = await extractBiomarkersWithClaude(Buffer.from('fake'), TEST_USER_ID);
+
+      expect(result.labDate).toBe('2026-04-15');
+    });
+
+    it('keeps a model date only when it is a real YYYY-MM-DD and the report has no labelled date', async () => {
+      mocks.extractTextFromPDF.mockResolvedValue(usableExtraction);
+
+      respondWith({ biomarkers: [{ name: 'Glucose', value: 95, unit: 'mg/dL' }], labDate: '2026-01-15' });
+      expect((await extractBiomarkersWithClaude(Buffer.from('fake'), TEST_USER_ID)).labDate).toBe('2026-01-15');
+
+      respondWith({ biomarkers: [{ name: 'Glucose', value: 95, unit: 'mg/dL' }], labDate: '[DATE_REDACTED]' });
+      expect((await extractBiomarkersWithClaude(Buffer.from('fake'), TEST_USER_ID)).labDate).toBeUndefined();
+    });
+
+    it('still scrubs PHI that the model echoes into a string field', async () => {
+      mocks.extractTextFromPDF.mockResolvedValue(usableExtraction);
+      respondWith({ biomarkers: [{ name: 'Glucose', value: 95, unit: 'mg/dL', referenceRange: 'see SSN 123-45-6789' }] });
+
+      const result = await extractBiomarkersWithClaude(Buffer.from('fake'), TEST_USER_ID);
+
+      expect(result.biomarkers[0].referenceRange).toContain('[SSN_REDACTED]');
+      expect(result.biomarkers[0].value).toBe(95);
+    });
+  });
 });

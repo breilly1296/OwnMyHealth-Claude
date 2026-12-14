@@ -11,7 +11,8 @@
 import { logger } from '../utils/logger.js';
 import { AppError, InternalServerError, ValidationError } from '../middleware/errorHandler.js';
 import { delimitDocumentForPrompt } from '../middleware/validation.js';
-import { redactPHI, stripPHIFromText } from '../utils/phiRedaction.js';
+import { redactPHI, stripPHIFromStrings } from '../utils/phiRedaction.js';
+import { extractCollectionDate, toIsoDateOnly } from '../utils/labReportDate.js';
 import { trackAIUsage } from './aiCostTracker.js';
 import { extractTextFromPDF } from './pdfTextExtraction.js';
 import { getAnthropicClient } from './anthropicClient.js';
@@ -73,7 +74,9 @@ IMPORTANT INSTRUCTIONS:
 5. Include the unit exactly as shown in the report
 6. Set isAbnormal to true if the value is flagged as High (H) or Low (L)
 7. Include referenceRange if available
-8. Extract the lab/collection date in ISO format (YYYY-MM-DD)
+8. Extract the lab/collection date in ISO format (YYYY-MM-DD) only if it is
+   printed in the text. Dates are usually redacted as [DATE_REDACTED]; if so,
+   or if no date is shown, omit labDate. Never guess a date.
 9. Extract the lab name (e.g., "Quest Diagnostics", "LabCorp")
 10. All patient identifiers have been redacted from the input. Do NOT attempt
     to infer, reconstruct, or include any patient name, DOB, MRN, address,
@@ -137,6 +140,10 @@ export async function extractBiomarkersWithClaude(
       );
     }
 
+    // The collection date is read here, from the unredacted text, because
+    // Stage B redacts every MM/DD/YYYY date and the model never sees it.
+    const collectionDate = extractCollectionDate(extracted.text);
+
     // Stage B — redact PHI from the extracted text before it goes anywhere.
     const { text: redactedText, firedPatterns } = redactPHI(extracted.text);
 
@@ -186,8 +193,10 @@ export async function extractBiomarkersWithClaude(
       throw new InternalServerError('Claude returned no text content');
     }
 
-    // Strip any PHI that Claude may have included in its response
-    const responseText = stripPHIFromText(textContent.text);
+    // Parse first, then scrub PHI from the parsed strings (below). Scrubbing
+    // the raw JSON text turned 5-digit values into [ZIP_REDACTED] and broke
+    // the parse.
+    const responseText = textContent.text;
     extractionLogger.info('Received Claude response', {
       responseLength: responseText.length,
       processingTimeMs,
@@ -216,7 +225,8 @@ export async function extractBiomarkersWithClaude(
 
     let result: ClaudeExtractionResult;
     try {
-      result = JSON.parse(jsonMatch[0]);
+      // Defense in depth: strip any PHI Claude may have echoed into a string.
+      result = stripPHIFromStrings(JSON.parse(jsonMatch[0]) as ClaudeExtractionResult);
     } catch (parseError) {
       extractionLogger.error('Failed to parse Claude JSON response', {
         parseError: parseError instanceof Error ? parseError.message : 'Unknown',
@@ -230,6 +240,11 @@ export async function extractBiomarkersWithClaude(
       result.biomarkers = [];
     }
 
+    // The report's own labelled date wins; the model's is kept only as a real
+    // YYYY-MM-DD (it can only have read one the redactor left, e.g. "Jan 15, 2026").
+    const modelDate = toIsoDateOnly(result.labDate);
+    result.labDate = collectionDate ?? modelDate;
+
     // Filter out any invalid biomarkers
     result.biomarkers = result.biomarkers.filter((b) => {
       if (!b.name || typeof b.value !== 'number' || isNaN(b.value)) {
@@ -241,7 +256,8 @@ export async function extractBiomarkersWithClaude(
 
     extractionLogger.info('Claude extraction complete', {
       biomarkersFound: result.biomarkers.length,
-      labDate: result.labDate,
+      // The date itself is PHI; log only where it came from.
+      labDateSource: collectionDate ? 'report' : modelDate ? 'model' : 'none',
       labName: result.labName,
       processingTimeMs,
     });

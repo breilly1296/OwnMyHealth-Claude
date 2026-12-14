@@ -118,7 +118,7 @@ Upload of a lab PDF / SBC returns 500 or "no biomarkers found"
             │                   regression history: pdf-parse must be v1.x
             │                   (commit 254e2ec / 154e52e)
             └── scanned/image ──▶ Document AI OCR (ocrService.processDocument
-                                  ocrService.ts:300); multi-line table parsing
+                                  ocrService.ts:301); multi-line table parsing
                                   fixed in commit f62796f / f0eff7a
 ```
 
@@ -485,7 +485,7 @@ gcloud logging read 'resource.type="cloud_run_revision" severity>=ERROR' --limit
 **Root cause / the canonical guard**: the **sole** redaction utility is `backend/src/utils/phiRedaction.ts`. It exports `stripPHIFromText` (`:86`) and `redactPHI` (`:97`); `redactPHI` returns both the scrubbed text and the list of pattern categories that fired, so you can log *that an SSN was stripped* without logging the SSN:
 
 ```ts
-// Source: backend/src/utils/phiRedaction.ts:97-109
+// Source: backend/src/utils/phiRedaction.ts:118-130
 export function redactPHI(text: string): { text: string; firedPatterns: string[] } {
   const firedPatterns: string[] = [];
   let result = text;
@@ -502,7 +502,7 @@ There is **no** `pdfRedaction.ts` — it (and `redactPatientBanner`) was deleted
 
 **Fix**: route the offending string through `redactPHI`/`stripPHIFromText` before logging; for AI calls, pass redacted text. Confirm no raw `console.log` of request bodies remains.
 
-**Files**: `backend/src/utils/phiRedaction.ts:86-110`.
+**Files**: `backend/src/utils/phiRedaction.ts:87-131`.
 
 **Cross-link**: [`PHI_TAXONOMY.md`](./PHI_TAXONOMY.md) (doc pending — see prompt `./21-phi-taxonomy.md` if not produced this run).
 
@@ -517,10 +517,10 @@ There is **no** `pdfRedaction.ts` — it (and `redactPatientBanner`) was deleted
 | Path | Service | Known regression / fix |
 |---|---|---|
 | Digital PDF text | `pdfParser.ts` (pdf-parse) | pdf-parse **must be v1.x** with the correct import path — commits `254e2ec`, `154e52e` (and the `pdf-parse-v2` Dependabot trap is held closed per project memory). |
-| Scanned / image PDF | Document AI OCR, `ocrService.processDocument` (`ocrService.ts:300`) | Multi-line table extraction fixed in `f62796f` / `f0eff7a`; newline-spanning extraction in `56fd294`. |
-| Claude structured extraction | `claudeExtraction.ts:150`, `sbcExtraction.ts:808` | `max_tokens` capped to a valid limit (`e029127`); use of extracted `labDate` for the measurement date (`36b7306`). |
+| Scanned / image PDF | Document AI OCR, `ocrService.processDocument` (`ocrService.ts:301`) | Multi-line table extraction fixed in `f62796f` / `f0eff7a`; newline-spanning extraction in `56fd294`. |
+| Claude structured extraction | `claudeExtraction.ts:157`, `sbcExtraction.ts:808` | `max_tokens` capped to a valid limit (`e029127`); use of extracted `labDate` for the measurement date (`36b7306`). |
 
-**Document AI dollar cost is NOT metered**: `ocrService.processDocument` (`ocrService.ts:300`) has **no** `trackAIUsage` call — Document AI spend does **not** accrue against `AI_DAILY_BUDGET_USD`. OCR is bounded only by the `pdfUploadsPerMonth` plan quota and the `aiLimiter` rate limit, not by dollars (per AI-cost fact digest). So a flood of OCR uploads will **not** trip the spend cap — if you expected a 503 and got 429/403 instead, this is why.
+**Document AI dollar cost is NOT metered**: `ocrService.processDocument` (`ocrService.ts:301`) has **no** `trackAIUsage` call — Document AI spend does **not** accrue against `AI_DAILY_BUDGET_USD`. OCR is bounded only by the `pdfUploadsPerMonth` plan quota and the `aiLimiter` rate limit, not by dollars (per AI-cost fact digest). So a flood of OCR uploads will **not** trip the spend cap — if you expected a 503 and got 429/403 instead, this is why.
 
 **Biomarkers vanish after extraction**: a separate historical bug where pagination dropped freshly-added rows — fixed in commit `080ad8e` ("fix: prevent biomarkers from disappearing due to pagination"). The lab upload modal is also kept open after extraction to show results (`45cef63`).
 
@@ -695,7 +695,7 @@ echo "$VITE_API_URL"
 
 > **These entries are a historical record of the 2026-06-16 generation run (HEAD `fb2cd32`), not a description of the current repo.** They were written to log where the *generating prompt* disagreed with the code at that time. Several cite counts that have since moved — as of the 2026-08-01 refresh the live figures are **34 migrations**, **66 backend / 33 frontend / 6 e2e tests**, **75 `.tsx` across 15 dirs**, **19 API modules**, **5 workflows**. Where an entry below conflicts with the body of this document, **the body is current and this log is not**. The prompt-side corrections were applied in `prompts/_drift-audit-2026-08-01.md`.
 
-- `./18-troubleshooting-doc.md` (line 44) cites `phiRedaction.ts` exports as `stripPHIFromText :86` and `redactPHI :97` — **confirmed exact** at `backend/src/utils/phiRedaction.ts:86,97`. No drift.
+- `./18-troubleshooting-doc.md` (line 44) cites `phiRedaction.ts` exports as `stripPHIFromText :86` and `redactPHI :97` — **confirmed exact** at `backend/src/utils/phiRedaction.ts:87,97`. No drift.
 - `./18-troubleshooting-doc.md` (line 60) cites `isAccessTokenStale` enforcement at `backend/src/middleware/auth.ts:106-108` — **confirmed exact**. No drift.
 - `./18-troubleshooting-doc.md` (line 62) cites `assertRLSForced()` "runs at startup in `database.ts:270` (called :193)". The call site `:193` is **confirmed exact** (`await assertRLSForced();` at `database.ts:193`); the function definition begins at `database.ts:270` (`async function assertRLSForced()`), also **confirmed**. No drift.
 - `./18-troubleshooting-doc.md` (line 63) cites the Dockerfile `CMD` at `backend/Dockerfile:86,93`. The explanatory comment begins at `:86` and the `CMD ["node","dist/app.js"]` is at `:93` — **confirmed exact**. No drift.

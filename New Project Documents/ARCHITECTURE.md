@@ -462,7 +462,7 @@ Five AI subflows, all on Claude via `anthropicClient.ts` (`@anthropic-ai/sdk`), 
 | Biomarker guidance | `biomarkerRoutes.ts:136` (`POST /:id/guidance`) | `biomarkerRoutes.ts:245` | `trackAIUsage` `:267` |
 | Expense cost analysis | `expenseRoutes.ts:114` (`POST /analyze`) | `expenseController.ts:752` | `trackAIUsage` `:779` |
 | Insurance SBC extraction | `insuranceRoutes.ts:125,138` + `uploadRoutes.ts:104` | `sbcExtraction.ts:808` | `trackAIUsage` `:847` |
-| Lab-report extraction | `uploadRoutes.ts:82,135` | `claudeExtraction.ts:150` | `trackAIUsage` `:170` |
+| Lab-report extraction | `uploadRoutes.ts:82,135` | `claudeExtraction.ts:157` | `trackAIUsage` `:170` |
 
 ```mermaid
 sequenceDiagram
@@ -488,7 +488,7 @@ sequenceDiagram
 
 The Health Guide chat streams over Server-Sent Events — it is **CSRF-exempt but Bearer-only** (`requireBearerAuth`, `csrf.ts:133-139`) and exempted from gzip compression (`app.ts:207-208`). All AI responses get a server-enforced educational disclaimer appended (`utils/aiDisclaimer.ts`, L33).
 
-> **Google Document AI OCR** (`ocrService.ts:300`) is a separate paid call in the upload/OCR path; it is **not** dollar-tracked (no `trackAIUsage`) — bounded only by the `pdfUploadsPerMonth` plan quota and `aiLimiter`. See [§11](#11-ai-cost-control-architecture).
+> **Google Document AI OCR** (`ocrService.ts:301`) is a separate paid call in the upload/OCR path; it is **not** dollar-tracked (no `trackAIUsage`) — bounded only by the `pdfUploadsPerMonth` plan quota and `aiLimiter`. See [§11](#11-ai-cost-control-architecture).
 
 ---
 

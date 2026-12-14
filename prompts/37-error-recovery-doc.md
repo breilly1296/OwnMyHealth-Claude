@@ -150,7 +150,7 @@ Write three or four end-to-end playbooks, e.g.:
 1. **503 `SERVICE_UNAVAILABLE` with "daily budget reached"** → the `!admission.admitted` branch at `aiSpendGuard.ts:54-67` tripped (NOT `:42`, which is the Redis store-error fail-closed log line); check `AI_DAILY_BUDGET_USD` / `AI_USER_DAILY_BUDGET_USD` and the `aiCostTracker` accumulator. This is the spend circuit breaker, NOT a 429.
 2. **503 with "ANTHROPIC_BAA_ACTIVE…"** → BAA gate at `aiChatController.ts:159` (message `:161`); confirm `ANTHROPIC_BAA_ACTIVE=true` (see memory postmortem on Cloud Run env pinning).
 3. **500 `CONTEXT_ASSEMBLY_FAILED`** → `aiChatController.ts:177`; health-context assembly failed (RLS/decryption) — inspect logs for the wrapped error.
-4. **500 from extraction** → `claudeExtraction.ts:108,181,209,220,251,257,262,267` wrap timeouts / config / parse failures as `InternalServerError`; check `ANTHROPIC_API_KEY` and Anthropic status.
+4. **500 from extraction** → `claudeExtraction.ts:111,181,209,220,251,257,262,267` wrap timeouts / config / parse failures as `InternalServerError`; check `ANTHROPIC_API_KEY` and Anthropic status.
 
 #### Playbook: Quest FHIR lab sync failing
 

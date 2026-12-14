@@ -192,7 +192,7 @@ updated: 2026-06-16
 - [ ] GCP credentials secured (`GOOGLE_APPLICATION_CREDENTIALS`)
 - [ ] Image OCR is gated by `GOOGLE_BAA_ACTIVE` (`config.gcp.documentAiBaaActive`) —
   raw image pixels carry demographics no text redaction can scrub, so OCR must refuse
-  when the BAA flag is false (see `ocrService.ts:276`)
+  when the BAA flag is false (see `ocrService.ts:277`)
 - [ ] OCR results validated before biomarker extraction
 - [ ] Uploaded documents processed in memory (not written to disk)
 - [ ] Document content not logged

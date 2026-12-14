@@ -762,7 +762,7 @@ Streaming conversational Health Guide (Server-Sent Events).
     -H "Accept: text/event-stream" \
     -d '{"message":"What does an elevated LDL mean?"}'
   ```
-- **Audit**: `logAccess`→`PHI_ACCESS`. **AI spend**: `aiSpendGuard` reserves `$0.05` then settles on `finish`/`close`; real token cost added by `trackAIUsage` (`aiCostTracker.ts:302-323`).
+- **Audit**: `logAccess`→`PHI_ACCESS`. **AI spend**: `aiSpendGuard` reserves `$0.05` then settles on `finish`/`close`; real token cost added by `trackAIUsage` (`aiCostTracker.ts:302-329`).
 
 ```
 POST /ai/chat

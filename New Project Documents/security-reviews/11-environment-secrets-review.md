@@ -112,7 +112,7 @@ No hardcoded secrets, no committed credential/cert files, no real secrets in any
 - [x] `AUDIT_LOG_SALT` missing or <16 → throw — `config/envSchema.ts:248-251`.
 - [x] prod/staging require `DATABASE_URL` + `PHI_ENCRYPTION_KEY`; PHI key 64+ hex, not insecure placeholder — `config/envSchema.ts:224-233`.
 - [x] prod requires `GCS_BUCKET_NAME` (F-28); forbids `DEMO_ACCOUNT_ENABLED=true`; forbids `SENDGRID_SANDBOX_MODE=true` — `config/envSchema.ts:294-296`.
-- [x] BAA gates throw in prod (key/processor set without BAA flag); dev/staging warn — `config/envSchema.ts:203-223`; runtime backstops `ocrService.ts:276-282`, claude/sbc extraction gates.
+- [x] BAA gates throw in prod (key/processor set without BAA flag); dev/staging warn — `config/envSchema.ts:203-223`; runtime backstops `ocrService.ts:277-283`, claude/sbc extraction gates.
 - [x] prod/staging non-fatal warnings for unset `ANTHROPIC_API_KEY`/`SENDGRID_API_KEY`/`GCP_PROJECT_ID` — `config/envSchema.ts:298-306`.
 - [x] M7 cookie invariant: SameSite=None without Secure → throw, every env — `config/index.ts:271-277`; RT-H1 deployed-image-at-dev-tier hard-fail — `:53-60`.
 

@@ -373,7 +373,7 @@ POST /ai/chat (and 7 other mount points)
    ▼                      ▼
  Claude call ──▶ res.on('finish'|'close') ─▶ settle() (back out reservation)
    │
-   ▼  trackAIUsage() records REAL per-call cost (aiCostTracker.ts:302-323)
+   ▼  trackAIUsage() records REAL per-call cost (aiCostTracker.ts:302-329)
 ```
 
 | Control | Status | Evidence | Notes |
@@ -383,7 +383,7 @@ POST /ai/chat (and 7 other mount points)
 | Dollar circuit-breaker (`aiSpendGuard` + `admitAISpend`) | ✅ | `aiSpendGuard.ts`; `aiCostTracker.ts:67` reserve / `settle()` | 8 mount points across 5 route files; `isAISpendExceeded` was DELETED; 503 fail-closed |
 | Pluggable spend store | 🟡 / ⚠️ | `InMemorySpendStore` (`aiCostTracker.ts:95`) default; `RedisSpendStore` (`:172`) when `REDIS_URL` | per-process unless Redis — see [L-M11](#l-m11--per-process-rate-limit--ai-spend-store-low--infra-only) |
 | Server-side disclaimer enforcement (L33) | ✅ | `backend/src/utils/aiDisclaimer.ts` `disclaimerToAppend()` | appends `AI_DISCLAIMER` unless model already did |
-| Document AI dollar accounting | 🟡 | `ocrService.ts:300` `processDocument` | the real Document AI cost is **not** recorded into the dollar accumulator; bounded by count-based `pdfUploadsPerMonth` quota + `aiLimiter`, not dollars — documented gap |
+| Document AI dollar accounting | 🟡 | `ocrService.ts:301` `processDocument` | the real Document AI cost is **not** recorded into the dollar accumulator; bounded by count-based `pdfUploadsPerMonth` quota + `aiLimiter`, not dollars — documented gap |
 
 **8 `aiSpendGuard` mount points** (`aiRoutes.ts:32`, `biomarkerRoutes.ts:136`, `expenseRoutes.ts:114`, `insuranceRoutes.ts:125`, `insuranceRoutes.ts:138`, `uploadRoutes.ts:82`, `uploadRoutes.ts:104`, `uploadRoutes.ts:135`).
 
