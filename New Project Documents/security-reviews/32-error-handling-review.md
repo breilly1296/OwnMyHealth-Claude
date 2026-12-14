@@ -119,8 +119,8 @@ The error pipeline is in strong shape. The central handler collapses all unmappe
 - [x] Validation runs before the controller (the `validate(schema, source)` factory is middleware that replaces `req[source]` with parsed+sanitized output via `sanitizeString`/`sanitizeForPrompt`) — `validation.ts:190-221`, applied in route definitions (e.g. `biomarkerRoutes.ts:88,106`).
 
 ### 8. Timing attack defense
-- [x] Login message identical for unknown email vs wrong password — both return `'Invalid email or password'` (`authService.ts:1130,1159,1170`; controller `authController.ts:352,361`); `remainingAttempts` is deliberately NOT leaked to the client (`authController.ts:340-352`).
-- [x] Password comparison uses `bcrypt.compare` — `authService.ts:411`; unknown-email path runs `bcrypt.compare(password, TIMING_SAFE_DUMMY_HASH)` to equalize timing (`:1125`).
+- [x] Login message identical for unknown email vs wrong password — both return `'Invalid email or password'` (`authService.ts:1129,1159,1170`; controller `authController.ts:352,361`); `remainingAttempts` is deliberately NOT leaked to the client (`authController.ts:340-352`).
+- [x] Password comparison uses `bcrypt.compare` — `authService.ts:410`; unknown-email path runs `bcrypt.compare(password, TIMING_SAFE_DUMMY_HASH)` to equalize timing (`:1125`).
 - [x] Enumeration endpoints respond identically — `resendVerification` always returns the same generic 200 (`authController.ts:779-793`, L-17); `forgotPassword` (`:800+`) follows the same pattern.
 
 ### 9. Error to logs

@@ -112,7 +112,7 @@ Run `npm audit` and categorize:
 
 > **`pdf-parse` is intentionally pinned to the EXACT version `1.1.1` (no `^`).** Do NOT let `npm update`/Dependabot bump it to the 2.x line — `pdf-parse@2` is a different, problematic package. If Dependabot opens a PR for it, close it.
 
-> **Node-version baseline:** the backend stack moved to the Prisma 7 / Node-22 generation. `backend/package.json:76-77` engines is `node ^20.19 || ^22.12 || >=24`, and CI is standardized on **Node 22** (`ci.yml:20`, after Node 20 EOL in Apr 2026). Keep Dependabot/major bumps within this engine range and verify on Node 22.
+> **Node-version baseline:** the backend stack moved to the Prisma 7 / Node-22 generation. `backend/package.json:74-75` engines is `node ^20.19 || ^22.12 || >=24`, and CI is standardized on **Node 22** (`ci.yml:20`, after Node 20 EOL in Apr 2026). Keep Dependabot/major bumps within this engine range and verify on Node 22.
 
 ### Frontend (Critical/High)
 | Package | Purpose | Risk Level |

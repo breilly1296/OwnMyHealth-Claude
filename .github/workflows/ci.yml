@@ -186,6 +186,11 @@ jobs:
       # still block a merge; moderates are tracked and bumped via reviewed
       # dependency PRs (Dependabot) as upstream patches land. Not running
       # `npm audit fix --force` — it pulls breaking major bumps.
+      # One High is handled by an override instead: @prisma/config pins
+      # effect@3.20.0 (GHSA-7589-6fvf-x4pw, CLI config parsing only), and the
+      # npm "fix" is a prisma@6 downgrade, so backend/package.json overrides
+      # effect to the patched 3.22.6 in the same major. Drop the override once
+      # a Prisma release pins effect >= 3.22.1.
       - name: Audit frontend dependencies
         run: npm audit --audit-level=high
 

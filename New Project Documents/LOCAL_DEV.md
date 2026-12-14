@@ -25,7 +25,7 @@ This doc passes the five tests in `_doc-quality.md` (question-answering, path-an
 
 | Prereq | Version | Why / Source | Install hint |
 |---|---|---|---|
-| Node.js | 22.x | `backend/Dockerfile:15` pins `FROM node:22-alpine@sha256:…`; `backend/package.json:77` `engines` = `^20.19 \|\| ^22.12 \|\| >=24`. Prisma 7 requires Node `^22.12` (`backend/Dockerfile:13`). | `nvm install 22 && nvm use 22` |
+| Node.js | 22.x | `backend/Dockerfile:15` pins `FROM node:22-alpine@sha256:…`; `backend/package.json:75` `engines` = `^20.19 \|\| ^22.12 \|\| >=24`. Prisma 7 requires Node `^22.12` (`backend/Dockerfile:13`). | `nvm install 22 && nvm use 22` |
 | npm | bundled with Node 22 | — | comes with Node |
 | PostgreSQL | 16.x recommended | CI's RLS-regression job runs `image: postgres:16` (`.github/workflows/ci.yml:165`); 15.x also works, or use `npx prisma dev` for local Prisma Postgres (`backend/.env.example:28`). | `docker run -d --name pg -e POSTGRES_PASSWORD=dev -p 5432:5432 postgres:16` |
 | gcloud (optional) | latest | **No longer needed for file uploads** — the local storage backend covers them (OF-23). Only useful for Document AI OCR, which is also skippable (see [§8](#8-local-mocking)). | [Cloud SDK install](https://cloud.google.com/sdk/docs/install) |
@@ -33,7 +33,7 @@ This doc passes the five tests in `_doc-quality.md` (question-answering, path-an
 
 > **Windows ARM64 + Node 24 caveat**: native binaries can fail to install on Windows ARM64 under Node 24. Use Node 22 (recommended) or apply the documented SWC patch. See [`CLAUDE.md`](../CLAUDE.md) "Next.js SWC on Windows ARM64".
 
-Node version is **not** TBD: `backend/Dockerfile:15` (`node:22-alpine`, digest-pinned) and `backend/package.json:77` (`engines`). Do not cite the old `node:20-alpine`.
+Node version is **not** TBD: `backend/Dockerfile:15` (`node:22-alpine`, digest-pinned) and `backend/package.json:75` (`engines`). Do not cite the old `node:20-alpine`.
 
 ---
 
@@ -472,7 +472,7 @@ Pre-commit hygiene is enforced by `husky` + `lint-staged` (`package.json:20,68-7
 
 ## Acceptance questions (self-answered from this doc)
 
-**Q1. What Node version is required, and why (cite Dockerfile)?** → Node 22.x. `backend/Dockerfile:15` pins `node:22-alpine`; Prisma 7 requires `^22.12` (`backend/Dockerfile:13`); `engines` = `^20.19 || ^22.12 || >=24` (`backend/package.json:77`). [§1](#1-prerequisites)
+**Q1. What Node version is required, and why (cite Dockerfile)?** → Node 22.x. `backend/Dockerfile:15` pins `node:22-alpine`; Prisma 7 requires `^22.12` (`backend/Dockerfile:13`); `engines` = `^20.19 || ^22.12 || >=24` (`backend/package.json:75`). [§1](#1-prerequisites)
 
 **Q2. What command provisions the local database?** → `createdb ownmyhealth_dev` (or Docker / `npx prisma dev`), then `npx prisma generate` + `npx prisma migrate deploy` from `backend/`. [§4](#4-database-provisioning)
 
@@ -518,5 +518,5 @@ Pre-commit hygiene is enforced by `husky` + `lint-staged` (`package.json:20,68-7
 
 - `prompts/36-local-dev-setup-doc.md:42,250` and the "Files to review" table say **32** migrations; accurate at HEAD `fb2cd32`, now **34** (`20260620_add_registration_consent`, `20260712_add_sessions_update_policy`) (`Glob backend/prisma/migrations/*/` → 32 dirs, newest `20260615_provider_consent_immutable_audit_insert_check`). No drift.
 - `prompts/36-local-dev-setup-doc.md:41` says **19 models** (with `RevokedAccessToken` + `LabConnection`); confirmed — `backend/prisma/schema.prisma` defines 19 models (`RevokedAccessToken` at `:96`, `LabConnection` at `:755`). The ground-truth `fact-digest.md` FACT[db-schema] block initially counted "17" then self-corrects to **18** for one omission and is itself stale on the canonical **19** — trusting the canonical number per the run instructions and the schema. Prompt author should reconcile `fact-digest.md` FACT[db-schema] to 19.
-- `prompts/36-local-dev-setup-doc.md:77` recommends Postgres "16.x … or 15.x"; confirmed against `.github/workflows/ci.yml:165` (`image: postgres:16`). The commented-out block at `ci.yml:227` references `postgres:15` (disabled). No drift; documented 16 as primary.
+- `prompts/36-local-dev-setup-doc.md:77` recommends Postgres "16.x … or 15.x"; confirmed against `.github/workflows/ci.yml:165` (`image: postgres:16`). The commented-out block at `ci.yml:232` references `postgres:15` (disabled). No drift; documented 16 as primary.
 - `CLAUDE.md` "Development Commands" still lists `npx prisma migrate dev` and omits the 32-migration / migrate-as-Cloud-Run-job split; the live Dockerfile (`backend/Dockerfile:86-93`) and deploy workflow (`.github/workflows/deploy.yml:43,158`) are authoritative. `CLAUDE.md` also predates the post-2026-06-01 env vars (`AI_DAILY_BUDGET_USD`, `COOKIE_SAME_SITE`, `OMH_DEPLOY_ENFORCE_PROD`). Documented from code per the "trust the code" rule.

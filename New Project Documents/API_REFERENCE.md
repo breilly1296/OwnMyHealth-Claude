@@ -342,13 +342,13 @@ sequenceDiagram
   Note over C: access_token expires after 15 min
   C->>R: POST /auth/refresh (cookie: refresh_token, X-CSRF-Token)
   R->>Ctl: refreshToken (NOT CSRF-exempt — csrf.ts:114)
-  Ctl->>S: refreshTokens(refresh, meta) — rotate single-use (authService.ts:700-853)
+  Ctl->>S: refreshTokens(refresh, meta) — rotate single-use (authService.ts:699-852)
   S-->>Ctl: { tokens, isDemo } | null
   Ctl-->>C: 200 { data: { token } } + rotated cookies
   Note over S: token reuse outside 10s grace → revokeAllUserTokens (family revoke)
 ```
 
-`POST /auth/refresh` rotates the refresh token atomically (`SELECT … FOR UPDATE`, delete, insert — `authService.ts:730-744`) and returns `{ success:true, data:{ token } }` (`authController.ts:425-430`) plus fresh cookies. A reused refresh token outside the 10s grace window triggers `revokeAllUserTokens` (`authService.ts:795-806`) and a `LOGIN_FAILED` audit row.
+`POST /auth/refresh` rotates the refresh token atomically (`SELECT … FOR UPDATE`, delete, insert — `authService.ts:729-743`) and returns `{ success:true, data:{ token } }` (`authController.ts:425-430`) plus fresh cookies. A reused refresh token outside the 10s grace window triggers `revokeAllUserTokens` (`authService.ts:794-805`) and a `LOGIN_FAILED` audit row.
 
 ### Other auth endpoints (request → response)
 

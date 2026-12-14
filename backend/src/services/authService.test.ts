@@ -2,7 +2,6 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
-import { v4 as uuidv4 } from 'uuid';
 import * as authService from './authService.js';
 import { config } from '../config/index.js';
 import { JWT_SIGN_OPTIONS, JWT_VERIFY_OPTIONS } from '../config/jwtOptions.js';
@@ -18,6 +17,8 @@ vi.mock('crypto', async () => {
     return {
         default: {
             randomBytes: vi.fn(() => Buffer.alloc(32, 'a')), // 32 bytes of 'a' = 64 hex chars of '61'
+            // Token and session ids (jti): stubbed per test so they are predictable.
+            randomUUID: vi.fn(),
             // Delegate hash/createHash to the real crypto so the token-hashing
             // helpers in authService (hashToken, etc.) work under test. Only
             // randomBytes needs the deterministic stub — the rest can be real.
@@ -25,9 +26,12 @@ vi.mock('crypto', async () => {
         },
     };
 });
-vi.mock('uuid', () => ({ v4: vi.fn() }));
 vi.mock('../config/index.js');
 vi.mock('../utils/logger.js');
+
+// crypto.randomUUID is typed to return a UUID template literal; the tests stub
+// it with readable ids ('mock-jti-123'), so view the mock as returning string.
+const randomUUIDMock = vi.mocked(crypto.randomUUID) as unknown as ReturnType<typeof vi.fn<() => string>>;
 
 // C-8 Part 2b-i — every DB operation in authService now goes through
 // withRLSContext(userId|null, (tx) => ..., options?). The mock forwards
@@ -234,8 +238,8 @@ describe('authService', () => {
     vi.mocked(crypto.randomBytes).mockReturnValue(Buffer.alloc(32, 'a'));
 
 
-    // Mock uuidv4
-    vi.mocked(uuidv4).mockReturnValue('mock-jti-123');
+    // Mock crypto.randomUUID
+    randomUUIDMock.mockReturnValue('mock-jti-123');
 
     // Mock logger
     vi.mocked(logger.info).mockImplementation(() => {});
@@ -303,7 +307,7 @@ describe('authService', () => {
       const token = authService.generateAccessToken(mockUserForToken);
       expect(jwt.sign).toHaveBeenCalledWith(
         // M1: access tokens now carry a per-token jti for cross-instance
-        // single-device revocation (uuidv4 is mocked to 'mock-jti-123').
+        // single-device revocation (crypto.randomUUID is mocked to 'mock-jti-123').
         { id: MOCK_USER_ID, email: MOCK_EMAIL, role: 'PATIENT', plan: 'FREE', type: 'access', jti: 'mock-jti-123' },
         MOCK_ACCESS_SECRET,
         { ...JWT_SIGN_OPTIONS, expiresIn: '15m' }
@@ -323,7 +327,7 @@ describe('authService', () => {
     });
 
     it('generateRefreshToken should create a refresh token and store it in DB for regular user', async () => {
-      vi.mocked(uuidv4).mockReturnValueOnce('mock-jti-regular');
+      randomUUIDMock.mockReturnValueOnce('mock-jti-regular');
       vi.mocked(config.demo).enabled = false; // Ensure not demo
 
       const refreshToken = await authService.generateRefreshToken(mockUserForToken, { ipAddress: '127.0.0.1' });
@@ -348,7 +352,7 @@ describe('authService', () => {
     });
 
     it('generateRefreshToken should create a longer-lived refresh token for demo user if demo enabled', async () => {
-        vi.mocked(uuidv4).mockReturnValueOnce('mock-jti-demo');
+        randomUUIDMock.mockReturnValueOnce('mock-jti-demo');
         vi.mocked(config.demo).enabled = true; // Ensure demo enabled
 
         const demoUserForToken = { ...MOCK_DEMO_USER, email: MOCK_DEMO_EMAIL, role: 'PATIENT' as UserRole };
@@ -595,7 +599,7 @@ describe('authService', () => {
         mockPrisma.session.delete.mockResolvedValueOnce({}); // consume the old row
         // generateTokens consumes uuids in order: access-token jti FIRST (M1),
         // then the new refresh token / session jti.
-        vi.mocked(uuidv4)
+        randomUUIDMock
             .mockReturnValueOnce('new-access-jti') // access-token JTI
             .mockReturnValueOnce('new-jti');       // new refresh token / session JTI
 
@@ -641,7 +645,7 @@ describe('authService', () => {
         ]);
         mockPrisma.user.findUnique.mockResolvedValueOnce(MOCK_USER);
         mockPrisma.session.delete.mockResolvedValueOnce({});
-        vi.mocked(uuidv4)
+        randomUUIDMock
             .mockReturnValueOnce('race-new-access-jti') // access-token JTI (consumed first)
             .mockReturnValueOnce('race-new-jti');       // new refresh token / session JTI
         await authService.refreshTokens('winner-token');

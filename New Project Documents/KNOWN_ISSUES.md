@@ -125,15 +125,15 @@ The historical runtime Critical, **C-8 (runtime BYPASSRLS)**, remains **RESOLVED
     return res.status(401)...
   }
   ```
-- **Files**: `backend/src/services/authService.ts:142-154` (per-instance limitation note), `:156` (`revokedTokens` Map); cross-instance: `:259-278` (`fetchUserRevocationState`, 15s TTL), `:323-336` (`isAccessTokenStale` + cache invalidate), `:358-394` (`revokeAccessTokenCrossInstance`); migrations `20260606000002_add_tokens_valid_after`, `20260613_revoked_access_tokens`.
+- **Files**: `backend/src/services/authService.ts:141-153` (per-instance limitation note), `:156` (`revokedTokens` Map); cross-instance: `:259-278` (`fetchUserRevocationState`, 15s TTL), `:323-336` (`isAccessTokenStale` + cache invalidate), `:358-394` (`revokeAccessTokenCrossInstance`); migrations `20260606000002_add_tokens_valid_after`, `20260613_revoked_access_tokens`.
 
 ### M-3 — `tokens_valid_after` staleness check fails OPEN on DB error
 - **Severity**: Medium (fail-open in a revocation path).
 - **Symptom**: If the DB read for the per-user revocation cutoff throws, `isAccessTokenStale` returns `false` (token treated as valid) rather than rejecting.
 - **Root cause**: deliberate availability trade-off — a transient DB error should not lock everyone out — but it means a brief window where a just-revoked access token could be accepted if the DB is unreachable.
-- **Evidence**: `backend/src/services/authService.ts:314-320` (fail-open on DB error).
+- **Evidence**: `backend/src/services/authService.ts:313-319` (fail-open on DB error).
 - **Workaround**: none at the app layer; mitigated by the short access-token lifetime (15 min, `backend/src/config/index.ts:95`) and the 15s revocation-cache TTL.
-- **Files**: `backend/src/services/authService.ts:314-320`.
+- **Files**: `backend/src/services/authService.ts:313-319`.
 
 ### M-4 — CSP still allows `'unsafe-inline'` for styles (XSS hardening gap)
 - **Severity**: Medium (security hardening; tracked code marker).
@@ -337,7 +337,7 @@ See [`TESTING_PATTERNS.md`](./TESTING_PATTERNS.md) for the controller/route test
 | **C-8** runtime BYPASSRLS | RLS policies existed but the app ran as a BYPASSRLS role, so policies did not enforce at runtime. | See full row below — **RESOLVED in prod**. | memory `ownmyhealth-prod-deploy-broken.md`, `ownmyhealth-project.md` |
 | **DNAVariant / GeneticTrait** removal | Genetics models present in schema. | **Dropped entirely** in migration `20260423_drop_dna_genetics`; zero hits in `schema.prisma` today. | migration `20260423_drop_dna_genetics` |
 | **Upload-route CSRF exemption** | Upload routes were CSRF-exempt with a TODO (silent bypass risk). | Exemption **removed**; uploads now fail closed if `X-CSRF-Token` is missing. The frontend `uploadUtils.ts` double-submits the token. | `backend/src/middleware/csrf.ts:147-156` (NOTE), memory `ownmyhealth-2026-06-01-security-hardening.md` |
-| **Refresh-token reuse not revoking the family (M-1)** | A reused refresh token did not revoke the user's whole token family. | Reuse outside a 10s grace window now calls `revokeAllUserTokens` (deletes all sessions + stamps `tokens_valid_after`). | `backend/src/services/authService.ts:795-806`, memory `ownmyhealth-2026-06-12-pentest.md` |
+| **Refresh-token reuse not revoking the family (M-1)** | A reused refresh token did not revoke the user's whole token family. | Reuse outside a 10s grace window now calls `revokeAllUserTokens` (deletes all sessions + stamps `tokens_valid_after`). | `backend/src/services/authService.ts:794-805`, memory `ownmyhealth-2026-06-12-pentest.md` |
 | **Audit-metadata plaintext (M6)** | Legacy plaintext `audit_logs.metadata` held PHI residue. | Encrypted column added (`20260606000001`), plaintext column **dropped** (`20260615_drop_legacy_audit_metadata`, irreversible). | migrations `20260606000001`, `20260615_drop_legacy_audit_metadata` |
 | **OneDrive stray `nul` file** | A stray `nul` file had been reported (OneDrive sync artifact). | **Not in the tree** at HEAD (root listing + `git ls-files` both clean). | This audit ([Acceptance Q9](#acceptance-questions)) |
 

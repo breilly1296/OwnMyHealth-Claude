@@ -172,7 +172,7 @@ The CI/CD pipeline is in strong shape: SHA-pinned actions, least-privilege `GITH
 - [x] `frontend` job: `npm ci` → ESLint → Vitest → Vite build → upload `dist/` (7-day) — `ci.yml:37-56`.
 - [x] `backend` job: `npm ci` → ESLint → `prisma generate` → `npm run test:ci` → `npm run build` → upload `backend/dist/` (7-day) — `ci.yml:76-103`; `test:ci` runs the full colocated suite excluding only `src/services/rls.test.ts` (`vitest.config.ci.ts:18-26`; script at `backend/package.json:14`).
 - [x] `security` job: gitleaks → `npm audit --audit-level=high` (frontend + backend) → RLS wrapper guard — `ci.yml:123-149`.
-- [x] `rls` job: `postgres:16` service, migrations applied as superuser, NOBYPASSRLS `omh_app` role provisioned from `prisma/rls-test-role.sql`, `npm run test:rls` — `ci.yml:155-213` (`test:rls` script at `backend/package.json:17`).
+- [x] `rls` job: `postgres:16` service, migrations applied as superuser, NOBYPASSRLS `omh_app` role provisioned from `prisma/rls-test-role.sql`, `npm run test:rls` — `ci.yml:155-218` (`test:rls` script at `backend/package.json:17`).
 - [x] Node 22 Maintenance LTS single-sourced — `env.NODE_VERSION: '22'` used by every `setup-node` (`ci.yml:17-20`); deploy/staging frontend pin `'22'` to match (`deploy.yml:321`, `deploy-staging.yml:125`).
 - [x] Artifacts uploaded with `retention-days: 7` — `ci.yml:56,103`.
 
@@ -183,7 +183,7 @@ The CI/CD pipeline is in strong shape: SHA-pinned actions, least-privilege `GITH
 - **Branch protection** (master protected, required reviews, required status checks, no force-push) — GitHub server-side settings, not in the repo; no `CODEOWNERS` file present. See F-7.
 - **Service-account IAM roles** (artifactregistry.writer / run.admin / iam.serviceAccountUser / scoped storage, no owner/editor) — live in GCP IAM, not in the repo. The workflows exercise exactly those capabilities, consistent with least privilege, but the actual bindings can only be confirmed via `gcloud projects get-iam-policy`. See F-8.
 - **GCS bucket ACLs** (`ownmyhealth-frontend`, `ownmyhealth-frontend-staging` access controls — checklist Q4) — GCS-side configuration, not in the repo.
-- **Whether the `e2e-tests` job should be wired now** (checklist §10) — it remains intentionally commented out pending staging DB infra (`ci.yml:215-239`); this is a product/infra decision, not a code defect. The commented block references Node 22 but `postgres:15` (vs the `rls` job's `postgres:16`) — a cosmetic drift to fix when it is uncommented.
+- **Whether the `e2e-tests` job should be wired now** (checklist §10) — it remains intentionally commented out pending staging DB infra (`ci.yml:220-244`); this is a product/infra decision, not a code defect. The commented block references Node 22 but `postgres:15` (vs the `rls` job's `postgres:16`) — a cosmetic drift to fix when it is uncommented.
 - **`secrets.GCP_SA_KEY` value itself** — cannot inspect a GitHub secret; verified only that it is referenced correctly and never echoed.
 
 ## Out of scope

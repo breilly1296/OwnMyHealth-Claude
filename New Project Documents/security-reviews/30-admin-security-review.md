@@ -105,7 +105,7 @@ Bottom line: the admin surface is one of the strongest-defended areas of the cod
 - [x] Trigger admin bypass keys off `is_admin_session()` — `migration.sql:34`; `is_admin_session()` reads `app.is_admin` defaulting false (`20260107_add_rls_policies/migration.sql:28-36`); only `withRLSContext(..., {isAdmin:true})` sets it (`database.ts:425-427`), used solely by admin routes.
 - [x] `requireRole('ADMIN')` reads `req.user.role` from the verified JWT each request, no cross-request caching — `rbac.ts:68-72`.
 - [x] Admin mutations revoke target access on ANY consent-bearing change (`mustRevoke = !!password || roleChanged || deactivated`) + soft-delete stamps `tokensValidAfter` — `adminRoutes.ts:317-321,478`.
-- [x] Cross-instance access-token revocation wired — `tokensValidAfter` stamp followed by `invalidateTokensValidAfterCache(id)` at `:363` and `:485`; `authenticate()` rejects pre-cutoff tokens on every replica via `isAccessTokenStale` (`auth.ts:106-108`; `authService.ts:299-326`).
+- [x] Cross-instance access-token revocation wired — `tokensValidAfter` stamp followed by `invalidateTokensValidAfterCache(id)` at `:363` and `:485`; `authenticate()` rejects pre-cutoff tokens on every replica via `isAccessTokenStale` (`auth.ts:106-108`; `authService.ts:298-325`).
 - [x] No hidden admin routes via enumeration — all live under `/api/v1/admin` (`routes/index.ts:92`); handlers inline in `adminRoutes.ts` (no separate controller).
 
 ### 6. Demo Account Protections

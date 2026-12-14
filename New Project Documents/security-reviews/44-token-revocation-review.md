@@ -43,7 +43,7 @@ sites in the maintenance jobs have the identical shape and are flagged for revie
 ### F-4 — `revoked_access_tokens` has no RLS UPDATE policy, but is written by `upsert` — **Medium**
 
 - **Location:** `backend/prisma/migrations/20260613_revoked_access_tokens/migration.sql:29-39` (policies);
-  `backend/src/services/authService.ts:379-383` (the write)
+  `backend/src/services/authService.ts:378-382` (the write)
 - **Observation:** The table is `ENABLE` + `FORCE ROW LEVEL SECURITY` and defines exactly three
   policies — `revoked_access_tokens_select_own` (SELECT), `_insert_own` (INSERT), `_delete_own`
   (DELETE). There is **no UPDATE policy**. Under PostgreSQL, a command with no matching policy on an
@@ -54,7 +54,7 @@ sites in the maintenance jobs have the identical shape and are flagged for revie
   RLS context (`withRLSContext(verifiedUserId)`), not an admin one:
 
   ```ts
-  // Source: backend/src/services/authService.ts:377-383
+  // Source: backend/src/services/authService.ts:376-382
   await withRLSContext(verifiedUserId, async (tx) => {
     await tx.revokedAccessToken.upsert({
       where: { jti: decoded!.jti! },
@@ -73,7 +73,7 @@ sites in the maintenance jobs have the identical shape and are flagged for revie
   first insert succeeds, so the revocation itself holds and no token stays valid: this is not a
   security bypass. The consequences are (a) the write throws instead of being idempotent, which
   contradicts the prompt's own §3 "idempotent on replay" claim; (b) the throw is swallowed by the
-  best-effort catch (`authService.ts:388-393`) and surfaces only as a `warn` line, so it degrades
+  best-effort catch (`authService.ts:387-392`) and surfaces only as a `warn` line, so it degrades
   silently; and (c) it is a latent trap for any future code that legitimately needs to update a
   revocation row (e.g. extending `expiresAt`) — that code would fail in production and pass in dev.
 - **Verification status — read carefully.** The *structural* fact is confirmed: no UPDATE policy
@@ -145,21 +145,21 @@ sites in the maintenance jobs have the identical shape and are flagged for revie
 The refresh-rotation break is genuinely closed, and the mechanism is worth stating because it is
 non-obvious:
 
-- `refreshTokens` locks the session row with a raw `SELECT … FOR UPDATE` (`authService.ts:730-736`).
-- It runs under `withRLSTransaction(null, …)` (`authService.ts:720`), and `runWithRLS` treats a null
+- `refreshTokens` locks the session row with a raw `SELECT … FOR UPDATE` (`authService.ts:729-735`).
+- It runs under `withRLSTransaction(null, …)` (`authService.ts:719`), and `runWithRLS` treats a null
   `userId` as admin context — `const useAdmin = options.isAdmin || userId === null`
   (`database.ts:485`). So `is_admin_session()` is true for this transaction.
 - Pre-fix, that was still not enough: `sessions` had no UPDATE policy at all, and PostgreSQL applies
   UPDATE-policy checks to `FOR UPDATE` row locks, so the lock matched zero rows regardless of the
   admin flag. Every refresh 401'd, and the missing row was classified as **reuse**
-  (`authService.ts:738-745`), firing `revokeAllUserTokens` and logging the user out everywhere.
+  (`authService.ts:737-744`), firing `revokeAllUserTokens` and logging the user out everywhere.
 - `20260712_add_sessions_update_policy` adds `sessions_update_own` with
   `USING (user_id = current_user_id() OR is_admin_session())`, whose admin branch is what this call
   path relies on.
 - A regression test exists: `backend/src/services/rls.test.ts:541` — `describe('sessions row lock
   (refresh rotation regression)')`, asserting an admin-context `SELECT … FOR UPDATE` can see and lock
   a session row. It runs in CI under the NOBYPASSRLS `omh_app` role via the `rls` job, and the flow
-  is additionally exercised end-to-end by the `e2e` job added in `919398a` (`ci.yml:221`). The fix
+  is additionally exercised end-to-end by the `e2e` job added in `919398a` (`ci.yml:226`). The fix
   itself is `3159731`; the e2e job's first real run is what surfaced the bug.
 
 **One residual worth recording** (not a finding, a design note for the ledger): the reuse branch
@@ -182,23 +182,23 @@ These three were the prior review's findings; all re-verified at `12b45ae` and u
   logout route uses `optionalAuth` (`authRoutes.ts:114`) so the HIPAA idle-logoff still reaches
   revocation when the access token has already expired, which means no established user context. The
   DB-layer guard is therefore weaker than the other two policies, and the real guard is the
-  application-side identity check `decoded.id !== verifiedUserId` (`authService.ts:371`) plus the
+  application-side identity check `decoded.id !== verifiedUserId` (`authService.ts:370`) plus the
   exp clamp (`:374-375`). Both re-verified present. Matches the `audit_logs` insert pattern. Still
   Low; still an accepted least-privilege gap.
 - **F-2 — In-memory `revokedTokens` and `recentlyRotatedJtis` are per-instance** — confirmed
-  (`authService.ts:213-250`, `:672-688`). This is **OF-14** in the ledger (Accepted, Low): largely
+  (`authService.ts:212-249`, `:672-688`). This is **OF-14** in the ledger (Accepted, Low): largely
   closed by the DB-backed `tokens_valid_after` + `revoked_access_tokens` layers; the residual
   in-memory map is per-process and moot in a single-process sandbox. A cross-instance miss on
   `recentlyRotatedJtis` costs only a spurious-but-safe family revoke — the documented trade-off at
-  `authService.ts:664-667` still holds.
+  `authService.ts:663-666` still holds.
 - **F-3 — ≤15s cross-instance revocation lag not enforced as a config invariant** — confirmed:
-  `TOKENS_VALID_AFTER_TTL_MS = 15_000` (`authService.ts:168`) is a module constant with no assertion
+  `TOKENS_VALID_AFTER_TTL_MS = 15_000` (`authService.ts:167`) is a module constant with no assertion
   tying it to `config.jwt.accessExpiresIn`. Still Low. Related to but distinct from **OF-07**
   (Dormant — rate-limit and AI-spend stores per-process without `REDIS_URL`); the revocation cache
   is a third per-process store with the same multi-instance caveat and should be named in OF-07's
   fact line at reactivation.
 - **OF-09 — Access-token staleness check fails OPEN on DB error** — confirmed at
-  `authService.ts:314-320`. The prior review recorded this as an Info-level accepted window; the
+  `authService.ts:313-319`. The prior review recorded this as an Info-level accepted window; the
   ledger carries it as an Accepted Low with the re-eval trigger "any real incident involving
   revocation; a move to longer session lifetimes; re-rate at launch". No change. Note the deliberate
   asymmetry with `planGating`, which fails **closed** on the same kind of DB error
@@ -211,11 +211,11 @@ These three were the prior review's findings; all re-verified at `12b45ae` and u
 ## Checks passed
 
 **§1 Access-token model + `jti`**
-- [x] `generateAccessToken` mints `jti: uuidv4()` (`authService.ts:447`+); middleware reads
+- [x] `generateAccessToken` mints `jti: uuidv4()` (`authService.ts:446`+); middleware reads
       `decoded.jti` and forwards it (`auth.ts:106`, `:163`, `:222`).
 - [x] `jti` optional end-to-end — pre-M1 tokens authenticate and are matched by the cutoff alone.
 - [x] Clamp windows derive from the same config used to sign (`accessTokenLifetimeMs()`), used at
-      `authService.ts:215` and `:374`.
+      `authService.ts:214` and `:374`.
 - [x] No verify path skips revocation. `grep` for `jwt.verify|verifyToken|verifyAccessToken` in
       `auth.ts` returns only the L22 tombstone comment (`auth.ts:247`) explaining that the unsafe
       `verifyToken` was removed. All three entrypoints run both layers.
@@ -230,26 +230,26 @@ These three were the prior review's findings; all re-verified at `12b45ae` and u
 **§3 Single-device revocation**
 - [x] Single-device logout records a per-`jti` row and never stamps the per-user cutoff — verified by
       reading `revokeAccessTokenCrossInstance` end to end; it touches only `revokedAccessToken`.
-- [x] Identity guard `decoded.id !== verifiedUserId` (`authService.ts:371`) — `jwt.decode` does not
+- [x] Identity guard `decoded.id !== verifiedUserId` (`authService.ts:370`) — `jwt.decode` does not
       verify signatures, so this is load-bearing; the caller resolves `verifiedUserId` from a verified
       access token or a signature-checked refresh session.
 - [x] Exp clamp: `Math.min(decoded.exp * 1000, maxExpMs)` with an already-expired short-circuit
-      (`authService.ts:373-375`). A forged `exp=year-9999` cannot pin an unsweepable row.
+      (`authService.ts:372-374`). A forged `exp=year-9999` cannot pin an unsweepable row.
 - [x] `ENABLE` + `FORCE ROW LEVEL SECURITY` (`migration.sql:26-27`); tenant isolation covered by
       `rls.test.ts:264-290`.
-- [x] Expired rows reaped by `cleanupExpiredSessions` (`authService.ts:1774`) on the 10-min interval;
+- [x] Expired rows reaped by `cleanupExpiredSessions` (`authService.ts:1773`) on the 10-min interval;
       `expiresAt` indexed.
 - *(The UPDATE-policy gap in this same table is F-4 above.)*
 
 **§4 Refresh rotation + reuse**
 - [x] Rotation is single-use and atomic: row lock → delete → re-insert in one transaction
-      (`authService.ts:730-770`).
+      (`authService.ts:729-769`).
 - [x] Discriminated `reuse | expired | inactive`; `expired` and `inactive` 401 with **no** family
-      action — an expired token is explicitly not treated as a stolen one (`authService.ts:747-752`).
+      action — an expired token is explicitly not treated as a stolen one (`authService.ts:746-751`).
 - [x] Reuse outside the grace window → `revokeAllUserTokens`; failure logged, not thrown, 401
       unchanged.
 - [x] `markRecentRotation` is called **inside** the transaction before the lock releases
-      (`authService.ts:770`), so the racing reuse is guaranteed to observe it; `getRecentRotation` is
+      (`authService.ts:769`), so the racing reuse is guaranteed to observe it; `getRecentRotation` is
       a non-deleting peek, so a 3-tab race cannot have one loser consume the mark and another trigger
       a spurious revoke.
 
@@ -258,7 +258,7 @@ These three were the prior review's findings; all re-verified at `12b45ae` and u
       `withRLSContext(userId)` through `tx` (not bare `prisma.*`), cached per user for 15s.
 - [x] Every stamping path invalidates the local cache, so the originating instance is immediate.
 - [x] Cache is bounded — `sweepRevokedTokens` evicts entries older than the TTL on the 10-min
-      interval (`authService.ts:240-250`).
+      interval (`authService.ts:239-249`).
 
 **§6 Audit coverage**
 - [x] Logout, logout-all, refresh-reuse (`LOGIN_FAILED` + `REFRESH_TOKEN_REUSE` + `familyRevoked`),
@@ -288,7 +288,7 @@ These three were the prior review's findings; all re-verified at `12b45ae` and u
   and the per-instance in-memory structures are exact, not approximate. F-3 and OF-14 re-acquire
   their meaning at launch, when ≥2 replicas exist.
 - **§7 "confirm the 10-min cleanup actually runs in the deployed topology."** There is no deployed
-  topology. The interval is wired (`startSessionCleanup`, `authService.ts:1800`); whether a Cloud Run
+  topology. The interval is wired (`startSessionCleanup`, `authService.ts:1799`); whether a Cloud Run
   instance stays alive long enough to tick it is a launch-time question. **Dormant** — reactivation
   severity Low, trigger: any deploy.
 

@@ -355,7 +355,7 @@ gcloud secrets versions access latest --secret=DATABASE_URL --project=ownmyhealt
 
 ### 7.2 Migrations
 
-Migrations apply via `npx prisma migrate deploy`, run automatically on container boot (`backend/Dockerfile:51`) and by CI's RLS job (`ci.yml:186-189`). To apply manually against prod (use the **superuser** URL, not `omh_app`):
+Migrations apply via `npx prisma migrate deploy`, run automatically on container boot (`backend/Dockerfile:51`) and by CI's RLS job (`ci.yml:186-194`). To apply manually against prod (use the **superuser** URL, not `omh_app`):
 
 ```bash
 DATABASE_URL="postgresql://postgres:***@127.0.0.1:5432/<db-name>" \
@@ -776,7 +776,7 @@ Confirm boot log `✓ Rate limiters using shared Redis store` (`rateLimitStore.t
 
 ### Playbook: Runaway migration (failed midway)
 
-**Symptoms**: deploy fails during `npx prisma migrate deploy` (container boot, `Dockerfile:51`, or CI `ci.yml:186-189`); a migration is recorded as failed in `_prisma_migrations`.
+**Symptoms**: deploy fails during `npx prisma migrate deploy` (container boot, `Dockerfile:51`, or CI `ci.yml:186-194`); a migration is recorded as failed in `_prisma_migrations`.
 
 **Remediation (derived)**:
 1. **Do not auto-retry blindly.** Inspect: `psql … -c "SELECT * FROM _prisma_migrations ORDER BY started_at DESC LIMIT 5;"`.
@@ -808,7 +808,7 @@ Endpoint shapes:
 - `/api/health/db` → `{ success, data:{ connected, latency } }`, 200/503 (`app.ts:318-324`).
 - `/api/v1/health` → `{ success:true, data:{ status:"healthy", timestamp } }` (`routes/index.ts:42-51`).
 
-**Critical-path check (manual, against staging or with a throwaway account):** register → verify email → login → create a biomarker → list biomarkers. The full register→login→biomarker flow is exercised by the Playwright e2e specs (`e2e/*.spec.ts`, currently CI-deferred per `ci.yml:197-221`). See [`TESTING_PATTERNS.md`](./TESTING_PATTERNS.md) and [`LOCAL_DEV.md`](./LOCAL_DEV.md).
+**Critical-path check (manual, against staging or with a throwaway account):** register → verify email → login → create a biomarker → list biomarkers. The full register→login→biomarker flow is exercised by the Playwright e2e specs (`e2e/*.spec.ts`, currently CI-deferred per `ci.yml:202-226`). See [`TESTING_PATTERNS.md`](./TESTING_PATTERNS.md) and [`LOCAL_DEV.md`](./LOCAL_DEV.md).
 
 ---
 
@@ -838,7 +838,7 @@ Re-verify the [Acceptance questions](#acceptance-questions) quarterly per `_doc-
 9. **Post-deploy smoke test + endpoints?** `/health`, `/api/health/db`, `/api/v1/health` (the CI target) — [§14](#14-smoke-test-after-deploy).
 10. **Log filter for RLS-denied in last hour?** `resource.type="cloud_run_revision" jsonPayload.rls_denied=true` with `--freshness=1h` — [§9](#9-log-access--filtering).
 11. **Claude outage playbook + AI budget exhaustion?** Claude: check `ANTHROPIC_BAA_ACTIVE` + pinning gotcha, flip flag + `--to-latest`. Budget: 503 from `aiSpendGuard`; raise `AI_DAILY_BUDGET_USD`/`AI_USER_DAILY_BUDGET_USD` or suspend the abuser; clears at UTC rollover — [§13](#playbook-claude-api-outage--baa-misconfiguration).
-12. **Three in-process schedulers + cadence?** Session cleanup (10 min, `authService.ts:1408`), audit retention (24h, `auditLog.ts:582`), email engagement (hourly, `emailScheduler.ts:311`) — [§10](#10-schedulers).
+12. **Three in-process schedulers + cadence?** Session cleanup (10 min, `authService.ts:1407`), audit retention (24h, `auditLog.ts:582`), email engagement (hourly, `emailScheduler.ts:311`) — [§10](#10-schedulers).
 13. **How is the Cloud Scheduler endpoint authed + 404 behavior?** `X-Cleanup-Token` shared secret, constant-time compared; `404` when `AUDIT_CLEANUP_TOKEN` unset, `401` on bad token, `200 {deletedCount}` on success — [§11](#11-cloud-scheduler--internal-endpoint).
 14. **What does `REDIS_URL` change + fallback?** Switches all 8 limiters from per-instance MemoryStore to shared Memorystore; unset (or ioredis load failure) → MemoryStore fallback — [§12](#12-redis-rate-limit-store).
 

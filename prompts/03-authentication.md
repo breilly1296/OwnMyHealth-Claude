@@ -28,9 +28,9 @@ updated: 2026-08-01
 - **Access Token**: 15-minute expiration (`JWT_ACCESS_EXPIRES_SECONDS`, default 900s)
 - **Refresh Token**: 7-day expiration (`JWT_REFRESH_EXPIRES_SECONDS`, default 604800s; 30-day for demo accounts)
 - **Refresh Rotation**: single-use, rotated atomically (`SELECT ... FOR UPDATE` in `refreshTokens`)
-- **Refresh-Token Reuse Detection** (pentest M-1): a signature-valid refresh token whose `jti` is no longer the live session triggers FULL FAMILY revocation via `revokeAllUserTokens(payload.id)` — UNLESS it falls inside a 10s benign-race grace window (`REFRESH_REUSE_GRACE_MS`, `authService.ts:668`). Reuse writes a `LOGIN_FAILED` audit row with reason `REFRESH_TOKEN_REUSE` + a `familyRevoked` flag (`authService.ts:791-806`, `:815-830`)
-- **Access Token**: now carries a per-token `jti` (`jti: uuidv4()`, `authService.ts:447,456`; `JwtPayload.jti` documented `auth.ts:28-31`), load-bearing for single-device cross-instance revocation
-- **Access Token Revocation** (three layers): (1) in-memory blacklist (`revokeAccessToken` / `isTokenRevoked`), per-instance only; (2) per-user `tokens_valid_after` DB cutoff stamped by `revokeAllUserTokens` (logout-all / password-change / reset / email-change / admin-deactivate, `authService.ts:648-651`) — kills all in-flight access tokens on every replica; (3) `revoked_access_tokens` table keyed by `jti` for single-device cross-instance logout (`revokeAccessTokenCrossInstance`, `authService.ts:358-394`). `authenticate` / `optionalAuth` / `requireBearerAuth` call `isAccessTokenStale(id, iat, jti)` on EVERY request (`auth.ts:106`, `:163`, `:222`; impl `authService.ts:299`), checking layers (2)+(3) (~15s revocation-state cache TTL, `authService.ts:259-278`)
+- **Refresh-Token Reuse Detection** (pentest M-1): a signature-valid refresh token whose `jti` is no longer the live session triggers FULL FAMILY revocation via `revokeAllUserTokens(payload.id)` — UNLESS it falls inside a 10s benign-race grace window (`REFRESH_REUSE_GRACE_MS`, `authService.ts:667`). Reuse writes a `LOGIN_FAILED` audit row with reason `REFRESH_TOKEN_REUSE` + a `familyRevoked` flag (`authService.ts:790-805`, `:815-830`)
+- **Access Token**: now carries a per-token `jti` (`jti: uuidv4()`, `authService.ts:446,456`; `JwtPayload.jti` documented `auth.ts:28-31`), load-bearing for single-device cross-instance revocation
+- **Access Token Revocation** (three layers): (1) in-memory blacklist (`revokeAccessToken` / `isTokenRevoked`), per-instance only; (2) per-user `tokens_valid_after` DB cutoff stamped by `revokeAllUserTokens` (logout-all / password-change / reset / email-change / admin-deactivate, `authService.ts:647-650`) — kills all in-flight access tokens on every replica; (3) `revoked_access_tokens` table keyed by `jti` for single-device cross-instance logout (`revokeAccessTokenCrossInstance`, `authService.ts:357-393`). `authenticate` / `optionalAuth` / `requireBearerAuth` call `isAccessTokenStale(id, iat, jti)` on EVERY request (`auth.ts:106`, `:163`, `:222`; impl `authService.ts:298`), checking layers (2)+(3) (~15s revocation-state cache TTL, `authService.ts:258-277`)
 - **Password**: bcrypt hashed (cost factor configurable via `BCRYPT_ROUNDS`, default 13)
 - **CSRF**: Double-submit cookie pattern; CSRF token regenerated on login/refresh (token-fixation defense)
 - **Account Lockout**: `MAX_LOGIN_ATTEMPTS` (default 5) → `LOCKOUT_DURATION_MINUTES` (default 30) lockout
@@ -38,7 +38,7 @@ updated: 2026-08-01
 - **Password Reset**: 1-hour token via SendGrid; token stored as SHA-256 hash; all sessions revoked on reset
 - **Email Change**: re-auth with current password → tokenized confirmation link to new address + notice to old (1-hour token, SHA-256 hashed; migration `20260601_add_email_change`)
 - **Account Enumeration Defenses**: generic register response, timing-safe dummy bcrypt for unknown emails, no `remainingAttempts` leaked to client
-- **Sessions**: Database-backed (PostgreSQL `sessions` table), cleanup every 10 minutes (`startSessionCleanup`, `authService.ts:1792-1808`) — sweeps the in-memory revoked-token blacklist via `sweepRevokedTokens` AND prunes expired rows from the DB-backed `revoked_access_tokens` table (`cleanupExpiredSessions` → `tx.revokedAccessToken.deleteMany`, `authService.ts:1766-1769`)
+- **Sessions**: Database-backed (PostgreSQL `sessions` table), cleanup every 10 minutes (`startSessionCleanup`, `authService.ts:1791-1807`) — sweeps the in-memory revoked-token blacklist via `sweepRevokedTokens` AND prunes expired rows from the DB-backed `revoked_access_tokens` table (`cleanupExpiredSessions` → `tx.revokedAccessToken.deleteMany`, `authService.ts:1765-1768`)
 - **Inactivity Timeout**: HIPAA auto-logoff after 15 min idle, 2-min warning (frontend `AuthContext`)
 
 ## Checklist
@@ -50,7 +50,7 @@ updated: 2026-08-01
 - [ ] Secrets required via `requireEnv` (no hardcoded fallback in ANY environment); weak/placeholder values rejected; min 32 chars enforced at config load
 - [ ] Token validation checks expiration, signature, and issuer/audience (`JWT_VERIFY_OPTIONS` in `config/jwtOptions.ts`)
 - [ ] Token `type` field checked — access endpoints reject refresh tokens and vice versa
-- [ ] Access tokens carry a per-token `jti` (`jti: uuidv4()`, `authService.ts:447,456`; `JwtPayload.jti`, `auth.ts:28-31`) — load-bearing for single-device cross-instance revocation
+- [ ] Access tokens carry a per-token `jti` (`jti: uuidv4()`, `authService.ts:446,456`; `JwtPayload.jti`, `auth.ts:28-31`) — load-bearing for single-device cross-instance revocation
 
 ### 2. Password Security
 - [ ] bcrypt used with cost factor ≥12 (`BCRYPT_ROUNDS`, default 13 for HIPAA workloads)
@@ -77,7 +77,7 @@ updated: 2026-08-01
   `revokeAllUserTokens()` and logging users out across all devices. Confirm `sessions_update_own` exists and
   that the reuse detector cannot be triggered by a *policy* miss rather than a real replayed token — the
   failure modes are indistinguishable at the call site. See prompt [01](./01-database-schema.md) §RLS.
-- [ ] Refresh-token REUSE triggers full family revocation — a signature-valid token whose `jti` is no longer the live session calls `revokeAllUserTokens(payload.id)` unless inside the 10s benign-race window (`REFRESH_REUSE_GRACE_MS`, `authService.ts:791-806`); reuse audited as `REFRESH_TOKEN_REUSE` (`:815-830`)
+- [ ] Refresh-token REUSE triggers full family revocation — a signature-valid token whose `jti` is no longer the live session calls `revokeAllUserTokens(payload.id)` unless inside the 10s benign-race window (`REFRESH_REUSE_GRACE_MS`, `authService.ts:790-805`); reuse audited as `REFRESH_TOKEN_REUSE` (`:815-830`)
 - [ ] Old tokens invalidated on logout (refresh session deleted; access token added to in-memory blacklist AND `jti` upserted into `revoked_access_tokens` via `revokeAccessTokenCrossInstance`, scoped to the verified identity — `authController.ts:473,481`)
 - [ ] CSRF token regenerated on refresh (`setCsrfCookie`)
 
@@ -130,9 +130,9 @@ updated: 2026-08-01
 - [ ] Session includes: id (JTI), token (truncated), userId, IP, userAgent, expiresAt
 - [ ] Expired sessions cleaned up automatically (10-min interval, `startSessionCleanup`)
 - [ ] Logout revokes current session token from DB, blacklists the access token in-memory (`revokeAccessToken`, `authController.ts:473`), AND records its `jti` in `revoked_access_tokens` via `revokeAccessTokenCrossInstance(accessTokenValue, verifiedUserId)` (`authController.ts:481`) so it stops authenticating on other replicas — scoped to the verified identity to prevent forged-token seeding
-- [ ] Logout-all (`revokeAllUserTokens`) revokes all user sessions AND stamps `users.tokens_valid_after` (`authService.ts:648-651`), killing all in-flight access tokens cross-instance via `isAccessTokenStale`
-- [ ] 10-min cleanup sweeps the in-memory blacklist (`sweepRevokedTokens`) AND prunes expired DB rows from `revoked_access_tokens` (`cleanupExpiredSessions`, `authService.ts:1766-1769`) so both stay bounded
-- [ ] Cross-instance revocation now CLOSED (M-4): `tokens_valid_after` + `revoked_access_tokens` are checked on every request via `isAccessTokenStale` (`auth.ts:106`); a revoked token survives on another replica only within the ~15s revocation-state cache TTL (`authService.ts:259-278`), not the full 15-min expiry. (Redis/Memorystore still relevant for the rate-limit store, not for token revocation.)
+- [ ] Logout-all (`revokeAllUserTokens`) revokes all user sessions AND stamps `users.tokens_valid_after` (`authService.ts:647-650`), killing all in-flight access tokens cross-instance via `isAccessTokenStale`
+- [ ] 10-min cleanup sweeps the in-memory blacklist (`sweepRevokedTokens`) AND prunes expired DB rows from `revoked_access_tokens` (`cleanupExpiredSessions`, `authService.ts:1765-1768`) so both stay bounded
+- [ ] Cross-instance revocation now CLOSED (M-4): `tokens_valid_after` + `revoked_access_tokens` are checked on every request via `isAccessTokenStale` (`auth.ts:106`); a revoked token survives on another replica only within the ~15s revocation-state cache TTL (`authService.ts:258-277`), not the full 15-min expiry. (Redis/Memorystore still relevant for the rate-limit store, not for token revocation.)
 - [ ] Session metadata tracked for audit trail (IP via `req.ip`, honoring `trust proxy`, not raw X-Forwarded-For)
 
 ### 10. Demo Account Security

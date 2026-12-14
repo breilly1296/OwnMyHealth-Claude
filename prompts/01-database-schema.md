@@ -92,7 +92,7 @@ updated: 2026-09-01
     `_select_own`/`_insert_own`/`_delete_own` and no UPDATE policy
     (`backend/prisma/migrations/20260613_revoked_access_tokens/migration.sql:29-39`), while single-device
     revocation writes it by `upsert` keyed on `jti` under a **user** context
-    (`backend/src/services/authService.ts:377-383`). The `create` branch satisfies `_insert_own`; the
+    (`backend/src/services/authService.ts:376-382`). The `create` branch satisfies `_insert_own`; the
     conflict branch has nothing to satisfy, and on an RLS-enabled table a command with no matching policy
     is denied outright — `is_admin_session()` cannot rescue it, because the admin branch lives inside
     policies that do not exist for UPDATE (OF-25).

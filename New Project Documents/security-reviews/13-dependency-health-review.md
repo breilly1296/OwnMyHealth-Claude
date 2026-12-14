@@ -54,20 +54,20 @@ The single High is a **process/CI-gate** exposure, not a runtime-reachable PHI b
   Grep `from 'pdf-lib'|require('pdf-lib')` over `backend/src/**/*.ts` → "No matches found".
 
 ### F-3 — `@types/node` pinned to `^20`, lagging the Node 22 engine/CI baseline — **Low**
-- **Location:** `backend/package.json:59` (`"@types/node": "^20.10.0"`), vs engines `backend/package.json:76-77` (`node ^20.19 || ^22.12 || >=24`) and CI `ci.yml:18-20` (`NODE_VERSION: '22'`) and `Dockerfile:15,37` (`node:22-alpine`).
+- **Location:** `backend/package.json:58` (`"@types/node": "^20.10.0"`), vs engines `backend/package.json:74-75` (`node ^20.19 || ^22.12 || >=24`) and CI `ci.yml:18-20` (`NODE_VERSION: '22'`) and `Dockerfile:15,37` (`node:22-alpine`).
 - **Observation:** The whole stack moved to the Node-22 generation (Prisma 7 requires `^22.12`, Node 20 hit EOL Apr 2026 — see `Dockerfile:11-14`), but the TypeScript ambient types are still `@types/node@^20` (installed `20.19.27`, latest `25.9.3` per `npm outdated`). The dev `tsx`/`vitest` run on Node 22.
 - **Impact:** Hygiene only. Type definitions for Node 22-only APIs are absent, so code using newer stdlib surface could typecheck against stale 20.x signatures (a false-green or false-red in the build, not a runtime/security bug). No PHI or exploit path.
 - **Fix:** Bump the devDependency to `@types/node@^22` to match the engine floor (`cd backend && npm i -D @types/node@^22`). Keep it within the supported engine range; do not jump to `@types/node@25` (ahead of the runtime).
 - **Evidence:**
   ```jsonc
-  // backend/package.json:59 — types lag the runtime
+  // backend/package.json:56 — types lag the runtime
   "@types/node": "^20.10.0",
-  // backend/package.json:76-77 — engines target 22/24
+  // backend/package.json:72-73 — engines target 22/24
   "engines": { "node": "^20.19 || ^22.12 || >=24" }
   ```
 
 ### F-4 — Several major runtime-dependency updates pending; no documented pin rationale for the staying-back ones — **Low**
-- **Location:** `backend/package.json:22-46` and root `package.json:22-59` (assessed via `npm outdated` on both trees).
+- **Location:** `backend/package.json:22-45` and root `package.json:22-59` (assessed via `npm outdated` on both trees).
 - **Observation:** `npm outdated` shows a substantial set of **major** updates available for *runtime* deps that the repo is intentionally or inertially holding back, with no in-repo note documenting the decision for most of them. Backend: `express 4.22.2 → 5.2.1`, `zod 3.25.76 → 4.4.3`, `helmet 7.2.0 → 8.2.0`, `rate-limit-redis 4.3.1 → 5.0.0`, `bcryptjs 2.4.3 → 3.0.3`, `uuid 9.0.1 → 14.0.0`, `dotenv 16.6.1 → 17.4.2`, `@anthropic-ai/sdk 0.91.1 → 0.104.2`. Frontend: `react/react-dom 18.3.1 → 19.2.7`, `tailwindcss 3.4.19 → 4.3.1`, `pdfjs-dist 4.10.38 → 6.0.227`, `tesseract.js 5.1.1 → 7.0.0`, `lucide-react 0.344.0 → 1.20.0`, `html2canvas-pro 1.6.7 → 2.0.4`. The checklist's "Document any intentional version pins" box is only satisfied for `pdf-parse` (exact `1.1.1` with the documented 2.x-trap rationale, `13-dependency-health.md:104`) and the `rollup` overrides; the security-relevant majors (`helmet`, `zod` validation, `bcryptjs` hashing, `express`) have no recorded "why we're staying on N".
 - **Impact:** Low / hygiene. None of these are *known-vulnerable* at the pinned versions (frontend audit = 0 vulns; backend Highs/Criticals limited to F-1). The risk is drift: the longer security-relevant libs (`helmet`, `express`, `bcryptjs`, `zod`) sit a major behind, the larger and riskier the eventual upgrade, and a future CVE in the held-back line may force an urgent breaking bump. `@anthropic-ai/sdk` lagging 13 minor releases in the 0.x line (where 0.x can carry breaking changes) is worth a deliberate look since it's the egress-to-Claude path.
 - **Fix:** Treat as backlog, not an emergency. Let Dependabot open the per-package major PRs (already enabled, `dependabot.yml`); for each security-relevant lib (`helmet`, `express` 5, `zod` 4, `bcryptjs` 3) schedule a one-at-a-time upgrade with the full backend suite (`npm run test:ci` + `test:rls`). Record any *deliberate* hold (e.g. "staying on express 4 until X") as a comment near the dep in `package.json`, matching the `pdf-parse` precedent, so the "document intentional pins" box is honestly checkable.
@@ -92,11 +92,11 @@ The single High is a **process/CI-gate** exposure, not a runtime-reachable PHI b
 - [x] **No Critical advisories in either tree** — frontend 0 total; backend `critical:0` (live `npm audit --json`).
 - [x] **`pdf-parse` pinned to EXACT `1.1.1` (no caret), 2.x trap avoided** — `backend/package.json:42` `"pdf-parse": "1.1.1"`; `npm outdated` shows `Current 1.1.1 / Latest 2.4.5` and it was NOT auto-bumped.
 - [x] **Both lockfiles committed and present** — Glob found `package-lock.json` and `backend/package-lock.json`; both `lockfileVersion: 3`.
-- [x] **CI installs via `npm ci` (not `npm install`) in every job** — `ci.yml:38` (frontend), `ci.yml:77` (backend), `ci.yml:199` (rls); `Dockerfile:24` (builder) and `Dockerfile:59` (prod, `--omit=dev`).
+- [x] **CI installs via `npm ci` (not `npm install`) in every job** — `ci.yml:38` (frontend), `ci.yml:77` (backend), `ci.yml:204` (rls); `Dockerfile:24` (builder) and `Dockerfile:59` (prod, `--omit=dev`).
 - [x] **`rollup → @rollup/wasm-node` override intact in both trees** — root `package.json:65-67`, backend `package.json:83-85`; root lockfile resolves `@rollup/wasm-node@4.61.1` at `package-lock.json:1759-1761` (override in effect, not silently dropped).
 - [x] **Dev deps excluded from the production image** — `Dockerfile:59` `RUN npm ci --omit=dev` in the production stage; builder stage's `node_modules` is not copied forward (only `dist` + `generated`, `Dockerfile:68-69`).
-- [x] **Production deps in `dependencies`, build/test tooling in `devDependencies`** — runtime libs (express, @prisma/client, pg, jsonwebtoken, bcryptjs, helmet, zod, multer, pdf-parse, @anthropic-ai/sdk, @google-cloud/*, ioredis) under `backend/package.json:22-46`; `prisma` CLI, eslint, vitest, tsx, typescript, @types/* under `devDependencies` `backend/package.json:48-74`.
-- [x] **Node baseline = 22, single-sourced** — `ci.yml:17-20` `NODE_VERSION: '22'`; `Dockerfile:15,37` `node:22-alpine` (digest-pinned `sha256:9385cd9f…`); engines `backend/package.json:76-77` `^20.19 || ^22.12 || >=24`.
+- [x] **Production deps in `dependencies`, build/test tooling in `devDependencies`** — runtime libs (express, @prisma/client, pg, jsonwebtoken, bcryptjs, helmet, zod, multer, pdf-parse, @anthropic-ai/sdk, @google-cloud/*, ioredis) under `backend/package.json:22-45`; `prisma` CLI, eslint, vitest, tsx, typescript, @types/* under `devDependencies` `backend/package.json:47-72`.
+- [x] **Node baseline = 22, single-sourced** — `ci.yml:17-20` `NODE_VERSION: '22'`; `Dockerfile:15,37` `node:22-alpine` (digest-pinned `sha256:9385cd9f…`); engines `backend/package.json:74-75` `^20.19 || ^22.12 || >=24`.
 - [x] **CI security gate runs `npm audit --audit-level=high` on BOTH trees** — `ci.yml:138-139` (frontend), `ci.yml:141-143` (backend); deploy gated on it via `deploy.yml:57-58` (`uses: ./.github/workflows/ci.yml`) + `deploy.yml:66` (`needs: ci`).
 - [x] **Dependabot enabled for both npm trees + GitHub Actions** — `.github/dependabot.yml:3-12` (root `/` and `/backend`, weekly) + `:17-20` (github-actions, monthly); typescript-eslint grouped (`:13-16`).
 - [x] **8 backend moderates match the documented deferred set** — live audit confirms `uuid`/`teeny-request`/`retry-request`/`gaxios` under `@google-cloud/storage`, and `@hono/node-server`/`@prisma/dev`/`prisma` chain; their non-breaking-less "fixes" are breaking majors (`@google-cloud/storage@5.18.3` semver-major, `prisma@6.19.3` downgrade, `uuid@14`) — matching the `ci.yml:129-137` rationale.

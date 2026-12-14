@@ -40,7 +40,7 @@ Every third-party service the app pays for, its metered unit, the code entry poi
 | Cloud SQL | instance-hour + storage | `database.ts:58` (`DATABASE_URL`); instance class in GCP Console | none in code | TBD (external: GCP Cloud SQL, project `ownmyhealth-prod`) |
 | Redis / Cloud Memorystore | instance-hour (only when `REDIS_URL` set) | `rateLimitStore.ts` (deps `ioredis`, `rate-limit-redis` — `backend/package.json:37,44`); `config/index.ts:160` (`REDIS_URL` default `''`) | none in code | TBD (external: GCP Memorystore; billed only when enabled) |
 
-**Paid-SDK evidence** (`backend/package.json:22-46`):
+**Paid-SDK evidence** (`backend/package.json:22-45`):
 
 ```json
 // Source: backend/package.json:L23-L28
@@ -400,7 +400,7 @@ Enforcement is via `planGating` middleware (`requirePlanLimit(...)` mounted on e
 
 ## Acceptance questions (self-answered from this doc)
 
-**Q1. Which services does OwnMyHealth pay for?** → Anthropic Claude API, Google Document AI, Google Cloud Storage, Cloud Run, Cloud SQL, SendGrid, and (optionally, when `REDIS_URL` set) Cloud Memorystore — see [§1 table](#1-cost-structure-derived-from-code), evidenced from `backend/package.json:23-44`.
+**Q1. Which services does OwnMyHealth pay for?** → Anthropic Claude API, Google Document AI, Google Cloud Storage, Cloud Run, Cloud SQL, SendGrid, and (optionally, when `REDIS_URL` set) Cloud Memorystore — see [§1 table](#1-cost-structure-derived-from-code), evidenced from `backend/package.json:23-43`.
 
 **Q2. What's the per-user cost formula?** → [§5](#5-per-user-cost-model): `fixed_infra/active_users + min(claude_calls × avg_cost, $5×30) + doc_ai_pages × $/page + emails × $/email + gcs × $/GB-mo`.
 

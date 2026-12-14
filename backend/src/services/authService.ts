@@ -16,7 +16,6 @@
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
-import { v4 as uuidv4 } from 'uuid';
 import { config } from '../config/index.js';
 import { JWT_SIGN_OPTIONS, JWT_VERIFY_OPTIONS } from '../config/jwtOptions.js';
 import { CURRENT_TERMS_VERSION } from '../config/legal.js';
@@ -454,7 +453,7 @@ export function generateAccessToken(user: User): string {
     // M1: per-token id so a single access token can be revoked cross-instance
     // (see revokeAccessTokenCrossInstance) without stamping the per-user
     // tokensValidAfter cutoff, which would log out the user's other devices.
-    jti: uuidv4(),
+    jti: crypto.randomUUID(),
   };
 
   return jwt.sign(payload, config.jwt.accessSecret, {
@@ -495,7 +494,7 @@ export function isDemoEmail(email: string): boolean {
  * @param metadata - Optional session metadata (IP address, user agent)
  */
 export async function generateRefreshToken(user: User, metadata?: SessionMetadata): Promise<string> {
-  const tokenId = uuidv4();
+  const tokenId = crypto.randomUUID();
 
   // Demo users get a longer session (30 days) when demo mode is enabled
   const isDemo = isDemoUser(user) && config.demo.enabled;
