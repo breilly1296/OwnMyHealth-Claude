@@ -32,22 +32,22 @@ There are exactly **five** workflows under `.github/workflows/`:
 - **Platform**: GitHub Actions
 - **CI Workflow**: `ci.yml` — **five live jobs**: `frontend`, `backend`, `security`, `rls`, and **`e2e`** (`ci.yml:24,59,106,155,221`). The e2e job was wired on 2026-07-11 (`919398a`, closing the long-standing TODO); a stale commented-out `e2e-tests` block still sits below it at `ci.yml:327+` and should be deleted. Also exposes `workflow_call` so `deploy.yml` can invoke it as a reusable workflow. Runs on push to `main`/`master`/`develop`/`claude/**` and PRs to `main`/`master`/`develop`.
 - **History-scan Workflow**: `secret-history-scan.yml` — scheduled full-history gitleaks scan (OMH-M01), independent of `ci.yml`. Failing by design until OF-01 is resolved.
-- **Deploy Workflow**: `deploy.yml` — a gated canary, NOT a single all-at-once deploy. Jobs: `ci` (invokes `ci.yml` as a reusable workflow — the ENTIRE deploy is gated on lint+test+build+gitleaks+audit+RLS; `deploy.yml:57-58`) → `build-and-stage` (`needs: ci`; Docker build → Artifact Registry → **runs DB migrations as the `ownmyhealth-migrate` Cloud Run job AFTER image push, BEFORE staging** → Cloud Run at **0% traffic** with a `staging-<sha>` tag) → `smoke-test` (probe tagged URL `/api/v1/health`) → `promote` (shift 100% via explicit `--to-revisions`, then post-promote prod health probe, then remove staging tag); `deploy-frontend` is gated on `needs: [ci, promote]` (ships only AFTER the backend promotes — it does NOT run in parallel; `deploy.yml:300-301`). A top-level `concurrency` group (`deploy-cloudrun-${{ github.ref }}`, `cancel-in-progress: false`; `deploy.yml:33-35`) serializes deploys so two pushes can't interleave around the shared migrate job.
+- **Deploy Workflow**: `deploy.yml` — a gated canary, NOT a single all-at-once deploy. Jobs: `ci` (invokes `ci.yml` as a reusable workflow — the ENTIRE deploy is gated on lint+test+build+gitleaks+audit+RLS; `deploy.yml:61-62`) → `build-and-stage` (`needs: ci`; Docker build → Artifact Registry → **runs DB migrations as the `ownmyhealth-migrate` Cloud Run job AFTER image push, BEFORE staging** → Cloud Run at **0% traffic** with a `staging-<sha>` tag) → `smoke-test` (probe tagged URL `/api/v1/health`) → `promote` (shift 100% via explicit `--to-revisions`, then post-promote prod health probe, then remove staging tag); `deploy-frontend` is gated on `needs: [ci, promote]` (ships only AFTER the backend promotes — it does NOT run in parallel; `deploy.yml:304-305`). A top-level `concurrency` group (`deploy-cloudrun-${{ github.ref }}`, `cancel-in-progress: false`; `deploy.yml:37-39`) serializes deploys so two pushes can't interleave around the shared migrate job.
 - **Staging Workflow**: `deploy-staging.yml` — push to `staging`; builds + deploys straight to 100% traffic on `ownmyhealth-backend-staging` (no canary, no gated promote — "staging is the smoke test").
 - **Maintenance Workflow**: `maintenance.yml` — manual `workflow_dispatch` only; runs the chosen one-time data migration as the `ownmyhealth-maintenance` Cloud Run job (same image the service is serving, cloning its env + Secret Manager mounts so re-encrypted PHI is decryptable by the live key). DRY-RUN unless `apply=true`.
 - **Container Registry**: GCP Artifact Registry (`us-central1-docker.pkg.dev`, repository `ownmyhealth`)
 - **Backend Deployment**: Cloud Run service `ownmyhealth-backend` (project `ownmyhealth-prod`, region `us-central1`, `--max-instances=3`)
 - **Frontend Deployment**: GCS bucket `ownmyhealth-frontend` via `gsutil rsync -d -r` + `setmeta` no-cache on `index.html`
-- **Trigger**: `deploy.yml` on push to `master`/`main` or `workflow_dispatch`; `deploy-staging.yml` on push to `staging` or `workflow_dispatch`
+- **Trigger**: `deploy.yml` on `workflow_dispatch` only (its push-to-`master`/`main` trigger was removed 2026-12-13 under the sandbox posture); `deploy-staging.yml` on push to `staging` or `workflow_dispatch`
 
 ## Checklist
 
 ### 1. Workflow Security
 - [ ] Uses specific action versions (not `@latest` or `@master`)
-- [ ] Third-party actions pinned to full commit SHAs — **already done per F-30** (resolved 2026-06-01): `actions/checkout@34e1148…# v4.3.1`, `actions/setup-node@49933ea…# v4.4.0`, `google-github-actions/auth@c200f36…# v2.1.13`, `google-github-actions/setup-gcloud@e427ad8…# v2.2.1` (`deploy.yml:3-11` documents the pins; `deploy.yml:74,77,83,319`; `ci.yml:30,33,52`). There is NO `TODO(supply-chain)` — confirm Renovate/Dependabot still bumps them with a reviewable diff.
+- [ ] Third-party actions pinned to full commit SHAs — **already done per F-30** (resolved 2026-06-01): `actions/checkout@34e1148…# v4.3.1`, `actions/setup-node@49933ea…# v4.4.0`, `google-github-actions/auth@c200f36…# v2.1.13`, `google-github-actions/setup-gcloud@e427ad8…# v2.2.1` (`deploy.yml:3-11` documents the pins; `deploy.yml:78,77,83,319`; `ci.yml:30,33,52`). There is NO `TODO(supply-chain)` — confirm Renovate/Dependabot still bumps them with a reviewable diff.
 - [ ] Secrets accessed via `${{ secrets.* }}` only (the only secret used is `secrets.GCP_SA_KEY`)
 - [ ] No secrets echoed to logs
-- [ ] Permissions minimized — **every workflow now declares a top-level `permissions: contents: read`** least-privilege block (`deploy.yml:25-26`, `ci.yml:14-15`, `deploy-staging.yml:12-13`, `maintenance.yml:41-42`; `deploy.yml:59-60` also sets it on the reusable `ci` job). Confirm none re-broaden it (e.g. no stray `id-token: write` until WIF migration).
+- [ ] Permissions minimized — **every workflow now declares a top-level `permissions: contents: read`** least-privilege block (`deploy.yml:29-30`, `ci.yml:14-15`, `deploy-staging.yml:12-13`, `maintenance.yml:41-42`; `deploy.yml:63-64` also sets it on the reusable `ci` job). Confirm none re-broaden it (e.g. no stray `id-token: write` until WIF migration).
 
 ### 2. Secret Handling
 - [ ] Secrets not printed in debug output
@@ -66,7 +66,7 @@ There are exactly **five** workflows under `.github/workflows/`:
 - [ ] `apk update && apk upgrade` runs in the production stage to patch base-image CVEs
 - [ ] `HEALTHCHECK` defined (wget `/health`) — present
 - [ ] Header comment correctly names the target — `backend/Dockerfile:1-2` already says "Production-ready Node.js container for GCP Cloud Run deployment" (the old "AWS ECS" mismatch is fixed; no action needed)
-- [ ] **RT-H1 security-tier baked into the image**: `ENV NODE_ENV=production` + `ENV OMH_DEPLOY_ENFORCE_PROD=true` (`backend/Dockerfile:42-54`) so a deployed image hard-fails at boot (`config/index.ts`) if NODE_ENV resolves to the dev tier; `deploy.yml:176-190` also sets `NODE_ENV=production` via `--update-env-vars`
+- [ ] **RT-H1 security-tier baked into the image**: `ENV NODE_ENV=production` + `ENV OMH_DEPLOY_ENFORCE_PROD=true` (`backend/Dockerfile:42-54`) so a deployed image hard-fails at boot (`config/index.ts`) if NODE_ENV resolves to the dev tier; `deploy.yml:180-194` also sets `NODE_ENV=production` via `--update-env-vars`
 
 ### 4. .dockerignore Coverage
 Check both `.dockerignore` (root) and `backend/.dockerignore` (the build context for `backend/Dockerfile` is `backend/`, so the backend file is the one that actually applies to the image):
@@ -85,9 +85,9 @@ Check both `.dockerignore` (root) and `backend/.dockerignore` (the build context
 - [ ] `prisma generate` runs in both stages with the dummy `DATABASE_URL` (no live DB at build time)
 
 ### 6. Deployment Process (`deploy.yml`)
-- [ ] **Whole deploy gated on CI**: leading `ci` job invokes `ci.yml` (`deploy.yml:57-58`) and `build-and-stage` has `needs: ci` (`deploy.yml:65-66`) — a commit that fails lint/test/build/gitleaks/audit/RLS is never built or shipped
-- [ ] **Migrations run as a dedicated Cloud Run job, NOT at container boot**: `ownmyhealth-migrate` (env `MIGRATE_JOB`, `deploy.yml:43`) is deployed+executed in `build-and-stage` AFTER image push and BEFORE the revision is staged, via `gcloud run jobs deploy/execute --wait` running `npx prisma migrate deploy` (`--max-retries 0`, `--task-timeout 10m`; `deploy.yml:106-161`). The Dockerfile CMD is `["node", "dist/app.js"]` — the old `migrate && node` boot CMD is gone (`backend/Dockerfile:86-93`)
-- [ ] Top-level `concurrency` group serializes deploys around the shared migrate job (`deploy.yml:33-35`, `cancel-in-progress: false`) so two pushes can't interleave image mutation of the migrate job
+- [ ] **Whole deploy gated on CI**: leading `ci` job invokes `ci.yml` (`deploy.yml:61-62`) and `build-and-stage` has `needs: ci` (`deploy.yml:69-70`) — a commit that fails lint/test/build/gitleaks/audit/RLS is never built or shipped
+- [ ] **Migrations run as a dedicated Cloud Run job, NOT at container boot**: `ownmyhealth-migrate` (env `MIGRATE_JOB`, `deploy.yml:47`) is deployed+executed in `build-and-stage` AFTER image push and BEFORE the revision is staged, via `gcloud run jobs deploy/execute --wait` running `npx prisma migrate deploy` (`--max-retries 0`, `--task-timeout 10m`; `deploy.yml:110-165`). The Dockerfile CMD is `["node", "dist/app.js"]` — the old `migrate && node` boot CMD is gone (`backend/Dockerfile:86-93`)
+- [ ] Top-level `concurrency` group serializes deploys around the shared migrate job (`deploy.yml:37-39`, `cancel-in-progress: false`) so two pushes can't interleave image mutation of the migrate job
 - [ ] Canary, not all-at-once: new revision deployed at `--no-traffic` with a `staging-<sha>` tag before any prod shift
 - [ ] Health check gates traffic: `smoke-test` job probes the tagged URL `/api/v1/health` (6 retries) before `promote` runs
 - [ ] Post-promote prod health probe (`https://api.ownmyhealth.io/api/v1/health`) after the 100% shift

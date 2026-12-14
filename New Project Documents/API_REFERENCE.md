@@ -35,7 +35,7 @@ This doc passes the five tests in `_doc-quality.md` (question-answering, path-an
 
 | Env | Base URL | Source |
 |---|---|---|
-| Production | `https://api.ownmyhealth.io/api/v1` | `.github/workflows/deploy.yml:279` (health probe) + `:330` (`VITE_API_URL`) |
+| Production | `https://api.ownmyhealth.io/api/v1` | `.github/workflows/deploy.yml:283` (health probe) + `:330` (`VITE_API_URL`) |
 | Staging | `https://api-staging.ownmyhealth.io/api/v1` | `.github/workflows/deploy-staging.yml:94` |
 | Local dev | `http://localhost:3001/api/v1` | `PORT` default `3001` (`config/index.ts:81`); frontend default `VITE_API_URL=http://localhost:3001` (`.env.example:15`) |
 
@@ -821,7 +821,7 @@ It is CSRF-exempt because a scheduler can't carry the double-submit cookie; the 
 | `GET /` | `app.ts:287` | none | `{ success:true, data:{ name:'OwnMyHealth API', version, environment, documentation } }` |
 | `GET /api/v1/csrf-token` | `app.ts:284` | none | `{ success:true, data:{ csrfToken } }` (`csrf.ts:217-226`) |
 
-The Cloud Run deploy probes `GET /api/v1/health` (`deploy.yml:279`); `GET /health` (top-level) is the container/liveness probe.
+The Cloud Run deploy probes `GET /api/v1/health` (`deploy.yml:283`); `GET /health` (top-level) is the container/liveness probe.
 
 ---
 

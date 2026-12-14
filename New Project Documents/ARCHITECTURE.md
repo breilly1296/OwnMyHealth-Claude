@@ -741,7 +741,8 @@ flowchart LR
 > **Deployment status (2026-08-01): none of the above is currently running.** GCP billing was disabled
 > ~2026-07-12; deploys fail at image push. `deploy.yml`, `deploy-staging.yml`, and `maintenance.yml`
 > have no reachable target. `ci.yml` and `secret-history-scan.yml` are unaffected and still gate every
-> merge. Read this section as the launch pipeline to restore, not as live operations. Restoring it has
+> merge. Since 2026-12-13 `deploy.yml` runs only when started by hand (its push-to-`master` trigger is
+> removed), so a merge no longer attempts a deploy. Read this section as the launch pipeline to restore, not as live operations. Restoring it has
 > a hard precondition: **OF-01** — the `ocr-service@` private key recoverable from git history must be
 > deleted in IAM *before* billing is re-enabled, because re-enabling silently re-arms it.
 

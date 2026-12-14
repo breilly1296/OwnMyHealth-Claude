@@ -36,7 +36,7 @@ Every third-party service the app pays for, its metered unit, the code entry poi
 | Google Document AI | pages processed (image OCR) | `ocrService.ts:301` (`client.processDocument`), exported `processDocument` `ocrService.ts:376` | `uploadLimiter` 20/hr + `pdfUploadsPerMonth` plan quota — **NOT** the AI dollar cap (no `trackAIUsage` on this path) | TBD (external: GCP Document AI pricing page, ~$1.50/1k pages list) |
 | Google Cloud Storage | GB-months stored + ops | `storageService.ts:51` (`uploadFile`), `:119` (`deleteFile`), `:162` (`deleteFiles`) | `uploadLimiter` 20/hr (writes); reads ungated | TBD (external: GCP GCS pricing page) |
 | SendGrid | emails sent | `emailService.ts:59-61` (lazy `@sendgrid/mail` import + `sgMail.send`) | none (no email-specific rate limiter) | TBD (external: SendGrid plan tier) |
-| Cloud Run | vCPU-seconds + requests | `.github/workflows/deploy.yml:189` (`--max-instances=3`; no `--cpu`/`--memory` → Cloud Run defaults 1 vCPU / 512 MiB) | `--max-instances=3` ceiling | TBD (external: GCP Cloud Run pricing) |
+| Cloud Run | vCPU-seconds + requests | `.github/workflows/deploy.yml:193` (`--max-instances=3`; no `--cpu`/`--memory` → Cloud Run defaults 1 vCPU / 512 MiB) | `--max-instances=3` ceiling | TBD (external: GCP Cloud Run pricing) |
 | Cloud SQL | instance-hour + storage | `database.ts:58` (`DATABASE_URL`); instance class in GCP Console | none in code | TBD (external: GCP Cloud SQL, project `ownmyhealth-prod`) |
 | Redis / Cloud Memorystore | instance-hour (only when `REDIS_URL` set) | `rateLimitStore.ts` (deps `ioredis`, `rate-limit-redis` — `backend/package.json:37,44`); `config/index.ts:160` (`REDIS_URL` default `''`) | none in code | TBD (external: GCP Memorystore; billed only when enabled) |
 
@@ -87,12 +87,12 @@ Recurring infrastructure independent of per-call usage. The *count* of instances
 
 | Line item | Amount | Source (repo) | Resolution path (external) |
 |---|---|---|---|
-| Cloud Run baseline | TBD (external) | `deploy.yml:189` — `--max-instances=3`, no `--cpu`/`--memory` → defaults 1 vCPU / 512 MiB; min-instances not set → scales to 0 when idle | GCP billing, project `ownmyhealth-prod`, service `ownmyhealth-backend` |
-| Cloud Run migrate job | TBD (external, negligible) | `deploy.yml:139-150` — `ownmyhealth-migrate` job, `--memory 512Mi`, `--task-timeout 10m`, runs once per deploy | GCP billing (per-execution, minutes/month) |
-| Cloud SQL (PostgreSQL) | TBD (external) | `database.ts:58` reads `DATABASE_URL`; instance `ownmyhealth-prod:us-central1:ownmyhealth-db` (`deploy.yml:46`) | GCP billing — instance class set in Console, not repo |
+| Cloud Run baseline | TBD (external) | `deploy.yml:193` — `--max-instances=3`, no `--cpu`/`--memory` → defaults 1 vCPU / 512 MiB; min-instances not set → scales to 0 when idle | GCP billing, project `ownmyhealth-prod`, service `ownmyhealth-backend` |
+| Cloud Run migrate job | TBD (external, negligible) | `deploy.yml:143-154` — `ownmyhealth-migrate` job, `--memory 512Mi`, `--task-timeout 10m`, runs once per deploy | GCP billing (per-execution, minutes/month) |
+| Cloud SQL (PostgreSQL) | TBD (external) | `database.ts:58` reads `DATABASE_URL`; instance `ownmyhealth-prod:us-central1:ownmyhealth-db` (`deploy.yml:50`) | GCP billing — instance class set in Console, not repo |
 | Redis / Cloud Memorystore | TBD (external, $0 unless enabled) | `config/index.ts:160` (`REDIS_URL` default `''`); deps `ioredis`/`rate-limit-redis` | GCP billing — only billed if `REDIS_URL` is set (currently optional) |
-| GCS bucket (frontend + user files) | TBD (external) | `config/index.ts:202` (`ownmyhealth-user-files`); `deploy.yml:42` (`ownmyhealth-frontend`) | GCP billing — storage + egress |
-| Domain (`ownmyhealth.io`) | TBD (external) | referenced `deploy.yml:279` (`api.ownmyhealth.io`), `config/index.ts:245` | Registrar invoice |
+| GCS bucket (frontend + user files) | TBD (external) | `config/index.ts:202` (`ownmyhealth-user-files`); `deploy.yml:46` (`ownmyhealth-frontend`) | GCP billing — storage + egress |
+| Domain (`ownmyhealth.io`) | TBD (external) | referenced `deploy.yml:283` (`api.ownmyhealth.io`), `config/index.ts:245` | Registrar invoice |
 | Monitoring / security subscriptions | $0 in code | no observability SDK in any `package.json` (Grep confirmed) | n/a — if one is added later, add it here |
 
 > Cloud Run scales to **zero** when idle (no `--min-instances` flag in `deploy.yml`), so the "fixed" Cloud Run cost is closer to per-request than a flat reservation. The only hard floor is Cloud SQL (always-on instance) and the GCS storage at rest.
@@ -236,7 +236,7 @@ sequenceDiagram
 
 The accumulator is **pluggable** (`aiCostTracker.ts:9-21`):
 
-- **Default (in-memory, per-process)** — under Cloud Run autoscale the *effective* global ceiling is `N × $50` where N = running instances, **bounded by `--max-instances=3`** (`deploy.yml:189`). So worst-case global Claude spend with the default store ≈ **$150/day** (3 × $50), and per-user ≈ **$15/day** (3 × $5) if a user's requests fan out across all instances.
+- **Default (in-memory, per-process)** — under Cloud Run autoscale the *effective* global ceiling is `N × $50` where N = running instances, **bounded by `--max-instances=3`** (`deploy.yml:193`). So worst-case global Claude spend with the default store ≈ **$150/day** (3 × $50), and per-user ≈ **$15/day** (3 × $5) if a user's requests fan out across all instances.
 - **Shared (`RedisSpendStore`, when `REDIS_URL` set)** — atomic `INCRBYFLOAT`-then-compare per key makes the cap **exact across instances** ($50/day global, $5/day per user) and removes the N×budget caveat (`aiCostTracker.ts:189-216`).
 
 > **Worst-case Claude spend bound (default store):** ≤ `3 × $50 = $150/day` global. **(Redis store):** ≤ `$50/day` global. Document AI is excluded from both.
@@ -366,7 +366,7 @@ Intentionally external — the repo holds none of these. Slots + resolution path
 |---|---|---|
 | Business credit card(s) | TBD (external) | Owner / accounting |
 | Business bank account | TBD (external) | Owner / accounting |
-| GCP billing account | TBD (external) | GCP Console → Billing, project `ownmyhealth-prod` (`deploy.yml:38`) |
+| GCP billing account | TBD (external) | GCP Console → Billing, project `ownmyhealth-prod` (`deploy.yml:42`) |
 | SendGrid account / plan | TBD (external) | SendGrid dashboard (account behind `SENDGRID_API_KEY`) |
 | Anthropic account / billing | TBD (external) | Anthropic Console (account behind `ANTHROPIC_API_KEY`); requires active BAA — `ANTHROPIC_BAA_ACTIVE` gate, `config/index.ts:220` |
 
@@ -416,7 +416,7 @@ Enforcement is via `planGating` middleware (`requirePlanLimit(...)` mounted on e
 
 **Q8. On-paper max cost/user if rate limits exploited continuously, vs dollar-capped max?** → Count bound: ~7,200 AI calls/mo (10/hr × 720) which at Sonnet ~$0.054 ≈ $389/mo; dollar-capped max: per-user `$5/day = ~$150/mo` (or ≤ `3 × $5 = $15/day = ~$450/mo` with the **default in-memory** store across 3 instances; exact $150/mo with Redis) — [§4](#4-ai-dollar-budget-circuit-breaker) & [§7](#7-rate-limit-cost-ceilings).
 
-**Q9. Which fixed costs derive from repo vs need GCP console?** → Repo gives the *count/presence*: `--max-instances=3` + defaults (`deploy.yml:189`), Cloud SQL instance name (`deploy.yml:46`), Redis optionality (`config/index.ts:160`). Dollar amounts need the GCP console. Instance sizing is in the deploy workflows, **not** `railway.toml`.
+**Q9. Which fixed costs derive from repo vs need GCP console?** → Repo gives the *count/presence*: `--max-instances=3` + defaults (`deploy.yml:193`), Cloud SQL instance name (`deploy.yml:50`), Redis optionality (`config/index.ts:160`). Dollar amounts need the GCP console. Instance sizing is in the deploy workflows, **not** `railway.toml`.
 
 **Q10. Which service has no in-repo rate limit (no cost ceiling in code)?** → **SendGrid email** — no email-specific limiter in `rateLimiter.ts` ([§1](#1-cost-structure-derived-from-code), [§3c](#3c-sendgrid-email)). (Document AI *does* have a count ceiling via `uploadLimiter` but no *dollar* ceiling.)
 
@@ -431,7 +431,7 @@ Enforcement is via `planGating` middleware (`requirePlanLimit(...)` mounted on e
 
 - `./23-financial-tracker-doc.md` (Files-to-review table) lists `backend/src/middleware/rateLimiter.ts` as holding "**Eight** rate limiters" — confirmed exactly 8 (`standardLimiter`, `authLimiter`, `strictAuthLimiter`, `uploadLimiter`, `sensitiveLimiter`, `aiLimiter`, `providerAccessRequestLimiter`, `bulkOperationLimiter` at `rateLimiter.ts:66,88,105,134,151,177,211,240`). No drift; recorded for traceability.
 - The prompt's §3/§7 examples imply Document AI is "AI" spend; verified it is **not** dollar-tracked (`ocrService.ts:301` has no `trackAIUsage`), consistent with the prompt's own §4 caveat. No code/prompt conflict — the doc surfaces the gap as instructed.
-- The prompt notes instance sizing "moved out of `backend/railway.toml`." Confirmed: sizing (`--max-instances=3`, no `--cpu`/`--memory`) lives in `deploy.yml:189` and `deploy-staging.yml:88`; `railway.toml` was not cited for sizing.
+- The prompt notes instance sizing "moved out of `backend/railway.toml`." Confirmed: sizing (`--max-instances=3`, no `--cpu`/`--memory`) lives in `deploy.yml:193` and `deploy-staging.yml:88`; `railway.toml` was not cited for sizing.
 - `CLAUDE.md` (root) still describes "10 controllers" / "13 route files" / "18 services" and lists a `uploadController.ts` — these are stale vs HEAD (18 route files; upload handlers now under `controllers/upload/`). Not financial-doc-owned, but flagged for the prompt-refresh task.
 
 ---

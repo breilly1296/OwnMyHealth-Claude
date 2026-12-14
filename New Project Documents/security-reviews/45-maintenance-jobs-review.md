@@ -162,7 +162,7 @@ The jobs are well-built: dry-run-by-default, per-user RLS-authorized writes, cor
 - [x] Trigger is `workflow_dispatch` ONLY — `maintenance.yml:20` (no `push`/`pull_request`/`schedule`). *(WHO can dispatch is the F-2 gap.)*
 - [x] Token is least-privilege — `permissions: contents: read`, `maintenance.yml:41-42`. No `id-token`/`packages`/`contents: write`.
 - [x] Only secret consumed is `secrets.GCP_SA_KEY` → `google-github-actions/auth` `credentials_json` — `maintenance.yml:62-65`; never echoed.
-- [x] Runs as the service's runtime SA, not deploy SA — `RUNTIME_SA` read from the live service (`maintenance.yml:94`) and passed via `--service-account` (`:113-114, 141`). Mirrors deploy.yml's migrate-job pattern (`deploy.yml:125-131,145`).
+- [x] Runs as the service's runtime SA, not deploy SA — `RUNTIME_SA` read from the live service (`maintenance.yml:94`) and passed via `--service-account` (`:113-114, 141`). Mirrors deploy.yml's migrate-job pattern (`deploy.yml:129-135,145`).
 - [x] Live `PHI_ENCRYPTION_KEY` reaches the job only as a cloned Secret Manager mount — `SECRET_PAIRS` built from the service's `valueFrom.secretKeyRef` and passed via `--set-secrets` (`maintenance.yml:103-112`); plaintext key never materialized in the workflow. (Acceptance Q3 satisfied: the key is always the live service's Secret Manager value — the job clones the serving revision's exact secret wiring.)
 - [x] Concurrency guard, non-cancel — `concurrency: group: maintenance-${{ github.ref }}; cancel-in-progress: false`, `maintenance.yml:44-48`.
 - [x] Run is observable after the fact — `Print job output (counts)` step (`maintenance.yml:151-169`) + the Cloud Run job execution record. *(Durable AuditLog gap is F-3.)*
@@ -196,7 +196,7 @@ The jobs are well-built: dry-run-by-default, per-user RLS-authorized writes, cor
 - [x] `--task-timeout 30m` + `--memory 512Mi` sized for a full-fleet run — `maintenance.yml:145-146`. *(Whether the largest real users fit is Acceptance Q6 — see Unverifiable.)*
 
 ### Cross-checks
-- [x] Pinned action SHAs match deploy.yml — `auth@c200f3691d83b41bf9bbd8638997a462592937ed` and `setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f` identical in `maintenance.yml:62,68` and `deploy.yml:77,83,257,263,308,314` (the "Pinned action SHAs match deploy.yml" comment at `maintenance.yml:17` holds).
+- [x] Pinned action SHAs match deploy.yml — `auth@c200f3691d83b41bf9bbd8638997a462592937ed` and `setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f` identical in `maintenance.yml:62,68` and `deploy.yml:81,83,257,263,308,314` (the "Pinned action SHAs match deploy.yml" comment at `maintenance.yml:17` holds).
 - [x] Local npm scripts are tsx (dev-only) — `consolidate:biomarkers`/`backfill:goal-values`/`backfill:userfile-names` all `tsx src/maintenance/...` (`package.json:18-20`); prod runs `dist/maintenance/*.js` via the workflow's `--command node --args dist/...` (`maintenance.yml:81-83,142-143`).
 - [x] Nothing imports these modules — `main()` runs only on direct invocation; the maintenance entrypoints are referenced nowhere except the npm scripts and the workflow task switch (no `import ... maintenance/` hits in app code).
 

@@ -344,10 +344,10 @@ A failed migration no longer crash-loops the running service — it fails the **
 CMD ["node", "dist/app.js"]
 ```
 
-The deploy runs `prisma migrate deploy` as a dedicated Cloud Run **job** (`ownmyhealth-migrate`, `deploy.yml:43`) AFTER the image push and BEFORE the no-traffic revision is staged. `--max-retries 0` means a failed migration is **not** auto-retried — a human looks at it (`deploy.yml:139-150`). The separate `jobs execute --wait` exits nonzero on failure, which is what fails the workflow step (`deploy.yml:158-161`).
+The deploy runs `prisma migrate deploy` as a dedicated Cloud Run **job** (`ownmyhealth-migrate`, `deploy.yml:47`) AFTER the image push and BEFORE the no-traffic revision is staged. `--max-retries 0` means a failed migration is **not** auto-retried — a human looks at it (`deploy.yml:143-154`). The separate `jobs execute --wait` exits nonzero on failure, which is what fails the workflow step (`deploy.yml:162-165`).
 
 ```yaml
-# Source: .github/workflows/deploy.yml:139-161
+# Source: .github/workflows/deploy.yml:143-165
 gcloud run jobs deploy ${{ env.MIGRATE_JOB }} \
   --image "$IMAGE" \
   ...
@@ -360,9 +360,9 @@ gcloud run jobs execute ${{ env.MIGRATE_JOB }} \
   --region "${{ env.REGION }}" --project "${{ env.PROJECT_ID }}" --wait
 ```
 
-The deploy is also gated on the full CI suite (`deploy.yml:66` `needs: ci`), so a red CI never reaches the migrate step.
+The deploy is also gated on the full CI suite (`deploy.yml:70` `needs: ci`), so a red CI never reaches the migrate step.
 
-**Diagnose**: read the migrate-job execution logs (it runs as the service's runtime SA, `deploy.yml:125-134`):
+**Diagnose**: read the migrate-job execution logs (it runs as the service's runtime SA, `deploy.yml:129-138`):
 
 ```bash
 gcloud run jobs executions list --job=ownmyhealth-migrate --region=us-central1 --project=<project-id> --limit=5
@@ -371,7 +371,7 @@ gcloud logging read 'resource.type="cloud_run_job" resource.labels.job_name="own
 
 **Fix**: fix the migration (or DB state), push; the workflow re-runs the job. The old `migrate && node` boot CMD that bricked container starts (and caused the 10-day silent outage resolved 2026-06-12) was removed.
 
-**Files**: `backend/Dockerfile:86-93`; `.github/workflows/deploy.yml:43, 66, 106-161`.
+**Files**: `backend/Dockerfile:86-93`; `.github/workflows/deploy.yml:47, 66, 106-161`.
 
 **Cross-link**: [`RUNBOOK.md`](./RUNBOOK.md), [`ERROR_RECOVERY.md` → `DATABASE_ERROR`](./ERROR_RECOVERY.md).
 
@@ -382,7 +382,7 @@ gcloud logging read 'resource.type="cloud_run_job" resource.labels.job_name="own
 **Root cause**: this service promotes traffic with **explicit named revisions**, not `--to-latest`:
 
 ```yaml
-# Source: .github/workflows/deploy.yml:244-274
+# Source: .github/workflows/deploy.yml:248-278
 # Shift 100% traffic to the new revision. Uses explicit --to-revisions
 # (not --to-latest) so rollback is a deterministic, named-revision op.
 gcloud run services update-traffic ${{ env.SERVICE }} \
@@ -407,13 +407,13 @@ gcloud run services update-traffic <service> --region=us-central1 --to-latest
 gcloud run services update-traffic <service> --region=us-central1 --to-revisions=<NEW_REV>=100
 ```
 
-**Full postmortem**: TBD (external: the `cloud-run-env-update-pinning.md` postmortem and the 2026-04-17 `ANTHROPIC_BAA_ACTIVE` flip narrative live in project memory, not in-repo — resolve via the maintainer's Claude project-memory store). The in-repo evidence is the explicit `--to-revisions` promotion at `deploy.yml:244-274`.
+**Full postmortem**: TBD (external: the `cloud-run-env-update-pinning.md` postmortem and the 2026-04-17 `ANTHROPIC_BAA_ACTIVE` flip narrative live in project memory, not in-repo — resolve via the maintainer's Claude project-memory store). The in-repo evidence is the explicit `--to-revisions` promotion at `deploy.yml:248-278`.
 
-**Files**: `.github/workflows/deploy.yml:244-274`.
+**Files**: `.github/workflows/deploy.yml:248-278`.
 
 ### Docker build failure
 
-**Symptom**: `deploy.yml` red at "Build and push" (`deploy.yml:100-104`). The image is built from `backend/Dockerfile` on Node 22-alpine (digest-pinned). Read the build log; common causes are TypeScript compile errors (run `npm run build` in `backend/` locally) and a stale lockfile. **Cross-link**: [`LOCAL_DEV.md`](./LOCAL_DEV.md).
+**Symptom**: `deploy.yml` red at "Build and push" (`deploy.yml:104-108`). The image is built from `backend/Dockerfile` on Node 22-alpine (digest-pinned). Read the build log; common causes are TypeScript compile errors (run `npm run build` in `backend/` locally) and a stale lockfile. **Cross-link**: [`LOCAL_DEV.md`](./LOCAL_DEV.md).
 
 ---
 
@@ -700,4 +700,4 @@ echo "$VITE_API_URL"
 - `./18-troubleshooting-doc.md` (line 62) cites `assertRLSForced()` "runs at startup in `database.ts:270` (called :193)". The call site `:193` is **confirmed exact** (`await assertRLSForced();` at `database.ts:193`); the function definition begins at `database.ts:270` (`async function assertRLSForced()`), also **confirmed**. No drift.
 - `./18-troubleshooting-doc.md` (line 63) cites the Dockerfile `CMD` at `backend/Dockerfile:86,93`. The explanatory comment begins at `:86` and the `CMD ["node","dist/app.js"]` is at `:93` — **confirmed exact**. No drift.
 - `CLAUDE.md` is stale relative to the code this doc cites: its "Project Structure" lists 10 controllers / 8 middleware / 13 route files and an `uploadController.ts` that no longer exists (upload handlers now live under `backend/src/controllers/upload/`); it omits `tokens_valid_after`, `revoked_access_tokens`, `requireBearerAuth`, `aiSpendGuard`, `planGating`, the migrate-as-Cloud-Run-job split, and FORCE RLS. The PHI section in `CLAUDE.md` still claims `Biomarker.unit` and `InsurancePlan.planName/insurerName/benefits` are encrypted — they are not (no `*Encrypted` columns; not in `PHI_FIELDS`). This doc uses the live code, not `CLAUDE.md`.
-- The Cloud Run env-update **pinning postmortem** and the **Next.js SWC ARM64** patch detail are not in this repo (they live in project memory). They are marked `TBD (external: …)` with the in-repo evidence (`deploy.yml:244-274` for pinning; the Vite-not-Next.js note for ARM64) cited inline, rather than fabricated.
+- The Cloud Run env-update **pinning postmortem** and the **Next.js SWC ARM64** patch detail are not in this repo (they live in project memory). They are marked `TBD (external: …)` with the in-repo evidence (`deploy.yml:248-278` for pinning; the Vite-not-Next.js note for ARM64) cited inline, rather than fabricated.

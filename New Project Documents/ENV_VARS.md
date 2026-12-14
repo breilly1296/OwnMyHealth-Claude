@@ -63,7 +63,7 @@ Columns: **Name | Required? | Default | Format | Consumer(s) (file:line) | Secre
 | `JWT_REFRESH_SECRET` | required (all envs) — `config/index.ts:99` | none | secret:≥32 chars | `config/index.ts:99`; blocklist `:330`; length `:345` | yes | GCP Secret Manager | Same rules as access secret. |
 | `AUDIT_LOG_SALT` | required (all envs) — `config/envSchema.ts:248-251` | `''` (then hard-fail) | hex (≥16 chars) | `config/index.ts:87`, gate `:358` | yes | GCP Secret Manager | **NOT rotatable** — rotating makes historic audit-log PHI undecryptable (`:358-366`). |
 | `PHI_ENCRYPTION_KEY` | prod/staging — `config/envSchema.ts:224-233`; format `:436-464` | none | hex:64 (256-bit) | `config/envSchema.ts:271-280`; `encryption.ts:182` | yes | GCP Secret Manager | 64 hex chars, hex-only, non-placeholder. **NOT rotatable** — rotating orphans all encrypted PHI. |
-| `DATABASE_URL` | prod/staging (config) — `config/envSchema.ts:224-233`; always (runtime) — `database.ts:58-62` | none | url (postgres / prisma+postgres) | `database.ts:58`; required-list `config/envSchema.ts:224-233` | yes | GCP Secret Manager (`DATABASE_URL:latest`) | Migrate job consumes the same secret (`deploy.yml:144`). Throws "DATABASE_URL environment variable is not set" if unset in any env. |
+| `DATABASE_URL` | prod/staging (config) — `config/envSchema.ts:224-233`; always (runtime) — `database.ts:58-62` | none | url (postgres / prisma+postgres) | `database.ts:58`; required-list `config/envSchema.ts:224-233` | yes | GCP Secret Manager (`DATABASE_URL:latest`) | Migrate job consumes the same secret (`deploy.yml:148`). Throws "DATABASE_URL environment variable is not set" if unset in any env. |
 | `NODE_ENV` | optional | `'development'` | enum: development/staging/production | `config/index.ts:80-80`; `database.ts:120`; `mockFhirServer.ts:195` | no | Cloud Run env (+ Dockerfile `ENV`) | Drives the security tier. Dev tier loosens cookies + downgrades BAA gates to warnings. |
 | `OMH_DEPLOY_ENFORCE_PROD` | optional | unset | bool (`'true'`) | `config/index.ts:81` | no | Dockerfile `ENV` (`Dockerfile:54`) | RT-H1: if `'true'` + NODE_ENV resolves to dev → boot hard-fails (refuses to serve at dev tier on a deployed image). |
 | `PORT` | optional | `3001` | int | `config/index.ts:81` | no | Cloud Run injects `$PORT` | |
@@ -117,7 +117,7 @@ Columns: **Name | Required? | Default | Format | Consumer(s) (file:line) | Secre
 
 | Name | Required? | Default | Format | Consumer(s) (file:line) | Secret? | Where stored (prod) | Notes |
 |---|---|---|---|---|---|---|---|
-| `VITE_API_URL` | build-time | `http://localhost:3001/api/v1` | url | `src/services/api/client.ts:10`; `src/services/uploadUtils.ts:8`; `vite.config.ts:74` | no | Set in CI build step (`deploy.yml:330`) | Baked into `dist/` at build time; also rewrites the CSP `connect-src` (`vite.config.ts:32-56`). |
+| `VITE_API_URL` | build-time | `http://localhost:3001/api/v1` | url | `src/services/api/client.ts:10`; `src/services/uploadUtils.ts:8`; `vite.config.ts:74` | no | Set in CI build step (`deploy.yml:334`) | Baked into `dist/` at build time; also rewrites the CSP `connect-src` (`vite.config.ts:32-56`). |
 | `VITE_DEBUG` | build-time | unset | bool (`'true'`) | `src/utils/logger.ts:17` | no | Build env (unset in prod) | Re-enables debug/info logs in a prod build. |
 | `VITE_DEMO_MODE` | build-time | unset | bool (`'true'`) | `src/App.tsx:281`; `src/components/dashboard/DashboardHeader.tsx:90`; `src/hooks/useBiomarkerData.ts:19` | no | Build env (unset in prod) | Shows the demo login + banner; demo data path requires `import.meta.env.DEV` too (`useBiomarkerData.ts:19`). |
 | `import.meta.env.DEV` / `import.meta.env.PROD` | build-time (Vite built-in) | derived from `--mode` | bool | `src/utils/logger.ts:14`; `src/components/auth/LoginPage.tsx:79,90`; `src/services/api/client.ts:129,248` | no | n/a (Vite internal) | Vite-injected mode flags, not user-set env vars. |
@@ -126,7 +126,7 @@ Columns: **Name | Required? | Default | Format | Consumer(s) (file:line) | Secre
 
 | Name | Required? | Format | Consumer(s) (file:line) | Secret? | Where stored | Notes |
 |---|---|---|---|---|---|---|
-| `secrets.GCP_SA_KEY` | required for deploy | JSON service-account key | `deploy.yml:79,259,310`; `deploy-staging.yml` | yes | GitHub repository Secret | Authenticates `google-github-actions/auth` to GCP. Never read by the running app. |
+| `secrets.GCP_SA_KEY` | required for deploy | JSON service-account key | `deploy.yml:83,259,310`; `deploy-staging.yml` | yes | GitHub repository Secret | Authenticates `google-github-actions/auth` to GCP. Never read by the running app. |
 
 ---
 
@@ -186,7 +186,7 @@ A boot invariant rejects the impossible `SameSite=None` without `Secure` combina
 - `AI_DAILY_BUDGET_USD` (50) / `AI_USER_DAILY_BUDGET_USD` (5) — rolling per-UTC-day spend caps enforced by `aiSpendGuard`, accumulator updated by `aiCostTracker`; `0` disables a scope (`config/index.ts:230-232`).
 - `GCP_PROCESSOR_ID` (`ocrService.ts:88`), `GCP_LOCATION` (`ocrService.ts:117`, default `us`), `GOOGLE_APPLICATION_CREDENTIALS` (`ocrService.ts:91`) + `GOOGLE_BAA_ACTIVE` (`config/index.ts:210`) — gate Document AI image OCR.
 
-**Per-instance caveat (acceptance Q11):** the AI spend accumulator is in-memory per Cloud Run instance, so under autoscale the effective ceiling is N×budget (bounded by `--max-instances=3`, `deploy.yml:189`). The fix is to back it with `REDIS_URL` (`config/index.ts:224-228`).
+**Per-instance caveat (acceptance Q11):** the AI spend accumulator is in-memory per Cloud Run instance, so under autoscale the effective ceiling is N×budget (bounded by `--max-instances=3`, `deploy.yml:193`). The fix is to back it with `REDIS_URL` (`config/index.ts:224-228`).
 
 ### Quest Diagnostics SMART-on-FHIR lab sync
 
@@ -419,10 +419,10 @@ Known placeholder keys are also rejected (`config/envSchema.ts:271-280`).
 | `JWT_REFRESH_SECRET` | yes | rotate on suspected compromise; invalidates all refresh tokens (forces re-login) | GCP Secret Manager | |
 | `PHI_ENCRYPTION_KEY` | **NO — not rotatable in place** | n/a | GCP Secret Manager | Rotating orphans every encrypted PHI column (`config/envSchema.ts:271-280` / `encryption.ts:182`). A rotation requires bulk decrypt-with-old / re-encrypt-with-new — TBD (external: no in-repo re-encryption procedure exists; resolve via an ops runbook + a maintenance Cloud Run job modeled on `backfill-userfile-filenames` in `maintenance.yml`). |
 | `AUDIT_LOG_SALT` | **NO — not rotatable in place** | n/a | GCP Secret Manager | Rotating makes historic audit-log PHI undecryptable (`config/envSchema.ts:248-251`). For existing prod, extract the historic salt from `system_config.audit_encryption_salt` (decrypt with `PHI_ENCRYPTION_KEY`) before first setting it (`config/envSchema.ts:248-251`). |
-| `DATABASE_URL` | yes | rotate DB password per ops policy | GCP Secret Manager (`DATABASE_URL:latest`, `deploy.yml:144`) | Migrate job + service both read this secret ref. |
+| `DATABASE_URL` | yes | rotate DB password per ops policy | GCP Secret Manager (`DATABASE_URL:latest`, `deploy.yml:148`) | Migrate job + service both read this secret ref. |
 | `ANTHROPIC_API_KEY`, `SENDGRID_API_KEY`, `QUEST_FHIR_CLIENT_SECRET` | yes | per third-party provider policy | GCP Secret Manager | No re-encryption impact. |
 | `AUDIT_CLEANUP_TOKEN`, `REDIS_URL`, `DEMO_PASSWORD` | yes | rotate freely | GCP Secret Manager / Cloud Run env | |
-| `secrets.GCP_SA_KEY` | yes | rotate per ops policy (or migrate to Workload Identity Federation, `deploy.yml:22-24`) | GitHub repository Secret | Deploy-time only. |
+| `secrets.GCP_SA_KEY` | yes | rotate per ops policy (or migrate to Workload Identity Federation, `deploy.yml:26-28`) | GitHub repository Secret | Deploy-time only. |
 
 **Exact rotation cadence numbers** (e.g. "every 90 days") are **TBD (external: rotation cadence lives in an ops runbook outside the repo — resolve via GCP Secret Manager UI / the owner's password vault).** No file in the repo records a numeric cadence.
 
@@ -433,15 +433,15 @@ Known placeholder keys are also rejected (`config/envSchema.ts:271-280`).
 | Var | Local (dev) | Staging | Production | Source |
 |---|---|---|---|---|
 | `NODE_ENV` | unset → `development` | `staging` | `production` | `config/index.ts:80-80`; `Dockerfile:53` |
-| `OMH_DEPLOY_ENFORCE_PROD` | unset | `true` (image) | `true` (image + deploy) | `Dockerfile:54`; `deploy.yml:190` |
-| `DATABASE_URL` | local Prisma Postgres | Cloud SQL | Cloud SQL (Secret Manager) | `backend/.env.example:30`; `deploy.yml:144` |
+| `OMH_DEPLOY_ENFORCE_PROD` | unset | `true` (image) | `true` (image + deploy) | `Dockerfile:54`; `deploy.yml:194` |
+| `DATABASE_URL` | local Prisma Postgres | Cloud SQL | Cloud SQL (Secret Manager) | `backend/.env.example:30`; `deploy.yml:148` |
 | `PHI_ENCRYPTION_KEY` | placeholder fails validation in dev examples; set a real hex32 to run | required | required (Secret Manager) | `backend/.env.example:82`; `config/envSchema.ts:224-233` |
 | `CORS_ORIGIN` | localhost array default | staging frontend domain | `https://ownmyhealth.io` (+ hardcoded prod origins) | `config/index.ts:139`; `backend/.env.production.example:67`; `app.ts:82-91` |
 | `SENDGRID_SANDBOX_MODE` | `false` | forced `true` (`isStagingEnv`) | must NOT be `true` (boot hard-fails) | `config/index.ts:192,330` |
 | `ANTHROPIC_BAA_ACTIVE` | warn if key set + off | warn (no real PHI) | hard-fail if key set + off | `config/envSchema.ts:203-223` |
 | `GCS_BUCKET_NAME` | falls back to `ownmyhealth-user-files` | falls back | required explicit (`ownmyhealth-prod` bucket) | `config/index.ts:202,330` |
 | `DEMO_ACCOUNT_ENABLED` | allowed | allowed (testing) | hard-fail if `true` | `config/envSchema.ts:294-296` |
-| `VITE_API_URL` (build) | `http://localhost:3001` | `https://api-staging.ownmyhealth.io/api/v1` | `https://api.ownmyhealth.io/api/v1` | `.env.example:15`; `.env.staging:5`; `deploy.yml:330` (prod build env); staging via `--mode staging` (`deploy-staging.yml:131`) |
+| `VITE_API_URL` (build) | `http://localhost:3001` | `https://api-staging.ownmyhealth.io/api/v1` | `https://api.ownmyhealth.io/api/v1` | `.env.example:15`; `.env.staging:5`; `deploy.yml:334` (prod build env); staging via `--mode staging` (`deploy-staging.yml:131`) |
 
 **Defaults safe for local dev that must NEVER be left as default in prod (acceptance Q8):** `GCS_BUCKET_NAME` (boot hard-fails in prod if unset, but a wrong-namespace value silently mis-routes PHI), `EMAIL_FROM` (`noreply@ownmyhealth.com` is a default; prod needs a verified sender), and the Quest FHIR redirect URIs `QUEST_FHIR_REDIRECT_URI` / `QUEST_FHIR_SUCCESS_REDIRECT` (defaults point at `localhost:5173` and the prod callback host).
 
@@ -452,7 +452,7 @@ Known placeholder keys are also rejected (`config/envSchema.ts:271-280`).
 Production runs on **GCP Cloud Run** (not Railway — `backend/railway.toml` is a legacy/alternate target, `railway.toml:9-13`). `DATABASE_URL` is a **GCP Secret Manager** secret. The deploy pipeline wires it into both the migrate job and the service:
 
 ```yaml
-# Source: .github/workflows/deploy.yml:139-150 (migrate job)
+# Source: .github/workflows/deploy.yml:143-154 (migrate job)
 gcloud run jobs deploy ${{ env.MIGRATE_JOB }} \
   --image "$IMAGE" \
   --region "${{ env.REGION }}" \
@@ -465,15 +465,15 @@ gcloud run jobs deploy ${{ env.MIGRATE_JOB }} \
   --max-retries 0 ...
 ```
 
-Migrations run as the `ownmyhealth-migrate` Cloud Run **job** AFTER image push and BEFORE the new revision is staged (`deploy.yml:106-161`). The container image `CMD` is `["node", "dist/app.js"]` only — **no boot-migrate** (`Dockerfile:93`). The service itself reads `DATABASE_URL` from the same Secret Manager ref (wired out-of-band on the Cloud Run service; the deploy step uses `--update-env-vars=NODE_ENV=production` to merge one key without wiping the secret refs, `deploy.yml:179-191`). The whole deploy is gated on CI (`needs: ci`, `deploy.yml:57-66`).
+Migrations run as the `ownmyhealth-migrate` Cloud Run **job** AFTER image push and BEFORE the new revision is staged (`deploy.yml:110-165`). The container image `CMD` is `["node", "dist/app.js"]` only — **no boot-migrate** (`Dockerfile:93`). The service itself reads `DATABASE_URL` from the same Secret Manager ref (wired out-of-band on the Cloud Run service; the deploy step uses `--update-env-vars=NODE_ENV=production` to merge one key without wiping the secret refs, `deploy.yml:183-195`). The whole deploy is gated on CI (`needs: ci`, `deploy.yml:61-70`).
 
 ```
-push master ──▶ ci.yml (lint/test/audit/RLS) ──needs──▶ build-and-stage
-                                                          ├─ docker build + push :sha
-                                                          ├─ jobs deploy ownmyhealth-migrate (DATABASE_URL secret) + execute --wait
-                                                          └─ run deploy --no-traffic --tag staging-<sha>
-                                                                   │
-                                                          smoke-test (/health) ──▶ promote (100% traffic) ──▶ deploy-frontend (VITE_API_URL)
+manual run ──▶ ci.yml (lint/test/audit/RLS) ──needs──▶ build-and-stage
+                                                         ├─ docker build + push :sha
+                                                         ├─ jobs deploy ownmyhealth-migrate (DATABASE_URL secret) + execute --wait
+                                                         └─ run deploy --no-traffic --tag staging-<sha>
+                                                                  │
+                                                         smoke-test (/health) ──▶ promote (100% traffic) ──▶ deploy-frontend (VITE_API_URL)
 ```
 
 ---
@@ -514,7 +514,7 @@ Self-answered from this doc alone.
 Build-time: `VITE_API_URL`, `VITE_DEBUG`, `VITE_DEMO_MODE` (+ Vite built-ins `import.meta.env.DEV/PROD`) — baked into `dist/` at build time. Everything else is runtime. See [Frontend build-time](#frontend--build-time-importmetaenvvite_) in the master table.
 
 **Q5. Where is `DATABASE_URL` stored in production and how is it provisioned for a new Cloud Run deploy?**
-GCP Secret Manager (`DATABASE_URL:latest`); the migrate job and service both reference it. See [How DATABASE_URL is provisioned](#how-database_url-is-provisioned-for-a-cloud-run-deploy-acceptance-q5) (`deploy.yml:144`).
+GCP Secret Manager (`DATABASE_URL:latest`); the migrate job and service both reference it. See [How DATABASE_URL is provisioned](#how-database_url-is-provisioned-for-a-cloud-run-deploy-acceptance-q5) (`deploy.yml:148`).
 
 **Q6. Which vars control Anthropic / Google Document AI BAA protections, and what do they gate?**
 `ANTHROPIC_BAA_ACTIVE` → gates `claudeExtraction` / `sbcExtraction` and Claude calls (`config/envSchema.ts:203-223`). `GOOGLE_BAA_ACTIVE` → gates `ocrService.processImageWithDocumentAI` (`config/envSchema.ts:203-223`). Both hard-fail prod boot when the corresponding key/processor is set but the flag is off.
@@ -529,7 +529,7 @@ Prod: `https://ownmyhealth.io` (+ hardcoded prod origins, `backend/.env.producti
 No in-repo procedure exists; rotation is not supported in place. Flagged `TBD (external: ...)` in [Secret rotation policy](#secret-rotation-policy).
 
 **Q10. Which GitHub Actions secrets are used at deploy time but never read at runtime?**
-`secrets.GCP_SA_KEY` (`deploy.yml:79,259,310`). See [CI/CD — GitHub Secret](#cicd--github-secret-deploy-time-only-never-read-at-runtime).
+`secrets.GCP_SA_KEY` (`deploy.yml:83,259,310`). See [CI/CD — GitHub Secret](#cicd--github-secret-deploy-time-only-never-read-at-runtime).
 
 **Q11. How is the AI spend circuit breaker configured, and what's the per-instance caveat?**
 `AI_DAILY_BUDGET_USD` (50) / `AI_USER_DAILY_BUDGET_USD` (5), enforced by `aiSpendGuard`; in-memory per Cloud Run instance → effective ceiling N×budget under autoscale (bounded by `--max-instances=3`). See [AI category](#ai--anthropic--spend-circuit-breaker--google-document-ai) (`config/index.ts:230-232`).

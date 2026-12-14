@@ -150,9 +150,9 @@ grep -rn "client_secret\|clientSecret\|QUEST_FHIR\|AIza\|-----BEGIN" backend/src
 - [ ] **Migrations run as a dedicated Cloud Run job, NOT at container boot.** The Dockerfile
       CMD is just `["node", "dist/app.js"]` (`backend/Dockerfile:86`, "Migrations do NOT run at
       boot"). `prisma migrate deploy` runs in the `ownmyhealth-migrate` Cloud Run job
-      (`deploy.yml:43` `MIGRATE_JOB`, executed `deploy.yml:139,158`), wired to the same secret
-      via `--set-secrets "DATABASE_URL=DATABASE_URL:latest"` (`deploy.yml:144`) and the same
-      Cloud SQL instance via `--set-cloudsql-instances` (`deploy.yml:143`,
+      (`deploy.yml:47` `MIGRATE_JOB`, executed `deploy.yml:143,158`), wired to the same secret
+      via `--set-secrets "DATABASE_URL=DATABASE_URL:latest"` (`deploy.yml:148`) and the same
+      Cloud SQL instance via `--set-cloudsql-instances` (`deploy.yml:147`,
       `CLOUDSQL_INSTANCE:46`), run as the service runtime SA. Verify DATABASE_URL reaches the
       migrate job the same way it reaches the service (no migrate-specific secret exists).
 
@@ -162,17 +162,17 @@ GitHub Actions secrets actually referenced in `deploy.yml` / `deploy-staging.yml
 - [ ] `PROJECT_ID`, `REGION`, `SERVICE`, `REPOSITORY`, `FRONTEND_BUCKET`, `MIGRATE_JOB`
       (`ownmyhealth-migrate`), and `CLOUDSQL_INSTANCE`
       (`ownmyhealth-prod:us-central1:ownmyhealth-db`) are workflow `env:` values
-      (`deploy.yml:37-46`), NOT secrets (do not check them as secrets)
+      (`deploy.yml:41-50`), NOT secrets (do not check them as secrets)
 - [ ] Secrets not echoed in logs
 - [ ] App env vars / Secret Manager values are injected at the Cloud Run service level (not in the workflow); `--update-env-vars` traffic-pinning caveat applies (see `cloud-run-env-update-pinning` notes)
-- [ ] **Deploy is gated on `ci.yml`** (`deploy.yml:57-58` `uses: ./.github/workflows/ci.yml`,
+- [ ] **Deploy is gated on `ci.yml`** (`deploy.yml:61-62` `uses: ./.github/workflows/ci.yml`,
       `:66` `needs: ci`) — that reusable workflow is where the secret-hygiene gate lives
       (gitleaks secret scan + `npm audit --audit-level=high` + RLS-wrapper guard). Verify the
       deploy jobs cannot run if `ci` fails.
 - [ ] **F-30 DONE — third-party actions are pinned to full 40-char commit SHAs** (with a
       trailing version comment), NOT floating tags: `actions/checkout@34e11487…# v4.3.1`
-      (`deploy.yml:74,305`), `google-github-actions/auth@c200f369…# v2.1.13`
-      (`deploy.yml:77,257,308`), `setup-gcloud@e427ad8a…# v2.2.1` (`deploy.yml:83,263,314`);
+      (`deploy.yml:78,305`), `google-github-actions/auth@c200f369…# v2.1.13`
+      (`deploy.yml:81,257,308`), `setup-gcloud@e427ad8a…# v2.2.1` (`deploy.yml:87,263,314`);
       `deploy-staging.yml` carries the same SHA pins. No supply-chain TODO remains here — flag
       only a NEW unpinned/tag-only action if one is introduced.
 

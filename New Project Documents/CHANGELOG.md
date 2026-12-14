@@ -198,7 +198,7 @@ The 2026-06-13 16-dimension teardown (`PROJECT_TEARDOWN_2026-06-13.md`, regenera
   ```
 
   ```yaml
-  # Source: .github/workflows/deploy.yml:43,158
+  # Source: .github/workflows/deploy.yml:47,158
   MIGRATE_JOB: ownmyhealth-migrate
   # …
   gcloud run jobs execute ${{ env.MIGRATE_JOB }} …
@@ -209,7 +209,7 @@ The 2026-06-13 16-dimension teardown (`PROJECT_TEARDOWN_2026-06-13.md`, regenera
 - **Email scheduler multi-instance dedupe (#165, `6230467`; migration `20260614_add_email_sent_markers`)** — adds `users.last_weekly_summary_sent` + `last_plan_expiring_sent` for at-most-once claiming of scheduler emails across Cloud Run instances.
 - **Trend-semantics classifier (#173, `9e2c3c7`)** — UX wave 3 trend-direction classification fix.
 
-> **Note on deploy-gating:** "Deploy gated on full CI" landed earlier as **#144** (`7e24adc`, 2026-06-13) — `deploy.yml:58 uses: ./.github/workflows/ci.yml`, `build-and-stage` has `needs: ci` (`deploy.yml:66`), `deploy-frontend` has `needs: [ci, promote]` (`deploy.yml:301`), plus 0%-traffic staged deploy + smoke-test + named-revision promote with `--to-revisions` rollback (`deploy.yml:188,217,253,274`).
+> **Note on deploy-gating:** "Deploy gated on full CI" landed earlier as **#144** (`7e24adc`, 2026-06-13) — `deploy.yml:62 uses: ./.github/workflows/ci.yml`, `build-and-stage` has `needs: ci` (`deploy.yml:70`), `deploy-frontend` has `needs: [ci, promote]` (`deploy.yml:305`), plus 0%-traffic staged deploy + smoke-test + named-revision promote with `--to-revisions` rollback (`deploy.yml:192,217,253,274`).
 
 ---
 
@@ -475,24 +475,24 @@ push to master
    │
    ▼
 ci.yml  (lint · test · build · gitleaks · npm-audit --audit-level=high · live-PG RLS suite)
-   │  (deploy.yml:58  uses: ./.github/workflows/ci.yml)
-   ▼  needs: ci  (deploy.yml:66)
+   │  (deploy.yml:62  uses: ./.github/workflows/ci.yml)
+   ▼  needs: ci  (deploy.yml:70)
 build-and-stage ──► docker build (Node 22, CMD ["node","dist/app.js"])
    │                 push image :${github.sha}
    ▼
 "Run database migrations"  ──► gcloud run jobs execute ownmyhealth-migrate
-   │                            (prisma migrate deploy, NOT at boot)   deploy.yml:43,158
+   │                            (prisma migrate deploy, NOT at boot)   deploy.yml:47,158
    ▼
-deploy no-traffic tagged revision  (--no-traffic)            deploy.yml:188
+deploy no-traffic tagged revision  (--no-traffic)            deploy.yml:192
    │
    ▼  needs: build-and-stage
-smoke-test                                                   deploy.yml:217
+smoke-test                                                   deploy.yml:221
    │
    ▼  needs: [build-and-stage, smoke-test]
-promote ──► gcloud run services update-traffic --to-revisions="$NEW=100"   deploy.yml:274
+promote ──► gcloud run services update-traffic --to-revisions="$NEW=100"   deploy.yml:278
    │
    ▼  needs: [ci, promote]
-deploy-frontend ──► GCS (Node 22 setup)                      deploy.yml:301
+deploy-frontend ──► GCS (Node 22 setup)                      deploy.yml:305
 ```
 
 A commit that fails any CI stage is never built, migrated, staged, or promoted.

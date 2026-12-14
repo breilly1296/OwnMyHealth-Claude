@@ -195,7 +195,7 @@ const biomarkers = await withRLSContext(userId, async () => {
 | `backend/src/config/index.ts` | All environment variables (20+) |
 | `src/contexts/AuthContext.tsx` | Frontend auth state management |
 | `src/services/api/client.ts` | Base HTTP client with auth headers |
-| `.github/workflows/deploy.yml` | CI/CD: Docker build → Cloud Run + GCS |
+| `.github/workflows/deploy.yml` | CI/CD: Docker build → Cloud Run + GCS (manual run only; no deploy on push while sandboxed) |
 
 ## Development Commands
 ```bash

@@ -34,15 +34,15 @@ This doc passes the five `_doc-quality.md` tests (question-answering, path-and-l
 
 | Thing | Value | Source |
 |---|---|---|
-| GCP project (prod + staging) | `ownmyhealth-prod` | `.github/workflows/deploy.yml:21`, `deploy-staging.yml:15` |
-| Region | `us-central1` | `deploy.yml:22`, `deploy-staging.yml:16` |
-| Prod Cloud Run service | `ownmyhealth-backend` (`--max-instances=3`) | `deploy.yml:23,88` |
+| GCP project (prod + staging) | `ownmyhealth-prod` | `.github/workflows/deploy.yml:25`, `deploy-staging.yml:15` |
+| Region | `us-central1` | `deploy.yml:26`, `deploy-staging.yml:16` |
+| Prod Cloud Run service | `ownmyhealth-backend` (`--max-instances=3`) | `deploy.yml:27,88` |
 | Staging Cloud Run service | `ownmyhealth-backend-staging` | `deploy-staging.yml:17` |
-| Artifact Registry repo | `ownmyhealth` | `deploy.yml:24` |
-| Backend image | `us-central1-docker.pkg.dev/ownmyhealth-prod/ownmyhealth/ownmyhealth-backend:<sha>` | `deploy.yml:63-64` |
-| Prod frontend bucket | `ownmyhealth-frontend` | `deploy.yml:25` |
+| Artifact Registry repo | `ownmyhealth` | `deploy.yml:28` |
+| Backend image | `us-central1-docker.pkg.dev/ownmyhealth-prod/ownmyhealth/ownmyhealth-backend:<sha>` | `deploy.yml:67-68` |
+| Prod frontend bucket | `ownmyhealth-frontend` | `deploy.yml:29` |
 | Staging frontend bucket | `ownmyhealth-frontend-staging` | `deploy-staging.yml:19` |
-| Prod backend URL | `https://api.ownmyhealth.io` | `deploy.yml:176` |
+| Prod backend URL | `https://api.ownmyhealth.io` | `deploy.yml:180` |
 | Staging backend URL | `https://api-staging.ownmyhealth.io` | `deploy-staging.yml:73` |
 | Prod frontend URL | `https://ownmyhealth.io`, `https://app.ownmyhealth.io` | `app.ts:65-68` (hardcoded CORS), `docs/STAGING.md:12` |
 | Staging frontend URL | `https://staging.ownmyhealth.io` | `docs/STAGING.md:12` |
@@ -56,17 +56,17 @@ This doc passes the five `_doc-quality.md` tests (question-answering, path-and-l
 
 | Property | Local | Staging | Prod | Source |
 |---|---|---|---|---|
-| Branch | (any) | `staging` | `main` / `master` | `deploy-staging.yml:4`, `deploy.yml:17` |
+| Branch | (any) | `staging` | `main` / `master` | `deploy-staging.yml:4`, `deploy.yml:21` |
 | `NODE_ENV` | `development` (default) | `staging` | `production` | `config/index.ts:80-80`, `docs/STAGING.md:53` |
-| Deploy trigger | manual (`npm run dev`) | push to `staging` → `deploy-staging.yml` | push to `main`/`master` → `deploy.yml` (canary → smoke → promote) | workflows |
+| Deploy trigger | manual (`npm run dev`) | push to `staging` → `deploy-staging.yml` | manual run of `deploy.yml` (canary → smoke → promote); its push-to-`main`/`master` trigger is off since 2026-12-13 (no deploy target) | workflows |
 | Frontend URL | `http://localhost:5173` | `https://staging.ownmyhealth.io` | `https://ownmyhealth.io` / `https://app.ownmyhealth.io` | `config/index.ts:127`, `docs/STAGING.md:12`, `app.ts:65-68` |
-| Backend URL | `http://localhost:3001` | `https://api-staging.ownmyhealth.io` | `https://api.ownmyhealth.io` | `config/index.ts:80`, `deploy-staging.yml:73`, `deploy.yml:176` |
-| GCP project | n/a | `ownmyhealth-prod` | `ownmyhealth-prod` | `deploy-staging.yml:15`, `deploy.yml:21` |
+| Backend URL | `http://localhost:3001` | `https://api-staging.ownmyhealth.io` | `https://api.ownmyhealth.io` | `config/index.ts:80`, `deploy-staging.yml:73`, `deploy.yml:180` |
+| GCP project | n/a | `ownmyhealth-prod` | `ownmyhealth-prod` | `deploy-staging.yml:15`, `deploy.yml:25` |
 | Cloud Run service | n/a | `ownmyhealth-backend-staging` | `ownmyhealth-backend` | workflows |
 | Frontend bucket | n/a | `ownmyhealth-frontend-staging` | `ownmyhealth-frontend` | workflows |
 | Cloud SQL instance | n/a | TBD (external: instance name lives in GCP Console project `ownmyhealth-prod`; add here once confirmed) | TBD (external: instance name lives in GCP Console project `ownmyhealth-prod`; the C-8 runbook leaves it as `<cloud-sql-instance-name>` at `docs/c-8-part-c-runbook.md:37`) |
 | Database name | `ownmyhealth_dev` (dev convention) | `ownmyhealth_staging` | `ownmyhealth` (per `docs/STAGING.md:16`) / `verifymyprovider` (per CLAUDE.md) — reconcile in GCP | `docs/STAGING.md:16,77`, CLAUDE.md |
-| Service account | n/a | uses `GCP_SA_KEY` secret | uses `GCP_SA_KEY` secret | `deploy.yml:43`, `deploy-staging.yml:31` |
+| Service account | n/a | uses `GCP_SA_KEY` secret | uses `GCP_SA_KEY` secret | `deploy.yml:47`, `deploy-staging.yml:31` |
 
 **Staging carveouts vs prod** (`config/index.ts:80-80`, `docs/STAGING.md:50-58`): Claude calls blocked (`ANTHROPIC_BAA_ACTIVE=false`), SendGrid sandboxed (no real email), demo account allowed. Staging is otherwise production-like (same CORS/encryption validation in `config/envSchema.ts:236-245`).
 
@@ -78,7 +78,7 @@ This doc passes the five `_doc-quality.md` tests (question-answering, path-and-l
 
 ```mermaid
 flowchart LR
-  dev[Developer push to main/master] --> gh[GitHub Actions deploy.yml]
+  dev["Manual run (workflow_dispatch)"] --> gh[GitHub Actions deploy.yml]
   gh --> img["Artifact Registry:\nus-central1-docker.pkg.dev/ownmyhealth-prod/ownmyhealth/ownmyhealth-backend:&lt;sha&gt;"]
   gh --> fe[gsutil rsync -d -r dist/ -> GCS ownmyhealth-frontend]
   img --> cr["Cloud Run: ownmyhealth-backend (us-central1, max-instances=3)"]
@@ -107,9 +107,9 @@ So the **container itself runs `prisma migrate deploy` on every boot, then start
 
 ## 4. Deploy: backend
 
-### 4.1 Automatic (the real path)
+### 4.1 Through the workflow (the real path)
 
-Push to `main`/`master` triggers `.github/workflows/deploy.yml`, which runs **three sequential jobs**:
+A manual run of `.github/workflows/deploy.yml` (Actions → *Deploy to Cloud Run* → Run workflow) runs **three sequential jobs**. Until 2026-12-13 a push to `main`/`master` started it; that trigger is off while there is no deploy target (sandbox posture), and comes back with one.
 
 ```
 build-and-stage ──▶ smoke-test ──▶ promote
@@ -117,10 +117,10 @@ build-and-stage ──▶ smoke-test ──▶ promote
     tagged revision)    on tagged URL)       --to-revisions)
 ```
 
-1. **`build-and-stage`** (`deploy.yml:30-108`): builds `…:${{ github.sha }}`, pushes to Artifact Registry, then `gcloud run deploy … --no-traffic --max-instances=3 --tag "staging-<shortsha>"`. Nothing in prod shifts.
+1. **`build-and-stage`** (`deploy.yml:34-112`): builds `…:${{ github.sha }}`, pushes to Artifact Registry, then `gcloud run deploy … --no-traffic --max-instances=3 --tag "staging-<shortsha>"`. Nothing in prod shifts.
 
    ```bash
-   # Source: deploy.yml:82-89
+   # Source: deploy.yml:86-93
    gcloud run deploy ownmyhealth-backend \
      --image "$IMAGE" \
      --region "us-central1" \
@@ -131,12 +131,12 @@ build-and-stage ──▶ smoke-test ──▶ promote
      --tag "$TAG"
    ```
 
-2. **`smoke-test`** (`deploy.yml:114-139`): curls the tagged 0%-traffic URL `${staging_url}/api/v1/health`, retrying 6× to absorb cold-start; passes only on HTTP 200 with `"success":true` in the body.
+2. **`smoke-test`** (`deploy.yml:118-143`): curls the tagged 0%-traffic URL `${staging_url}/api/v1/health`, retrying 6× to absorb cold-start; passes only on HTTP 200 with `"success":true` in the body.
 
-3. **`promote`** (`deploy.yml:149-191`): shifts 100% traffic with explicit `--to-revisions` (not `--to-latest`), re-probes `https://api.ownmyhealth.io/api/v1/health` 3×, then removes the staging tag.
+3. **`promote`** (`deploy.yml:153-195`): shifts 100% traffic with explicit `--to-revisions` (not `--to-latest`), re-probes `https://api.ownmyhealth.io/api/v1/health` 3×, then removes the staging tag.
 
    ```bash
-   # Source: deploy.yml:168-171
+   # Source: deploy.yml:172-175
    gcloud run services update-traffic ownmyhealth-backend \
      --region "us-central1" \
      --project "ownmyhealth-prod" \
@@ -196,15 +196,15 @@ gcloud run deploy ownmyhealth-backend-staging \
 
 ### 5.1 Automatic
 
-`deploy.yml:193-235` builds the Vite SPA with `VITE_API_URL=https://api.ownmyhealth.io/api/v1` and rsyncs to the bucket:
+`deploy.yml:304-347` builds the Vite SPA with `VITE_API_URL=https://api.ownmyhealth.io/api/v1` and rsyncs to the bucket:
 
 ```bash
-# Source: deploy.yml:234-235
+# Source: deploy.yml:346-347
 gsutil -m rsync -d -r dist/ gs://ownmyhealth-frontend/
 gsutil setmeta -h "Cache-Control:no-cache, no-store, must-revalidate" gs://ownmyhealth-frontend/index.html
 ```
 
-`rsync -d -r` uploads changed files first, then deletes orphans — no 404 window (F-31, `deploy.yml:225-232`). Staging still uses the older `rm -r` + `cp -r` shape (`deploy-staging.yml:117-119`), which has a brief gap, acceptable for staging.
+`rsync -d -r` uploads changed files first, then deletes orphans — no 404 window (F-31, `deploy.yml:337-344`). Staging still uses the older `rm -r` + `cp -r` shape (`deploy-staging.yml:117-119`), which has a brief gap, acceptable for staging.
 
 ### 5.2 Manual
 
@@ -295,7 +295,7 @@ This is a metadata-only traffic shift (seconds), and because the prior revision 
 
 ### 6.2 The traffic-pin gotcha (read before any env-var change)
 
-**`gcloud run services update --update-env-vars=…` creates a NEW revision but keeps it at 0% traffic** when the service was previously promoted with explicit `--to-revisions=…` (which `deploy.yml:168-171` always does). Detection signal: `status.latestReadyRevisionName != status.latestCreatedRevisionName`. Fix by shifting traffic explicitly:
+**`gcloud run services update --update-env-vars=…` creates a NEW revision but keeps it at 0% traffic** when the service was previously promoted with explicit `--to-revisions=…` (which `deploy.yml:172-175` always does). Detection signal: `status.latestReadyRevisionName != status.latestCreatedRevisionName`. Fix by shifting traffic explicitly:
 
 ```bash
 # After any `gcloud run services update --update-env-vars=…`:
@@ -306,7 +306,7 @@ gcloud run services describe ownmyhealth-backend --region=us-central1 --project=
   --format='value(status.latestReadyRevisionName, status.latestCreatedRevisionName)'
 ```
 
-This is documented in project memory `cloud-run-env-update-pinning.md` (2026-04-17 `ANTHROPIC_BAA_ACTIVE` flip postmortem) and reproduced in `docs/INFRA_REDIS_AND_SCHEDULER.md:54-61`. The pinning is **intentional** — it forces every prod traffic shift through the smoke-tested promote step (`deploy.yml:141-148`).
+This is documented in project memory `cloud-run-env-update-pinning.md` (2026-04-17 `ANTHROPIC_BAA_ACTIVE` flip postmortem) and reproduced in `docs/INFRA_REDIS_AND_SCHEDULER.md:54-61`. The pinning is **intentional** — it forces every prod traffic shift through the smoke-tested promote step (`deploy.yml:145-152`).
 
 ### 6.3 Frontend rollback
 
@@ -611,7 +611,7 @@ A `401` means header/secret mismatch; a `404` means `AUDIT_CLEANUP_TOKEN` isn't 
 
 ## 12. Redis rate-limit store
 
-Eight named rate limiters live in `rateLimiter.ts` (`standardLimiter:17`, `authLimiter:37`, `strictAuthLimiter:53`, `uploadLimiter:76`, `sensitiveLimiter:92`, `aiLimiter:108`, `providerAccessRequestLimiter:133`, `bulkOperationLimiter:157`). By default they use express-rate-limit's per-instance `MemoryStore`, so on Cloud Run the effective ceiling is N×limit across N instances (`rateLimitStore.ts:1-14`) — bounded today by `--max-instances=3` (`deploy.yml:88`).
+Eight named rate limiters live in `rateLimiter.ts` (`standardLimiter:17`, `authLimiter:37`, `strictAuthLimiter:53`, `uploadLimiter:76`, `sensitiveLimiter:92`, `aiLimiter:108`, `providerAccessRequestLimiter:133`, `bulkOperationLimiter:157`). By default they use express-rate-limit's per-instance `MemoryStore`, so on Cloud Run the effective ceiling is N×limit across N instances (`rateLimitStore.ts:1-14`) — bounded today by `--max-instances=3` (`deploy.yml:92`).
 
 **Setting `REDIS_URL`** switches all limiters to a **shared Memorystore Redis store** so counters are consistent across instances (`config/index.ts:95-102`, `rateLimitStore.ts:32-64`):
 
@@ -792,7 +792,7 @@ This is the **pinning gotcha** (§6.2) — see the dedicated [§6.2](#62-the-tra
 
 ## 14. Smoke test after deploy
 
-The deploy pipeline already smoke-tests `/api/v1/health` on the 0%-traffic revision (`deploy.yml:114-139`) and re-probes prod post-promote (`deploy.yml:173-183`). For a manual smoke after any deploy/rollback:
+The deploy pipeline already smoke-tests `/api/v1/health` on the 0%-traffic revision (`deploy.yml:118-143`) and re-probes prod post-promote (`deploy.yml:177-187`). For a manual smoke after any deploy/rollback:
 
 ```bash
 # 1. Docker/Cloud Run liveness (exercises Cloud SQL connectivity)

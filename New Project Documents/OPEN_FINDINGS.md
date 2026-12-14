@@ -31,6 +31,8 @@
 - any real user, or any non-founder PHI entering any database;
 - marketing/making the product available to others.
 
+**Pipeline under this posture (2026-12-13).** `deploy.yml` no longer runs on push to `master`/`main`; it runs only when started by hand (`workflow_dispatch`). Restoring the push trigger is part of re-enabling a deploy target, so it falls under the triggers above.
+
 ---
 
 ## Severity rubric (the ONE rubric)

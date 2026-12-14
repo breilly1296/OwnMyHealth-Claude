@@ -142,7 +142,7 @@ The 2026-06-15 release (`release/security-ux-2026-06-15`, FF-merged to master `e
 | **C-7** — PHI-to-Claude minimization / BAA enforcement | Critical | runtime BAA gate (`ANTHROPIC_BAA_ACTIVE`) + per-call re-check; M10 prompt-injection hardening | 2026-04-17 (BAA flip) / -06-15 (hardening) | Prod refuses to boot if `ANTHROPIC_API_KEY` set without `ANTHROPIC_BAA_ACTIVE=true` (`config/envSchema.ts:203-223`); gate re-checked per-call in `biomarkerRoutes`/`aiChatController`/`claudeExtraction`/`sbcExtraction`/`expenseController`; document delimiting + `MAX_EXTRACTION_DOCUMENT_CHARS = 200_000` (`validation.ts`). **Residual**: Claude receives decrypted PHI by design (educational guidance); covered by the active BAA, not field-level minimization — see [§5 AI integration](#ai-integration-controls) |
 | **C-8** — RLS not enforced under BYPASSRLS login | Critical | fix/teardown-blockers-2026-06-12 (`a9fb707`); FORCE-RLS in migration `20260613_force_rls_and_audit_retention` | 2026-06-12 / -13 | `assertNoBypassRLS()` prod hard-exit (`database.ts:247-253`) **+ NEW** `assertRLSForced()` prod hard-exit (`database.ts:299-306`); live-PG RLS regression job in CI ([§Infrastructure](#infrastructure--deploy-controls)) |
 | **H** — biomarker no time-series (trends structurally dead) | High | `biomarkerSeries.ts` (`upsertBiomarkerReading`) | 2026-06-14 | All create/bulk/FHIR paths append to one series (anchor=newest, history=older), outcomes `created/promoted/archived/corrected` (`backend/src/services/biomarkerSeries.ts:81-190`); `biomarkerSeries.test.ts` |
-| **H** — deploy not gated on tests | High | `deploy.yml` `needs: ci` | 2026-06-14 | `deploy.yml:57-66` invokes `ci.yml` via `workflow_call`; lint+test+build+gitleaks+npm-audit+RLS regression must pass before build/stage |
+| **H** — deploy not gated on tests | High | `deploy.yml` `needs: ci` | 2026-06-14 | `deploy.yml:61-70` invokes `ci.yml` via `workflow_call`; lint+test+build+gitleaks+npm-audit+RLS regression must pass before build/stage |
 | **M1** — single-device cross-instance logout | Medium | migration `20260613_revoked_access_tokens` | 2026-06-13 | `revoked_access_tokens` table + `revokeAccessTokenCrossInstance` (`authService.ts:357-393`); jti checked every request via `isAccessTokenStale` (`auth.ts:106-108`) |
 | **M-1** (pentest) — refresh-reuse family not revoked | Medium | `revokeAllUserTokens` in reuse branch | 2026-06-13 | Reuse outside 10s grace → `revokeAllUserTokens(payload.id)` (`authService.ts:794-805`); live-PG pentest confirmed exploitable-then-fixed |
 | **M-4** — cross-instance access-token cutoff | Medium | migration `20260606000002_add_tokens_valid_after` | 2026-06-06 | `users.tokens_valid_after` checked on every request on every replica (`auth.ts:106`); stamped by `revokeAllUserTokens` (`authService.ts:647-650`) |
@@ -411,26 +411,26 @@ POST /ai/chat (and 7 other mount points)
 ### Infrastructure / deploy controls
 
 ```
-push master ─▶ ci (ci.yml via workflow_call)
-                 ├─ frontend lint + typecheck + test + build
-                 ├─ backend lint + test:ci + build
-                 ├─ Security Audit: gitleaks + npm audit --audit-level=high + check-rls-wrappers.sh
-                 └─ RLS Regression: tenant-isolation suite vs Postgres 16 (NOBYPASSRLS)
-                        │ needs: ci
-                        ▼
-            build-and-stage ─▶ push image :${sha}
-                        │      ─▶ ownmyhealth-migrate Cloud Run JOB (prisma migrate deploy, --max-retries 0)
-                        │      ─▶ deploy revision @ 0% traffic, staging-<sha> tag
-                        ▼
-                  smoke-test ─▶ promote (100% via --to-revisions) ─▶ deploy-frontend (needs: [ci, promote])
+manual run ─▶ ci (ci.yml via workflow_call)
+                ├─ frontend lint + typecheck + test + build
+                ├─ backend lint + test:ci + build
+                ├─ Security Audit: gitleaks + npm audit --audit-level=high + check-rls-wrappers.sh
+                └─ RLS Regression: tenant-isolation suite vs Postgres 16 (NOBYPASSRLS)
+                       │ needs: ci
+                       ▼
+           build-and-stage ─▶ push image :${sha}
+                       │      ─▶ ownmyhealth-migrate Cloud Run JOB (prisma migrate deploy, --max-retries 0)
+                       │      ─▶ deploy revision @ 0% traffic, staging-<sha> tag
+                       ▼
+                 smoke-test ─▶ promote (100% via --to-revisions) ─▶ deploy-frontend (needs: [ci, promote])
 ```
 
 | Control | Status | Evidence | Notes |
 |---|---|---|---|
 | Migrations NOT at container boot | ✅ | `backend/Dockerfile:86-93` — CMD `["node","dist/app.js"]` | comment documents the migrate-as-job model |
-| Migrations as `ownmyhealth-migrate` Cloud Run job | ✅ | `deploy.yml:106-161`; `MIGRATE_JOB: ownmyhealth-migrate` (`deploy.yml:43`) | `--max-retries 0` (human reviews failures); runs after image push, before staging |
-| Deploy gated on full CI | ✅ | `deploy.yml:57-66` (`needs: ci`); `ci.yml:112-155,155-213` | lint+test+build+gitleaks+npm-audit-high+RLS regression |
-| 0%-traffic staged deploy + smoke + named-revision promote | ✅ | `deploy.yml:48-344` | deterministic `--to-revisions` rollback |
+| Migrations as `ownmyhealth-migrate` Cloud Run job | ✅ | `deploy.yml:110-165`; `MIGRATE_JOB: ownmyhealth-migrate` (`deploy.yml:47`) | `--max-retries 0` (human reviews failures); runs after image push, before staging |
+| Deploy gated on full CI | ✅ | `deploy.yml:61-70` (`needs: ci`); `ci.yml:112-155,155-213` | lint+test+build+gitleaks+npm-audit-high+RLS regression |
+| 0%-traffic staged deploy + smoke + named-revision promote | ✅ | `deploy.yml:52-348` | deterministic `--to-revisions` rollback |
 | Node 22-alpine (digest-pinned) | ✅ | `backend/Dockerfile:11-16`; `ci.yml` `NODE_VERSION: '22'` | M15 (Node 20 EOL Apr 2026) |
 | Source maps stripped from prod image | ✅ | `Dockerfile` `find ./dist -name '*.map' -delete` | `OMH_DEPLOY_ENFORCE_PROD=true` baked in (RT-H1) |
 | One-time data-migration workflow | ✅ | `.github/workflows/maintenance.yml` → `ownmyhealth-maintenance` job | dry-run default; runs L24/M4 backfills |

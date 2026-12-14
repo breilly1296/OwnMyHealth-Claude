@@ -52,7 +52,7 @@ Only **1 false positive** was caught by the adversarial pass (an over-broad `use
 | Encrypted PHI fields / models | ~31 / 13 | **39 / 14** | `encryption.ts:476-562` |
 | Workflows | 3 | **4** (+`maintenance.yml`) | `.github/workflows/` |
 | Node | 20-alpine | **22-alpine (digest-pinned)** | `Dockerfile:15,37`; `ci.yml NODE_VERSION:'22'` |
-| Migration model | boot CMD (`migrate && node`) | **Cloud Run job `ownmyhealth-migrate`; Dockerfile CMD node-only; deploy gated on CI** | `Dockerfile:86-93`; `deploy.yml:43,57-66,106-161` |
+| Migration model | boot CMD (`migrate && node`) | **Cloud Run job `ownmyhealth-migrate`; Dockerfile CMD node-only; deploy gated on CI** | `Dockerfile:86-93`; `deploy.yml:47,57-66,106-161` |
 | Backend services (top-level) | ~23 | **27** (+`biomarkerSeries`, `biomarkerConsolidation`, `goalValueBackfill`, `data/`) | Glob `backend/src/services` |
 | `New Project Documents/` | empty | **still empty** (audit agent's "populated" listing was a hallucination — corrected 2026-06-16; generated fresh by the run-all-prompts step) | `Glob` verified |
 
