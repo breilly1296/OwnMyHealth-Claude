@@ -150,8 +150,8 @@ Headline: the gate is server-side, fail-closed, RLS-scoped, and reads the live D
 ### 5. Error Shape & Frontend CTA Contract
 - [x] Gate returns HTTP 403 with `code:'PLAN_LIMIT_EXCEEDED'` + `{limit,current,feature,upgradeRequired}` (`planGating.ts:100-116`); status is 403, not 402/429; extra fields leak nothing sensitive (numeric counts + the limit key + boolean).
 - [x] Distinguishable from 429/503 — `isPlanLimitError` narrows strictly on `code==='PLAN_LIMIT_EXCEEDED' && !!planLimit` (`client.ts:54-62`); a 429 or 503 lacks `planLimit` so never renders the upgrade CTA.
-- [x] REST + SSE build the same `planLimit` shape — REST maps it at `client.ts:356-369`; the SSE chat path re-parses the streaming 4xx body into the identical shape (`ai.ts:135-147`).
-- [x] Gated 403 never falls to the generic Forbidden toast — `HealthGuidePage.tsx:30` treats `PLAN_LIMIT_EXCEEDED` (+ `SERVICE_UNAVAILABLE`) as terminal SSE codes; `LabConnectionsSection.tsx:183-184` uses `isPlanLimitError` for the upgrade prompt; the generic `case 403` message (`client.ts:96-97`) only applies when `planLimit` is absent.
+- [x] REST + SSE build the same `planLimit` shape — REST maps it at `client.ts:445-458`; the SSE chat path re-parses the streaming 4xx body into the identical shape (`ai.ts:135-147`).
+- [x] Gated 403 never falls to the generic Forbidden toast — `HealthGuidePage.tsx:30` treats `PLAN_LIMIT_EXCEEDED` (+ `SERVICE_UNAVAILABLE`) as terminal SSE codes; `LabConnectionsSection.tsx:183-184` uses `isPlanLimitError` for the upgrade prompt; the generic `case 403` message (`client.ts:128-129`) only applies when `planLimit` is absent.
 - [x] Upgrade CTA is honest about unwired billing — `PlanSection.tsx:162-163` surfaces "Upgrades are not available yet. Contact us to upgrade manually." No UI implies a working purchase flow.
 
 ### 6. Demo Accounts & Feature-Flag Alignment

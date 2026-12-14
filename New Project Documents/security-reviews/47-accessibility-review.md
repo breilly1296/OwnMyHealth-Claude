@@ -35,13 +35,13 @@ keyboard semantics, and the absence of any linter to stop regression.
 
 ### F-1 — The HIPAA idle-timeout dialog is the one dialog that bypasses the shared focus trap — **Medium**
 
-- **Location:** `src/contexts/AuthContext.tsx:379-418`
+- **Location:** `src/contexts/AuthContext.tsx:411-450`
 - **Observation:** `Grep` for `role="dialog"` across `src/` returns 16 files. Fifteen are the
   `useFocusTrap` consumers. The sixteenth is the idle-session-expiry warning rendered inline by
   `AuthContext`, and it uses **none** of the shared behavior:
 
   ```tsx
-  // Source: src/contexts/AuthContext.tsx:379-385
+  // Source: src/contexts/AuthContext.tsx:411-417
   {idleWarningVisible && (
     <div
       role="dialog"
@@ -181,12 +181,12 @@ Traced statically by reading each component's markup and handlers. **Not execute
 | Flow | Keyboard-operable? | Blocking `file:line` |
 |---|---|---|
 | Register → verify email | ✅ | — real `<button>`/`<input>` throughout; errors announced via `role="alert"` + `aria-live="assertive"` (`RegisterPage.tsx:168,171,201-202`) |
-| Log in | ✅ | — `LoginPage.tsx:251-252` carries the same live-region pattern |
+| Log in | ✅ | — `LoginPage.tsx:319-320` carries the same live-region pattern |
 | Add a biomarker | ✅ | — `AddMeasurementModal` uses the hook, `tabIndex={-1}`, resolving label; error at `:242` is `role="alert"` |
 | Upload a lab report | ✅ | — upload modals use the hook |
 | **Export all data** | ✅ | — `FilesPage` / `AccountSettingsPage` both use the hook. Compliance-critical, and it passes |
 | **Delete account** | ✅ | — `AccountSettingsPage` dialog uses the hook with a resolving name |
-| *(bonus)* Stay signed in at idle warning | ⚠️ **partial** | `AuthContext.tsx:379` — reachable via `autoFocus`, but no trap/Escape (F-1) |
+| *(bonus)* Stay signed in at idle warning | ⚠️ **partial** | `AuthContext.tsx:411` — reachable via `autoFocus`, but no trap/Escape (F-1) |
 
 The two flows the prompt calls out as compliance-critical — **data export and account deletion** —
 are both fully keyboard-operable. That was the single most important thing to check and it passes.
@@ -218,15 +218,15 @@ are both fully keyboard-operable. That was the single most important thing to ch
 **§3 Keyboard operability**
 - [x] **No positive `tabIndex`** anywhere in `src/` (`Grep "tabIndex={[1-9]"` → zero hits).
 - [x] **Every `focus:outline-none` is paired with a `focus-visible:ring-*` replacement** — checked
-      each hit; e.g. `GoalTrackerPanel.tsx:589`, `LoginPage.tsx:348,367`, `ForgotPasswordPage.tsx:172`,
+      each hit; e.g. `GoalTrackerPanel.tsx:589`, `LoginPage.tsx:482,367`, `ForgotPasswordPage.tsx:172`,
       `RegisterPage.tsx:408`. No bare focus suppression.
-- [x] **Skip link present and correct** — `src/App.tsx:337-339`, `sr-only focus:not-sr-only` so it
+- [x] **Skip link present and correct** — `src/App.tsx:351-353`, `sr-only focus:not-sr-only` so it
       appears on focus, first in the tab order, targeting main content.
 - [x] Only 3 `<div onClick>` in `src/components/`, all backdrop dismissal, none masquerading as controls (see F-3).
 
 **§4 Announcements**
 - [x] Errors reach screen readers: `role="alert"` + `aria-live="assertive"` across the `auth/`
-      cluster (`LoginPage.tsx:251-252`, `RegisterPage.tsx:201-202`, `ForgotPasswordPage.tsx:135-136`,
+      cluster (`LoginPage.tsx:319-320`, `RegisterPage.tsx:201-202`, `ForgotPasswordPage.tsx:135-136`,
       `ResetPasswordPage.tsx:133-134`) and `AddMeasurementModal.tsx:242`.
 - [x] `role="status"` + `aria-live="polite"` used for non-urgent success (`RegisterPage.tsx:168`),
       correctly distinguished from assertive errors.

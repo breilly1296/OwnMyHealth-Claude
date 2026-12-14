@@ -80,29 +80,44 @@ export default defineConfig(({ mode }) => ({
     chunkSizeWarningLimit: 500,
     rollupOptions: {
       output: {
-        // Only split heavy libraries that are lazy-loaded
-        // React stays in the main bundle to avoid forwardRef issues
-        manualChunks: (id) => {
-          // PDF processing - only loaded when uploading/viewing PDFs
-          if (id.includes('node_modules/pdfjs-dist/') ||
-              id.includes('node_modules/jspdf/') ||
-              id.includes('node_modules/pdf-lib/') ||
-              id.includes('node_modules/html2canvas-pro/')) {
-            return 'pdf';
-          }
-
-          // OCR - only loaded when OCR is needed
-          if (id.includes('node_modules/tesseract.js/') ||
-              id.includes('node_modules/tesseract.js-core/')) {
-            return 'ocr';
-          }
-
-          // Charts - recharts and d3 dependencies (loaded when viewing trends/graphs)
-          if (id.includes('node_modules/recharts/') ||
-              id.includes('node_modules/d3-') ||
-              id.includes('node_modules/victory-vendor/')) {
-            return 'charts';
-          }
+        // Only split heavy libraries that are lazy-loaded.
+        //
+        // Groups, not `manualChunks`: a group also takes the DEPENDENCIES of
+        // what it matches, so with one flat rule React ended up inside
+        // `charts` (recharts imports it) and the dynamic-import helper inside
+        // `pdf`. The entry then imported both, and index.html preloaded
+        // ~1.4 MB of chart and PDF code on every page — the sign-in page
+        // included. React now has the highest priority, so it is claimed
+        // before the heavy groups can absorb it; that chunk depends on nothing
+        // else, so it cannot take part in an import cycle (the cause of the
+        // old "forwardRef is undefined" breakage). `[\\/]` matches the path
+        // separator on Windows as well.
+        codeSplitting: {
+          groups: [
+            {
+              name: 'react',
+              test: /node_modules[\\/](react|react-dom|scheduler)[\\/]|vite[\\/](preload-helper|modulepreload-polyfill)/,
+              priority: 30,
+            },
+            {
+              // PDF processing - only loaded when uploading/viewing PDFs
+              name: 'pdf',
+              test: /node_modules[\\/](pdfjs-dist|jspdf|pdf-lib|html2canvas-pro)[\\/]/,
+              priority: 20,
+            },
+            {
+              // OCR - only loaded when OCR is needed
+              name: 'ocr',
+              test: /node_modules[\\/]tesseract\.js(-core)?[\\/]/,
+              priority: 20,
+            },
+            {
+              // Charts - recharts and d3 dependencies (loaded when viewing trends/graphs)
+              name: 'charts',
+              test: /node_modules[\\/](recharts|d3-[^\\/]+|victory-vendor)[\\/]/,
+              priority: 10,
+            },
+          ],
         },
       },
     },

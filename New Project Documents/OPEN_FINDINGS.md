@@ -9,7 +9,7 @@
 
 | Field | Value |
 |---|---|
-| **Last updated** | 2026-12-13 (OF-47–OF-49 from the re-entry analysis, fixed the same day on this branch); before that 2026-09-01 (OF-32–OF-37 from the targeted prompt re-run; OF-38–OF-46 from the first browser QA pass, four fixed the same day) |
+| **Last updated** | 2026-12-14 (OF-50–OF-57 from the sign-in and dashboard review, fixed the same day on branch `feat/login-dashboard-improvements`); before that 2026-12-13 (OF-47–OF-49 from the re-entry analysis); before that 2026-09-01 (OF-32–OF-37 from the targeted prompt re-run; OF-38–OF-46 from the first browser QA pass, four fixed the same day) |
 | **Posture** | **Sandbox — no GCP** (see §Posture) |
 | **Code state** | `docs/prompt-library-and-doc-refresh-2026-08-01` @ `478b98b`. Last commit touching application code is `5e067db` (2026-07-14); everything since is docs/CI |
 | **Sources reconciled** | This ledger @ `2656a82`; founder posture decision (2026-07-14 session); repo re-verification 2026-07-14 (OF-01 blob presence via `git cat-file -e`, commits `8ec3989`/`0456c50`, migrations through `20260712`, PR #227 state). **2026-08-01**: full RLS policy inventory across all 34 migrations, `prompts/_drift-audit-2026-08-01.md`, and `security-reviews/44-token-revocation-review.md` **2026-09-01**: full policy × command matrix (all four commands, DROP-aware) across all 34 migrations, and the first review of `importObservations`; see `security-reviews/01-database-schema-review.md`, `41-fhir-lab-integration-review.md`, `42-ai-cost-control-review.md`. **2026-09-01 (b)**: `qa-reports/QA_REPORT_2026-09-01.md` (Claude-in-Chrome pass, 20 defects), each High+ claim re-verified against code and the backend log. |
@@ -190,9 +190,9 @@ Status values: **Open** · **In progress** (fix drafted/uncommitted) · **Accept
 
 ### OF-25 — `revoked_access_tokens` has no RLS UPDATE policy but is written by `upsert`
 - **Class**: correctness / RLS · **Status**: Open (**structural fact confirmed; runtime failure UNVERIFIED**) · **Found**: 2026-08-01 (prompt-44 review re-run) · **Same class as**: OF-22 (closed)
-- **Fact (confirmed)**: the table is `ENABLE` + `FORCE ROW LEVEL SECURITY` and defines exactly three policies — `_select_own`, `_insert_own`, `_delete_own` (`backend/prisma/migrations/20260613_revoked_access_tokens/migration.sql:29-39`). There is **no UPDATE policy**. On an RLS-enabled table a command with no matching policy is denied outright; `is_admin_session()` cannot help, because the admin branch lives inside policies that do not exist for UPDATE. The single-device revocation write is a Prisma `upsert` keyed by `jti`, running under a **user** context (`withRLSContext(verifiedUserId, ...)`, `backend/src/services/authService.ts:376-382`). The `create` branch satisfies `_insert_own`; the **conflict branch is an UPDATE** with nothing to satisfy.
+- **Fact (confirmed)**: the table is `ENABLE` + `FORCE ROW LEVEL SECURITY` and defines exactly three policies — `_select_own`, `_insert_own`, `_delete_own` (`backend/prisma/migrations/20260613_revoked_access_tokens/migration.sql:29-39`). There is **no UPDATE policy**. On an RLS-enabled table a command with no matching policy is denied outright; `is_admin_session()` cannot help, because the admin branch lives inside policies that do not exist for UPDATE. The single-device revocation write is a Prisma `upsert` keyed by `jti`, running under a **user** context (`withRLSContext(verifiedUserId, ...)`, `backend/src/services/authService.ts:380-386`). The `create` branch satisfies `_insert_own`; the **conflict branch is an UPDATE** with nothing to satisfy.
 - **Not established**: whether Prisma's `upsert` with an **empty** `update: {}` actually emits an UPDATE at runtime (it may emit `INSERT ... ON CONFLICT DO UPDATE`, a SELECT-then-UPDATE pair, or optimize the no-op away). Both non-optimized forms require an UPDATE policy. This was not executed — do not treat the failure as confirmed.
-- **Impact if realized**: bounded. The conflict branch is reached only on a **replayed revocation of the same `jti`** (double-clicked logout, client retry, logout on an already-revoked token). The first insert succeeded, so the revocation holds and **no token stays valid** — this is not a security bypass. What breaks is (a) the documented idempotency of the write, (b) silently, because the throw is swallowed by the best-effort catch (`authService.ts:387-392`) and surfaces only as a `warn`, and (c) as a trap for any future code that legitimately needs to update a revocation row, which would pass in dev (BYPASSRLS) and fail in production (NOBYPASSRLS) — precisely the OF-22 failure shape.
+- **Impact if realized**: bounded. The conflict branch is reached only on a **replayed revocation of the same `jti`** (double-clicked logout, client retry, logout on an already-revoked token). The first insert succeeded, so the revocation holds and **no token stays valid** — this is not a security bypass. What breaks is (a) the documented idempotency of the write, (b) silently, because the throw is swallowed by the best-effort catch (`authService.ts:391-396`) and surfaces only as a `warn`, and (c) as a trap for any future code that legitimately needs to update a revocation row, which would pass in dev (BYPASSRLS) and fail in production (NOBYPASSRLS) — precisely the OF-22 failure shape.
 - **Note**: the migration's own comment says the policies mirror `sessions` (`migration.sql:20-25`). That is no longer true — `sessions` gained `sessions_update_own` on 2026-07-12 and this table did not.
 - **Done when**: (1) confirm-or-refute by revoking the same `jti` twice under the NOBYPASSRLS `omh_app` role — cheap, the `rls` CI job already provisions that role; (2) if confirmed, either add `revoked_access_tokens_update_own` mirroring `sessions_update_own`, or make the write insert-only and tolerate the duplicate-key error (`update: {}` shows no update is actually wanted); (3) pin it with a case in `rls.test.ts` beside the existing `sessions row lock` block (`rls.test.ts:541`).
 - **Re-eval trigger**: any deploy; or any change that makes a revocation row legitimately mutable.
@@ -224,7 +224,7 @@ Status values: **Open** · **In progress** (fix drafted/uncommitted) · **Accept
 - **Class**: accessibility · **Status**: Open · **Found**: 2026-08-01 (first run of prompt 47) · **Full detail**: [`security-reviews/47-accessibility-review.md`](./security-reviews/47-accessibility-review.md)
 - **Context**: the 2026-06-20/21 a11y waves largely succeeded — all 15 dialog surfaces use `useFocusTrap` with `role="dialog"` + `aria-modal` + a resolving `aria-labelledby` **and** `tabIndex={-1}`; a skip link works; `lang` is set; zoom is not blocked; there are no positive `tabIndex` values; every `focus:outline-none` has a `focus-visible` replacement. Data export and account deletion — the two compliance-critical flows — are fully keyboard-operable. These four items are what the waves did not reach.
 - **Items**:
-  1. **The HIPAA idle-timeout dialog bypasses the shared focus trap** (`src/contexts/AuthContext.tsx:379-418`). It has the right ARIA and `autoFocus` moves focus in, but there is no Tab trap, no Escape, no focus restoration, no scroll-lock — so `aria-modal="true"` promises an inertness nothing enforces, on the one modal whose purpose is to be acted on before an automatic logoff. Missed because the wave searched `src/components/**` and this lives in `src/contexts/`.
+  1. **The HIPAA idle-timeout dialog bypasses the shared focus trap** (`src/contexts/AuthContext.tsx:411-450`). It has the right ARIA and `autoFocus` moves focus in, but there is no Tab trap, no Escape, no focus restoration, no scroll-lock — so `aria-modal="true"` promises an inertness nothing enforces, on the one modal whose purpose is to be acted on before an automatic logoff. Missed because the wave searched `src/components/**` and this lives in `src/contexts/`.
   2. **Trend charts have no non-visual equivalent** (`BiomarkerChart.tsx`, `TrendSparkline.tsx`) — Recharts emits SVG with no accessible name. `BiomarkerRangeBar.tsx:65-70` is the in-repo pattern to copy (`role="img"` + a label carrying status in words).
   3. **Dropdowns declare `role="menu"` / `aria-haspopup="listbox"` without arrow-key or Escape support** (`ExportMenu.tsx:112-130`, `TrendsPage.tsx:189,248`) — promising an interaction model that is not implemented is worse than promising nothing.
   4. **No `eslint-plugin-jsx-a11y`** (zero hits in `eslint.config.js` / `package.json`), so the waves' gains have no regression guard. Item 1 is the proof: one dialog outside the search path stayed unmigrated for six weeks with nothing flagging it.
@@ -343,6 +343,46 @@ Status values: **Open** · **In progress** (fix drafted/uncommitted) · **Accept
 - **Why Low**: the per-user `$5/day` cap still binds well before the under-count matters in the sandbox.
 - **Done 2026-12-13**: pricing corrected; the calculation is exported as `estimateCostUsd` and pinned by `aiCostTracker.pricing.test.ts`. `FINANCIAL_TRACKER.md` §3a's worked example and the figures derived from it are recomputed ($0.005 → $0.006 per Haiku call).
 
+### OF-50 — A wrong password ran the session-recovery path (refresh, then sign-out)
+- **Class**: correctness / auth · **Status**: **Fixed 2026-12-14** (branch — move to §Closed on merge) · **Found**: 2026-12-14 (sign-in review; measured in a browser: three requests per failed sign-in)
+- **Fact**: the API client treated a 401 from `/auth/login` like an expired session: `POST /auth/refresh`, then the auth-failure callback (`POST /auth/logout`, query-cache clear), and only then the error. Where a refresh cookie was still valid the refresh succeeded and the wrong password was sent a second time — two of the five attempts the limiter allows.
+- **Done 2026-12-14**: credential endpoints (`/auth/login`, `/register`, `/demo`, `/forgot-password`, `/reset-password`, `/resend-verification`, `/verify-email`) return their 401 as it is (`client.ts`, `isCredentialEndpoint`). Pinned by `apiClient.session.test.ts`.
+
+### OF-51 — Deactivated and demo accounts were distinguishable before the password check
+- **Class**: security (account enumeration) · **Status**: **Fixed 2026-12-14** (branch) · **Found**: 2026-12-14 (backend sign-in review)
+- **Fact**: `attemptLogin` returned "Account is deactivated" for ANY password, and "Demo mode is disabled in production" for the demo address with no hash work — the same oracle L21 and L-1 closed for locks and verification. Separately, the timing-equaliser hash for unknown emails was a fixed cost-12 hash while the default work factor is 13, so an unknown email answered in roughly half the time of a known one.
+- **Done 2026-12-14**: the active check runs after the password is verified (a wrong password gets the uniform 401 and no attempt is recorded); the demo-disabled branch answers exactly like an unknown email; the equaliser hash is built at start-up at `config.security.bcryptRounds`. Pinned in `authService.test.ts`.
+
+### OF-52 — The reset and verification email endpoints were never rate limited by their own limiter
+- **Class**: security (abuse) · **Status**: **Fixed 2026-12-14** (branch) · **Found**: 2026-12-14 (backend sign-in review; reproduced against the installed `express-rate-limit`)
+- **Fact**: `/forgot-password` and `/resend-verification` sat behind `strictAuthLimiter`, which counts only failed requests — and both handlers always answer 200. Nothing was ever counted: an address could be mail-bombed (each email invalidating the previous link) up to the 20-per-window auth limiter. The shared bucket also meant five mistyped passwords locked the same person out of "Forgot password?".
+- **Done 2026-12-14**: new `emailActionLimiter` (5 per 15 min per email+IP, every request counted, own bucket) on both routes. Wiring pinned by `authRoutes.limiter.test.ts`.
+
+### OF-53 — Health Guide chat answered 401 after a normal sign-in until the page was reloaded
+- **Class**: correctness · **Status**: **Fixed 2026-12-14** (branch) · **Found**: 2026-12-14 (backend sign-in review; traced on both sides)
+- **Fact**: `/ai/chat` is bearer-only (it is CSRF-exempt), the SPA sends a bearer only when it holds an access token in memory, and `POST /auth/login` did not return one — only `/auth/refresh` did.
+- **Done 2026-12-14**: login and demo login return `token` alongside `user`, the same shape as refresh. Confirmed in a browser (`data:{token,user}`).
+
+### OF-54 — Session restore took two round trips, and a doomed one for every signed-out visitor
+- **Class**: performance · **Status**: **Fixed 2026-12-14** (branch) · **Found**: 2026-12-14 (measured in a browser)
+- **Fact**: a reload ran `POST /auth/refresh` then `GET /auth/me` in series before anything rendered; a first-time visitor's refresh was rejected by CSRF (403) on every visit; the refresh call had no timeout, so a hung API left the splash screen up indefinitely.
+- **Done 2026-12-14**: the refresh response carries `user` (already loaded inside the rotation transaction); the SPA uses it and falls back to `/auth/me` only when it is absent; no session cookie hint → no request; the refresh is bounded at 15 s; an unreachable server is reported as such instead of looking signed out. Confirmed in a browser: 0 API requests on a first visit, 1 auth request on reload.
+
+### OF-55 — Sign-in form: validation unreachable, focus lost, claims the product cannot support
+- **Class**: accessibility / UX / trust · **Status**: **Fixed 2026-12-14** (branch) · **Found**: 2026-12-14 (measured in a browser)
+- **Fact**: native validation pre-empted the page's own inline messages; inputs were disabled during submit, dropping focus to the document after a failed attempt; "Forgot password?" preceded the password field in tab order; the only `h1` was a marketing line hidden below 1024px; on a 320×568 screen the form started below the fold; the primary button was 2.8–4.1:1; an unverified user had no way to resend the verification email; the page claimed "HIPAA-compliant" and "never shared", which the Privacy Policy contradicts.
+- **Done 2026-12-14**: `LoginPage.tsx` rewritten around `noValidate` + inline errors linked with `aria-invalid`/`aria-describedby`, read-only (not disabled) inputs, focus management, DOM order, one `h1`, form first on small screens, AA colours, a resend action on `EMAIL_NOT_VERIFIED`, and corrected copy (also `index.html` meta). Pinned by `LoginPage.test.tsx`.
+
+### OF-56 — Dashboard: a failed load looked like an empty account; landing page had no current nav item
+- **Class**: correctness / accessibility · **Status**: **Fixed 2026-12-14** (branch) · **Found**: 2026-12-14 (dashboard review)
+- **Fact**: when `GET /biomarkers` failed the overview rendered the first-run "no biomarkers yet" state; the whole shell was replaced by a full-screen spinner during the first load; at `/` no nav item was current (`Overview` vs `Dashboard`); collapsed nav groups left 25 invisible links in the tab order with no `aria-expanded`; the onboarding wizard overrode every other page for a new account; 23 of 24 category tiles were empty for a typical account; the overview said how many biomarkers needed attention but not which.
+- **Done 2026-12-14**: error panel with retry; skeleton inside the shell; nav alias + disclosure semantics + `invisible` collapsed panels; wizard scoped to the landing page; categories with data first, empties behind a toggle; a "Needs attention" list built from the stats hook's out-of-range list (one range rule for the page). Pinned by `Dashboard.test.tsx` and `DashboardContent.test.tsx`.
+
+### OF-57 — Every page, sign-in included, preloaded the chart and PDF libraries
+- **Class**: performance · **Status**: **Fixed 2026-12-14** (branch) · **Found**: 2026-12-14 (dashboard review; confirmed in `dist/index.html`)
+- **Fact**: with one flat `manualChunks` rule the bundler placed React inside the `charts` chunk and the dynamic-import helper inside `pdf`, so the entry imported both: ~1.4 MB (≈420 KB gzip) of chart and PDF code before first render on every page. The dashboard chunk also imported the chart library statically through the category view.
+- **Done 2026-12-14**: prioritised `codeSplitting` groups with React in its own chunk (`vite.config.ts`); the category view is lazy. `dist/index.html` now preloads neither heavy chunk. The Google Fonts stylesheet (blocked by the page's own CSP, so Inter never loaded) is replaced by a self-hosted variable font.
+
 ## Dormant — launch checklist (not current risks; reactivation severity in parentheses)
 
 These items were open operational risks under the deployed-on-GCP posture. Under the sandbox posture they have no exposure surface. **They reopen automatically at the listed severity on any global reactivation trigger** (§Posture). Platform-specific wording is generalized — the next deploy may not be GCP.
@@ -354,7 +394,7 @@ These items were open operational risks under the deployed-on-GCP posture. Under
 - **Aliases**: H-2 (KNOWN_ISSUES), L-39 (SECURITY_STATUS), scrutiny P1-2. PKCE `code_verifier` Map is per-process (`backend/src/services/fhir/smartAuth.ts` — "SHARED STORE REQUIRED"); a callback routed to a different instance drops the connect. Feature off by default; single-process sandbox unaffected. Ships with OF-07's shared-store work. Done when: shared verifier store; multi-instance OAuth verified.
 
 ### OF-07 (Medium) — Rate-limit + AI-spend stores are per-process without `REDIS_URL`
-- **Amended 2026-08-01**: there is a **third** per-process store with the same multi-instance caveat — the revocation-state cache in `authService.ts` (`TOKENS_VALID_AFTER_TTL_MS = 15_000`, `authService.ts:167`), which bounds cross-instance convergence of `tokens_valid_after` and the revoked-`jti` set to ~15s. Correct single-process; must be considered alongside the rate-limit and AI-spend stores before `max-instances > 1`.
+- **Amended 2026-08-01**: there is a **third** per-process store with the same multi-instance caveat — the revocation-state cache in `authService.ts` (`TOKENS_VALID_AFTER_TTL_MS = 15_000`, `authService.ts:171`), which bounds cross-instance convergence of `tokens_valid_after` and the revoked-`jti` set to ~15s. Correct single-process; must be considered alongside the rate-limit and AI-spend stores before `max-instances > 1`.
 - **Aliases**: M-1 (KNOWN_ISSUES), L-M11 (SECURITY_STATUS), scrutiny P1-1. Under N instances the effective AI ceiling is N×budget and per-IP limits are per-instance. Code is Redis-pluggable; store failure fails closed (503). **Hard requirement before `max-instances > 1` on any platform.** Done when: shared Redis provisioned wherever the app next deploys; `REDIS_URL` set; documented as required.
 
 ### OF-08 (Medium) — No HSTS / HTTPS-redirect / security headers codified on the SPA (PHI) origin
@@ -370,6 +410,25 @@ These items were open operational risks under the deployed-on-GCP posture. Under
 - **Aliases**: L-1 (KNOWN_ISSUES), scrutiny P0-5. `src/components/settings/PlanSection.tsx` toasts "not available yet"; no Stripe in deps. Harmful only when non-founder eyes see the app; the billing-or-remove-CTA decision (P0-5) can be made any time. Done when: live checkout + webhooks, **or** the CTA is removed.
 
 ---
+
+## Revision 2026-12-14 — findings from the sign-in and dashboard review
+
+Eight findings added (OF-50–OF-57), all fixed the same day on branch
+`feat/login-dashboard-improvements`. Sources: browser measurements of the
+sign-in page and the post-login dashboard (isolated headless Chrome against the
+local stack) and three code reviews (sign-in frontend, sign-in backend,
+dashboard).
+
+| ID | Title | Severity | Status |
+|---|---|---|---|
+| OF-50 | A wrong password ran the session-recovery path | Medium | Fixed 2026-12-14 (branch) |
+| OF-51 | Deactivated/demo accounts distinguishable before the password check; equaliser hash under-costed | Medium | Fixed 2026-12-14 (branch) |
+| OF-52 | Reset / verification email endpoints never counted by their limiter | Medium | Fixed 2026-12-14 (branch) |
+| OF-53 | Health Guide chat 401 after sign-in until reload | Medium | Fixed 2026-12-14 (branch) |
+| OF-54 | Session restore: two round trips, a doomed request for signed-out visitors, no timeout | Low | Fixed 2026-12-14 (branch) |
+| OF-55 | Sign-in form: unreachable validation, lost focus, unsupported claims | Medium | Fixed 2026-12-14 (branch) |
+| OF-56 | Dashboard: failed load looked like an empty account; nav and loading defects | High | Fixed 2026-12-14 (branch) |
+| OF-57 | Chart and PDF libraries preloaded on every page | Medium | Fixed 2026-12-14 (branch) |
 
 ## Revision 2026-12-13 — findings from the re-entry analysis
 

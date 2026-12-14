@@ -17,11 +17,13 @@ import request from 'supertest';
 const mocks = vi.hoisted(() => ({
   authLimiter: vi.fn((_req: unknown, _res: unknown, next: () => void) => next()),
   strictAuthLimiter: vi.fn((_req: unknown, _res: unknown, next: () => void) => next()),
+  emailActionLimiter: vi.fn((_req: unknown, _res: unknown, next: () => void) => next()),
 }));
 
 vi.mock('../middleware/rateLimiter.js', () => ({
   authLimiter: mocks.authLimiter,
   strictAuthLimiter: mocks.strictAuthLimiter,
+  emailActionLimiter: mocks.emailActionLimiter,
 }));
 
 // Every controller handler just answers 200 — this file tests route wiring,
@@ -73,6 +75,23 @@ describe('authRoutes — auth limiter scope', () => {
   beforeEach(() => {
     mocks.authLimiter.mockClear();
     mocks.strictAuthLimiter.mockClear();
+    mocks.emailActionLimiter.mockClear();
+  });
+
+  // The strict limiter counts only FAILED requests, and these two handlers
+  // always answer 200 (so they cannot be used to probe for accounts) — behind
+  // it they were never limited at all. They need the limiter that counts every
+  // request, in a bucket failed sign-ins do not share.
+  it.each([
+    ['/auth/forgot-password'],
+    ['/auth/resend-verification'],
+  ])('post %s — sends an email — is behind the every-request email limiter', async (path) => {
+    const app = buildApp();
+    const res = await request(app).post(path).send({ email: 'someone@example.com' });
+
+    expect(res.status).toBe(200);
+    expect(mocks.emailActionLimiter).toHaveBeenCalledTimes(1);
+    expect(mocks.strictAuthLimiter).not.toHaveBeenCalled();
   });
 
   it.each([

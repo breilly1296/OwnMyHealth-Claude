@@ -30,7 +30,7 @@ severity: High
 ## Files to Review
 - `backend/src/services/authService.ts` — the revocation core:
   - in-memory same-instance blacklist `revokedTokens` Map + `revokeAccessToken`
-    (`authService.ts:211`), `isTokenRevoked` (`:230`), `sweepRevokedTokens`
+    (`authService.ts:215`), `isTokenRevoked` (`:230`), `sweepRevokedTokens`
     (`:239`); the exp-clamp + `REVOKED_TOKEN_EXP_SKEW_MS` poisoning guard
     (`:181`, `:202-223`)
   - cross-instance cutoff + jti cache: `TOKENS_VALID_AFTER_TTL_MS = 15_000`
@@ -65,7 +65,7 @@ severity: High
   the M-4 "cutoff stamped by revokeAllUserTokens" comments on change-password,
   reset, email-change paths
 - `backend/src/routes/authRoutes.ts` — `POST /logout` uses **optionalAuth**
-  (`authRoutes.ts:114`) so the HIPAA idle-logoff (fires at access-token expiry)
+  (`authRoutes.ts:115`) so the HIPAA idle-logoff (fires at access-token expiry)
   still reaches revocation; `POST /logout-all` uses `authenticate` (`:117`)
 - `backend/src/routes/adminRoutes.ts` — admin-triggered stamping:
   `updateUser` folds `tokensValidAfter = new Date()` into the same `user.update`
@@ -89,37 +89,37 @@ severity: High
 
 ## OwnMyHealth Revocation Architecture
 - **Two access-token layers, by design.** (1) An in-process `revokedTokens` Map
-  (`authService.ts:155`) keyed by raw token string → expiry — stops a token
+  (`authService.ts:159`) keyed by raw token string → expiry — stops a token
   **immediately on this instance** but does NOT span replicas or survive restart.
-  (2) A **DB-backed** layer read by `isAccessTokenStale` (`authService.ts:298`)
+  (2) A **DB-backed** layer read by `isAccessTokenStale` (`authService.ts:302`)
   that spans **every** Cloud Run replica: a per-user `tokensValidAfter` cutoff
   (logout-all / password change+reset / email change / admin
   deactivate+role-change) AND a per-`jti` `revoked_access_tokens` set
   (single-device logout). The middleware runs both on every protected request
   (`auth.ts:90`, `:106`).
 - **`jti` on every access token.** `generateAccessToken` mints `jti: uuidv4()`
-  (`authService.ts:455`) so one device's access token can be revoked
+  (`authService.ts:459`) so one device's access token can be revoked
   cross-instance WITHOUT stamping the per-user cutoff (which would log the user
   out of all their other devices). Tokens minted before this change carry no
   `jti` and are matched only by the cutoff (`isAccessTokenStale` `:323`).
 - **`tokens_valid_after` (per-user cutoff).** A nullable `TIMESTAMPTZ`
   (`schema.prisma:36`; `migration.sql:8`). NULL = no cutoff (the common case).
   When stamped, `isAccessTokenStale` rejects any access JWT whose `iat`
-  (whole-second) is strictly `<` `floor(validAfterMs/1000)` (`authService.ts:324`)
+  (whole-second) is strictly `<` `floor(validAfterMs/1000)` (`authService.ts:328`)
   — strict `<` at second granularity so a token re-issued in the SAME wall-clock
   second as the cutoff (the fresh pair a password change hands back) survives.
 - **`revoked_access_tokens` (single-device).** A table keyed by the access
   token's `jti` (`schema.prisma:96`), populated by
-  `revokeAccessTokenCrossInstance` (`authService.ts:357`). Rows expire at the
+  `revokeAccessTokenCrossInstance` (`authService.ts:361`). Rows expire at the
   token's own (clamped) exp and are swept by `cleanupExpiredSessions`
   (`:1766`).
-- **One cached round-trip.** `fetchUserRevocationState` (`authService.ts:258`)
+- **One cached round-trip.** `fetchUserRevocationState` (`authService.ts:262`)
   reads the cutoff and the live revoked-jti set in a single `withRLSContext(userId)`
   `Promise.all`. The result is cached per user for `TOKENS_VALID_AFTER_TTL_MS =
   15_000` (`:167`). Same-instance propagation is immediate (every stamping path
   calls `invalidateTokensValidAfterCache`); cross-instance convergence is bounded
   by the ~15s TTL.
-- **Refresh rotation + reuse detection.** `refreshTokens` (`authService.ts:699`)
+- **Refresh rotation + reuse detection.** `refreshTokens` (`authService.ts:703`)
   locks the session row `SELECT ... FOR UPDATE`, deletes it, and inserts a new
   one in one transaction so two concurrent refreshes can't both win. A
   signature-valid refresh token whose `jti` is no longer the live session is
@@ -128,7 +128,7 @@ severity: High
   is treated as a benign double-tab race and the freshly-minted session is left
   intact (`:776-806`).
 - **Fail posture.** `isAccessTokenStale` **fails OPEN** on a DB error
-  (`authService.ts:313-319`): a transient blip must not mass-logout users, and a
+  (`authService.ts:317-323`): a transient blip must not mass-logout users, and a
   stale token can't reach PHI during a real DB outage anyway. The
   refresh-reuse-family-revoke and the cross-instance jti write are **best-effort**
   (logged, not thrown) so logout/refresh still complete. The `revoked_access_tokens`
@@ -138,41 +138,41 @@ severity: High
 
 ### 1. Access-Token Model + `jti`
 - [ ] Every access token carries a unique `jti`: `generateAccessToken` sets
-  `jti: uuidv4()` in the signed payload (`authService.ts:455`); the middleware
+  `jti: uuidv4()` in the signed payload (`authService.ts:459`); the middleware
   reads `decoded.jti` and passes it to `isAccessTokenStale` (`auth.ts:106`,
   `:163`, `:222`)
 - [ ] `jti` is OPTIONAL end-to-end so pre-M1 tokens still authenticate: the
   `JwtPayload.jti?` (`auth.ts:30`) and `isAccessTokenStale(userId, iat, jti?)`
-  (`authService.ts:298`) — a token with no `jti` is matched only by the cutoff
+  (`authService.ts:302`) — a token with no `jti` is matched only by the cutoff
   and still expires naturally within the 15-min lifetime
 - [ ] Access-token lifetime is derived from the SAME config used to sign
   (`accessTokenLifetimeMs` reads `config.jwt.accessExpiresIn`,
-  `authService.ts:189-193`) so clamp windows can't drift from the real exp
+  `authService.ts:193-197`) so clamp windows can't drift from the real exp
 - [ ] The unsafe legacy `verifyToken`/`generateToken` helpers were removed (they
   did a bare `jwt.verify` with NO revocation check) — confirm nothing reintroduced
   a verify path that skips `isTokenRevoked` + `isAccessTokenStale`
   (`auth.ts:245-250`)
-- [ ] `verifyAccessToken` (`authService.ts:551`) — if any caller still uses it,
+- [ ] `verifyAccessToken` (`authService.ts:555`) — if any caller still uses it,
   confirm it consults the in-memory `revokedTokens` (`:555`); note it does NOT
   consult the DB layer, so it must not be the sole gate on a protected route
   (the real gate is the middleware)
 
 ### 2. Per-User Cutoff `tokens_valid_after` — every stamping event
-Confirm `revokeAllUserTokens` (`authService.ts:636`) or an equivalent
+Confirm `revokeAllUserTokens` (`authService.ts:640`) or an equivalent
 `user.update({ tokensValidAfter: new Date() })` fires on EACH of these, and that
 each path also drops the cache (`invalidateTokensValidAfterCache`):
 - [ ] **Logout-all** — `logoutAll` → `revokeAllUserTokens(authReq.user.id)`
-  (`authController.ts:519`); the service wipes sessions AND stamps the cutoff in
-  ONE `withRLSContext` tx (`authService.ts:639-651`) then invalidates the cache
+  (`authController.ts:535`); the service wipes sessions AND stamps the cutoff in
+  ONE `withRLSContext` tx (`authService.ts:643-655`) then invalidates the cache
   (`:654`)
 - [ ] **Password change** — `changePassword` → `revokeAllUserTokens(user.id)`
-  (`authController.ts:608`); the M-4 comment confirms the cutoff stamp is what
+  (`authController.ts:624`); the M-4 comment confirms the cutoff stamp is what
   closes the cross-device gap (`:624-629`)
 - [ ] **Password reset** — `resetPassword` → `revokeAllUserTokens(updatedUser.id)`
-  (`authService.ts:1503`); public token flow with no request access token, so the
+  (`authService.ts:1536`); public token flow with no request access token, so the
   DB cutoff is the only cross-device mechanism (`:1506-1512`)
 - [ ] **Email change confirm** — `confirmEmailChange` → `revokeAllUserTokens`
-  (`authService.ts:1678`); same public-flow rationale (`:1673-1678`)
+  (`authService.ts:1711`); same public-flow rationale (`:1673-1678`)
 - [ ] **Admin deactivate / role change / admin password reset** — `updateUser`
   computes `mustRevoke = !!password || roleChanged || deactivated` and folds
   `updateData.tokensValidAfter = new Date()` into the SAME `user.update`
@@ -180,69 +180,69 @@ each path also drops the cache (`invalidateTokensValidAfterCache`):
   `deleteUser` stamps `tokensValidAfter` + wipes sessions in one tx (`:478-481`)
   then invalidates (`:485`)
 - [ ] The cutoff comparison is correct: strict `<` at whole-second granularity
-  (`iatSeconds < Math.floor(validAfterMs/1000)`, `authService.ts:324`) so the
+  (`iatSeconds < Math.floor(validAfterMs/1000)`, `authService.ts:328`) so the
   fresh token a change/reset hands back (issued at/after the cutoff second) is NOT
   invalidated; `validAfterMs === 0` short-circuits to "no cutoff" (`:324`)
 
 ### 3. Single-Device Revocation via `revoked_access_tokens` + RLS
 - [ ] Single-device logout records the jti cross-instance: `logout` calls
   `revokeAccessTokenCrossInstance(accessTokenValue, verifiedUserId)`
-  (`authController.ts:481`), and it does NOT stamp the per-user cutoff (which
+  (`authController.ts:497`), and it does NOT stamp the per-user cutoff (which
   would kill the user's other devices)
 - [ ] **Identity guard** — `revokeAccessTokenCrossInstance` only writes a row when
-  the decoded token's `id` matches `verifiedUserId` (`authService.ts:368`); the
+  the decoded token's `id` matches `verifiedUserId` (`authService.ts:372`); the
   caller resolves `verifiedUserId` from the verified access token OR the
-  signature-checked refresh session (`authController.ts:479`), so a forged token
+  signature-checked refresh session (`authController.ts:495`), so a forged token
   (`jwt.decode` does NOT verify the signature) cannot seed revocations for an
   arbitrary user
 - [ ] **Exp clamp** — `expiresAt` is the token's own `exp` clamped to one
-  access-token lifetime + skew (`authService.ts:372-373`) so a forged far-future
+  access-token lifetime + skew (`authService.ts:376-377`) so a forged far-future
   `exp` can't pin an unsweepable row; an already-expired token is skipped (`:371`)
 - [ ] The write is `upsert` keyed by `jti` under `withRLSContext(verifiedUserId)`
-  (`authService.ts:376-382`) — RLS-scoped to the owner, idempotent on replay
+  (`authService.ts:380-386`) — RLS-scoped to the owner, idempotent on replay
 - [ ] **RLS + FORCE** on `revoked_access_tokens`: `ENABLE` + `FORCE ROW LEVEL
   SECURITY` (`migration.sql:26-27`), select/insert/delete policies scoped to
   `user_id = current_user_id() OR is_admin_session()` (`:29-39`)
 - [ ] **Expired-logout INSERT path** — the INSERT policy additionally admits
   `current_user_id() IS NULL` (`migration.sql:35`) so the `optionalAuth` logout
   route (which can run with an EXPIRED access token, i.e. no established user
-  context — `authRoutes.ts:114`) can still record the revocation; confirm this
+  context — `authRoutes.ts:115`) can still record the revocation; confirm this
   NULL branch is intentional and matches the `sessions`/`audit_logs` insert
   pattern, not an accidental open-write
 - [ ] Same-instance immediacy: after the DB write, `revokeAccessTokenCrossInstance`
-  calls `invalidateTokensValidAfterCache(verifiedUserId)` (`authService.ts:386`)
+  calls `invalidateTokensValidAfterCache(verifiedUserId)` (`authService.ts:390`)
   so the next request on THIS instance re-reads the new jti
 - [ ] Expired revoked-jti rows are reaped: `cleanupExpiredSessions` deletes
-  `revokedAccessToken` rows past `expiresAt` (`authService.ts:1765-1768`) on the
+  `revokedAccessToken` rows past `expiresAt` (`authService.ts:1798-1801`) on the
   10-min interval (`:1801-1808`); the schema indexes `expiresAt` (`schema.prisma:104`)
 
 ### 4. Refresh Rotation + Reuse → Family Revoke + Grace
 - [ ] Rotation is single-use + atomic: `SELECT ... FOR UPDATE` row lock, delete,
-  re-insert in one `withRLSTransaction` (`authService.ts:729-762`); a racing
+  re-insert in one `withRLSTransaction` (`authService.ts:733-766`); a racing
   refresh of the same jti finds the row gone and lands in the `reuse` branch
 - [ ] The transaction returns a discriminated `reuse | expired | inactive` so the
-  caller can act per-case (`authService.ts:721`, `:738-758`); `expired` and
+  caller can act per-case (`authService.ts:725`, `:738-758`); `expired` and
   `inactive` fall through to a plain 401 with NO family action (`:838-840`)
 - [ ] Reuse OUTSIDE the grace window → **full family revoke**:
   `revokeAllUserTokens(payload.id)` (sessions + cutoff, cross-instance)
-  (`authService.ts:794-796`); a revoke failure is logged, not thrown, and does
+  (`authService.ts:798-800`); a revoke failure is logged, not thrown, and does
   not change the 401 (`:798-805`)
 - [ ] Reuse INSIDE `REFRESH_REUSE_GRACE_MS = 10_000` → benign double-tab race,
-  family NOT revoked, freshly-minted session left intact (`authService.ts:667`,
+  family NOT revoked, freshly-minted session left intact (`authService.ts:671`,
   `:791-806`)
 - [ ] The rotation mark is recorded INSIDE the tx before the row lock releases
-  (`markRecentRotation(payload.jti)`, `authService.ts:769`) so the racing reuse is
+  (`markRecentRotation(payload.jti)`, `authService.ts:773`) so the racing reuse is
   guaranteed to observe it; `getRecentRotation` is a non-deleting peek so a 3+-tab
   race can't have one loser consume the mark and another trigger a spurious revoke
   (`:682-688`)
-- [ ] `recentlyRotatedJtis` self-prunes (`authService.ts:673-678`) and is
+- [ ] `recentlyRotatedJtis` self-prunes (`authService.ts:677-682`) and is
   acknowledged as in-memory/per-instance: a cross-instance miss only costs a
   spurious-but-safe family revoke (`:664-667`) — confirm that trade-off is
   acceptable, not a correctness gap
 
 ### 5. Cross-Instance Consistency + the ~15s Revocation-State Cache
 - [ ] `isAccessTokenStale` caches per user for `TOKENS_VALID_AFTER_TTL_MS =
-  15_000` (`authService.ts:166`, `:308`); a single `fetchUserRevocationState`
+  15_000` (`authService.ts:170`, `:308`); a single `fetchUserRevocationState`
   populates both the cutoff and the revoked-jti set (`:259-278`) — bound the
   per-request DB cost to ~1 lookup/user/TTL
 - [ ] **Staleness window** — a revocation on instance A is visible to instance B
@@ -251,14 +251,14 @@ each path also drops the cache (`invalidateTokensValidAfterCache`):
   (an access token already can't outlive its 15-min cap, and the originating
   instance is immediate via cache invalidation)
 - [ ] Every stamping path invalidates the LOCAL cache so the originating instance
-  is immediate: logout-all (`authService.ts:653`), cross-instance jti write
+  is immediate: logout-all (`authService.ts:657`), cross-instance jti write
   (`:387`), admin update (`adminRoutes.ts:363`), admin deactivate (`:485`)
 - [ ] The cache cannot grow unbounded: `sweepRevokedTokens` evicts entries older
-  than the TTL on the 10-min interval (`authService.ts:243-249`)
+  than the TTL on the 10-min interval (`authService.ts:247-253`)
 - [ ] The read is RLS-correct: `fetchUserRevocationState` runs under
   `withRLSContext(userId)` and queries `tx.user` + `tx.revokedAccessToken`
   through `tx` (not bare `prisma.*`) so the SET LOCAL applies
-  (`authService.ts:261-271`)
+  (`authService.ts:265-275`)
 - [ ] Note the in-memory `revokedTokens` blacklist remains per-instance by design
   (immediate same-instance stop); the DB layer is what makes revocation
   cross-instance — confirm the middleware runs BOTH (`auth.ts:90` + `:106`) and
@@ -267,47 +267,47 @@ each path also drops the cache (`invalidateTokensValidAfterCache`):
 ### 6. Audit Coverage
 - [ ] Logout writes a `LOGOUT` audit row attributed to the verified identity
   (access token or signature-checked refresh session), unattributed only when
-  neither resolves (`authController.ts:491-495`); a forged refresh cookie cannot
+  neither resolves (`authController.ts:507-511`); a forged refresh cookie cannot
   pollute the trail because `verifyRefreshToken` checks the signature
-  (`authController.ts:455`)
+  (`authController.ts:471`)
 - [ ] Logout-all writes `LOGOUT` with `authAction: 'LOGOUT_ALL_DEVICES'`
-  (`authController.ts:526-529`)
+  (`authController.ts:542-545`)
 - [ ] **Refresh-token reuse is audited** — `refreshTokens` writes a
   `LOGIN_FAILED` row with `reason: 'REFRESH_TOKEN_REUSE'`, `authAction:
   'REFRESH'`, and `familyRevoked` set per benign-race-vs-compromise
-  (`authService.ts:807-829`); best-effort, never blocks the 401 (`:831-836`)
+  (`authService.ts:811-833`); best-effort, never blocks the 401 (`:831-836`)
 - [ ] Admin deactivate / role change / password reset emit the elevated audit
   operation (`PERMISSION_CHANGE` vs `UPDATE`, `adminRoutes.ts:366-368`) — the
   revocation is a side effect of an already-audited admin action
 - [ ] Password change / reset / email-change-complete each audit
-  (`PASSWORD_CHANGE` `authController.ts:641`, `PASSWORD_RESET_COMPLETE` `:876`,
+  (`PASSWORD_CHANGE` `authController.ts:657`, `PASSWORD_RESET_COMPLETE` `:876`,
   `EMAIL_CHANGE_COMPLETE` `:991`) — the cutoff stamp rides the same operation
 - [ ] No token material (jti aside), no PHI, in any revocation log line — the
   reuse audit carries `jti`, capped error strings, and session IP/UA metadata
-  only (`authService.ts:821-828`); cross-link [[31-logging-observability]]
+  only (`authService.ts:825-832`); cross-link [[31-logging-observability]]
 
 ### 7. Failure Modes / Fail-Closed vs Fail-Open
 - [ ] `isAccessTokenStale` **fails OPEN** (returns false) on a DB error
-  (`authService.ts:313-319`) — confirm this is the intended posture (a transient
+  (`authService.ts:317-323`) — confirm this is the intended posture (a transient
   DB blip must not mass-logout; a stale token can't reach PHI during a real DB
   outage since data reads need the same DB)
 - [ ] The cross-instance jti write **fails best-effort** (logged, not thrown)
-  (`authService.ts:387-392`) so logout still clears cookies even if the DB write
+  (`authService.ts:391-396`) so logout still clears cookies even if the DB write
   fails — same-instance blacklist still stops the token locally
 - [ ] Family-revoke-on-reuse **fails best-effort** (logged at `error`, not
-  thrown) so the 401 the caller already gets is unchanged (`authService.ts:797-804`)
+  thrown) so the 401 the caller already gets is unchanged (`authService.ts:801-808`)
 - [ ] Logout is idempotent: cookies are cleared ALWAYS, even when no session
-  resolves (`authController.ts:485-487`), so a stale/unknown cookie set never
+  resolves (`authController.ts:501-503`), so a stale/unknown cookie set never
   survives a logout
 - [ ] The `revoked_access_tokens` table is FORCE-RLS fail-closed
   (`migration.sql:27`) — even an owner-role connection can't bypass the policies
   (ties to M2 `assertRLSForced`)
-- [ ] Poisoning defense holds: `revokeAccessToken` (`authService.ts:211`) and
+- [ ] Poisoning defense holds: `revokeAccessToken` (`authService.ts:215`) and
   `revokeAccessTokenCrossInstance` (`:358`) clamp stored expiry to one lifetime +
   skew so a forged `exp=year-9999` (reachable unauthenticated via the optionalAuth
   logout route) cannot pin a never-swept entry/row
 - [ ] Confirm the 10-min cleanup actually runs in the deployed topology
-  (`startSessionCleanup`, `authService.ts:1791`) — if migrations/jobs run
+  (`startSessionCleanup`, `authService.ts:1824`) — if migrations/jobs run
   out-of-process, verify the long-lived API instance still ticks the interval so
   the blacklist Map and revoked-jti table stay bounded
 

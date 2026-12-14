@@ -155,11 +155,11 @@ All 8 limiters are backed by `rateLimitStore.ts` — a shared Redis store when `
 | `standardLimiter` | `RATE_LIMIT_WINDOW_MS` (default 15 min) | `RATE_LIMIT_MAX_REQUESTS` (default 100) | `rateLimiter.ts:L66` | General API endpoints |
 | `authLimiter` | 15 min | 20 | `rateLimiter.ts:L88` | Auth routes |
 | `strictAuthLimiter` | 15 min | 5 (failed-only via `skipSuccessfulRequests` at `:118`, key = `email:IP`) | `rateLimiter.ts:L105` | `/auth/login` |
-| `uploadLimiter` | 1 hour | 20 | `rateLimiter.ts:L134` | File uploads (all `uploadRoutes`) |
-| `sensitiveLimiter` | 1 hour | 10 | `rateLimiter.ts:L151` | Export, delete, FHIR connect/sync/delete |
-| `aiLimiter` | 1 hour | 10 (key = user ID, fallback IP) | `rateLimiter.ts:L177` | Claude-calling endpoints (`/ai/chat`, uploads) |
-| `providerAccessRequestLimiter` | 1 hour | 10 (key = user ID) | `rateLimiter.ts:L211` | Provider access-request fan-out |
-| `bulkOperationLimiter` | 1 hour | 30 | `rateLimiter.ts:L240` | Batch creates / imports |
+| `uploadLimiter` | 1 hour | 20 | `rateLimiter.ts:L167` | File uploads (all `uploadRoutes`) |
+| `sensitiveLimiter` | 1 hour | 10 | `rateLimiter.ts:L184` | Export, delete, FHIR connect/sync/delete |
+| `aiLimiter` | 1 hour | 10 (key = user ID, fallback IP) | `rateLimiter.ts:L210` | Claude-calling endpoints (`/ai/chat`, uploads) |
+| `providerAccessRequestLimiter` | 1 hour | 10 (key = user ID) | `rateLimiter.ts:L244` | Provider access-request fan-out |
+| `bulkOperationLimiter` | 1 hour | 30 | `rateLimiter.ts:L273` | Batch creates / imports |
 
 ### Error envelope
 

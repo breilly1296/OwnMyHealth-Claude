@@ -29,7 +29,7 @@ interface CategoryTabProps {
 export default function CategoryTab({ category, icon, isActive, onClick, count, href }: CategoryTabProps) {
   const className = `group flex items-center justify-between px-4 py-3 w-full rounded-xl transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 ${
     isActive
-      ? 'bg-gradient-to-r from-brand-500 to-brand-600 text-white font-medium shadow-lg shadow-brand-500/25'
+      ? 'bg-gradient-to-r from-brand-700 to-brand-800 text-white font-medium shadow-lg shadow-brand-500/25'
       : 'text-slate-600 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
   }`;
 
@@ -78,7 +78,7 @@ export default function CategoryTab({ category, icon, isActive, onClick, count, 
   }
 
   return (
-    <button onClick={onClick} className={className}>
+    <button onClick={onClick} aria-current={isActive ? 'true' : undefined} className={className}>
       {inner}
     </button>
   );

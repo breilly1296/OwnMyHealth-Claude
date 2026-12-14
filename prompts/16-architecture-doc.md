@@ -206,7 +206,7 @@ Small Mermaid ER of the top 8 of the 19 models — **cross-link to `DATA_MODEL.m
 | Job | File:line | Cadence | Effect |
 |---|---|---|---|
 | Audit log cleanup | `backend/src/services/auditLog.ts:669` (`startAuditCleanup`) | daily | Delete rows > 7y |
-| Session cleanup | `backend/src/services/authService.ts:1791` (`startSessionCleanup`) | per interval | Delete expired sessions |
+| Session cleanup | `backend/src/services/authService.ts:1824` (`startSessionCleanup`) | per interval | Delete expired sessions |
 | Engagement email scheduler | `backend/src/schedulers/emailScheduler.ts:462` (`startEmailScheduler`) | weekly summary + goal reminders (Mon 8am UTC), daily plan-expiring sweep | Send SendGrid digests |
 | ... | ... | ... | ... |
 

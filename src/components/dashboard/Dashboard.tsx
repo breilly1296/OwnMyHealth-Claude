@@ -18,7 +18,7 @@
  */
 
 import React, { useState, useCallback, lazy, Suspense, useEffect, useRef } from 'react';
-import { Loader2 } from 'lucide-react';
+import { AlertCircle, Loader2 } from 'lucide-react';
 import type { Biomarker } from '../../types';
 import { onboardingApi } from '../../services/api';
 import type { OnboardingStatus } from '../../services/api';
@@ -34,7 +34,7 @@ import {
 import { DashboardHeader } from './DashboardHeader';
 import { DashboardSidebar } from './DashboardSidebar';
 import { DashboardContent } from './DashboardContent';
-import { CategoryContent } from './CategoryContent';
+import { DashboardSkeleton } from './DashboardSkeleton';
 import { DashboardModals } from './DashboardModals';
 import { useToast } from '../../contexts/ToastContext';
 import { ErrorBoundary } from '../common';
@@ -65,11 +65,16 @@ import { pathToCategoryMap, categoryToPathMap } from './categoryRouting';
 import { ignoreError } from '../../utils/errorHelpers';
 
 /** Loading fallback for lazy-loaded pages */
+// Lazy: the category view draws sparklines, which pull in the charting
+// library (~350 KB). Imported statically it rode along in the dashboard chunk,
+// so the overview — which draws no chart — paid for it on every sign-in.
+const CategoryContent = lazy(() => import('./CategoryContent'));
+
 function PageLoadSpinner() {
   return (
-    <div className="flex items-center justify-center min-h-[60vh]">
+    <div role="status" className="flex items-center justify-center min-h-[60vh]">
       <div className="text-center">
-        <Loader2 className="w-8 h-8 animate-spin text-brand-500 mx-auto mb-3" />
+        <Loader2 className="w-8 h-8 animate-spin text-brand-500 mx-auto mb-3" aria-hidden="true" />
         <p className="text-sm text-slate-500 dark:text-slate-400">Loading...</p>
       </div>
     </div>
@@ -113,6 +118,9 @@ export function Dashboard({ isDemoMode = false }: DashboardProps) {
     biomarkers,
     insurancePlans,
     isLoading,
+    loadFailed,
+    retryLoad,
+    isRetrying,
     handleAddMeasurement,
     handlePDFExtract,
     handleClinicalFileExtract,
@@ -183,7 +191,15 @@ export function Dashboard({ isDemoMode = false }: DashboardProps) {
     };
   }, [isDemoMode, user?.id]);
 
-  const showOnboarding = !!onboardingStatus && !onboardingStatus.completed;
+  // The landing page goes by two names: state starts as 'Overview' (the URL map
+  // has no entry for '/') while the nav item is called 'Dashboard'.
+  const isHome = selectedCategory === 'Overview' || selectedCategory === 'Dashboard';
+
+  // The wizard belongs to the landing page only. It used to be chosen before
+  // the page switch, so for a new account every nav click and every deep link
+  // (/settings, /insurance) changed the URL and the highlight while the main
+  // area kept showing the wizard — remounted, with its progress reset.
+  const showOnboarding = !!onboardingStatus && !onboardingStatus.completed && isHome;
 
   // Event handlers
   const handleLogout = useCallback(async () => {
@@ -217,9 +233,8 @@ export function Dashboard({ isDemoMode = false }: DashboardProps) {
 
   // Reflect the current page in the tab title.
   useEffect(() => {
-    const isHome = selectedCategory === 'Overview' || selectedCategory === 'Dashboard';
-    document.title = isHome ? 'OwnMyHealth' : `${selectedCategory} — OwnMyHealth`;
-  }, [selectedCategory]);
+    document.title = `${isHome ? 'Dashboard' : selectedCategory} — OwnMyHealth`;
+  }, [selectedCategory, isHome]);
 
   const handleTrendClick = useCallback((biomarker: Biomarker, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -366,21 +381,13 @@ export function Dashboard({ isDemoMode = false }: DashboardProps) {
   const specialPages = ['Insurance', 'Knowledge Base', 'Files', 'Trends', 'Goals', 'Needs', 'Health Guide', 'Care Team', 'My Patients', 'Admin', 'Account Settings'];
   const isSpecialPage = specialPages.includes(selectedCategory);
 
-  // Loading state. `fixed inset-0` (rather than min-h-screen + width-auto)
-  // guarantees the splash covers the entire viewport edge-to-edge — using
-  // min-h-screen alone left a thin strip on the right/bottom in a
-  // different shade because the wrapper inherited a narrower width from
-  // the React tree above.
-  if (isLoading && biomarkers.length === 0) {
-    return (
-      <div className="fixed inset-0 flex items-center justify-center bg-slate-50 dark:bg-slate-950 z-40">
-        <div className="text-center">
-          <Loader2 className="w-10 h-10 animate-spin text-brand-500 mx-auto mb-4" />
-          <p className="text-slate-500 dark:text-slate-400">Loading your health data...</p>
-        </div>
-      </div>
-    );
-  }
+  // First load: the header and sidebar render straight away and the main area
+  // shows a skeleton. (This used to be a full-screen spinner that replaced the
+  // whole shell until every biomarker page had arrived.)
+  const isFirstLoad = (isLoading && biomarkers.length === 0) || !onboardingChecked;
+  // A failed load is not an empty account. Pages that are built from the
+  // biomarker list say so and offer a retry; the others render as usual.
+  const showLoadError = loadFailed && !isSpecialPage;
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-slate-100 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
@@ -400,7 +407,10 @@ export function Dashboard({ isDemoMode = false }: DashboardProps) {
         <DashboardSidebar
           navGroups={visibleNavGroups}
           categories={visibleCategories}
-          selectedCategory={selectedCategory}
+          // 'Overview' and 'Dashboard' are the same page; the nav item is
+          // 'Dashboard'. Without this the landing page had NO current item —
+          // no highlight, no aria-current — on the most-visited screen.
+          selectedCategory={isHome ? 'Dashboard' : selectedCategory}
           onCategorySelect={handleCategorySelect}
           categoryCounts={stats.categoryCounts}
           showMobileSidebar={modals.isOpen('mobileSidebar')}
@@ -411,7 +421,7 @@ export function Dashboard({ isDemoMode = false }: DashboardProps) {
         />
 
         {/* Main Content */}
-        <main id="main-content" className="flex-1 p-4 md:p-8">
+        <main id="main-content" className="flex-1 min-w-0 p-4 md:p-8">
           {/* Granular boundary: a render error in one page must not unmount
               the whole app (header/sidebar stay alive). Keyed by category so
               navigating to another section remounts and recovers. */}
@@ -431,8 +441,31 @@ export function Dashboard({ isDemoMode = false }: DashboardProps) {
               </div>
             }
           >
-          {!onboardingChecked ? (
-            <PageLoadSpinner />
+          {isFirstLoad ? (
+            <DashboardSkeleton />
+          ) : showLoadError ? (
+            <div
+              role="alert"
+              className="max-w-xl mx-auto mt-8 text-center py-12 px-6 bg-white dark:bg-slate-800 rounded-2xl border border-slate-200/60 dark:border-slate-700"
+            >
+              <AlertCircle className="w-10 h-10 mx-auto mb-4 text-amber-500" aria-hidden="true" />
+              <h1 className="text-lg font-semibold text-slate-900 dark:text-white mb-2">
+                We couldn&apos;t load your health data
+              </h1>
+              <p className="text-sm text-slate-600 dark:text-slate-300 mb-6">
+                Nothing has been lost — this is a connection or server problem, not an
+                empty account. Try again in a moment.
+              </p>
+              <button
+                type="button"
+                onClick={retryLoad}
+                disabled={isRetrying}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-white bg-brand-700 rounded-xl hover:bg-brand-800 disabled:opacity-60 transition-colors"
+              >
+                {isRetrying && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
+                {isRetrying ? 'Trying again…' : 'Try again'}
+              </button>
+            </div>
           ) : showOnboarding && onboardingStatus ? (
             <Suspense fallback={<PageLoadSpinner />}>
               <OnboardingWizard
@@ -450,7 +483,7 @@ export function Dashboard({ isDemoMode = false }: DashboardProps) {
             </Suspense>
           ) : isSpecialPage ? (
             renderSpecialPage()
-          ) : selectedCategory === 'Overview' || selectedCategory === 'Dashboard' ? (
+          ) : isHome ? (
             <DashboardContent
               biomarkers={biomarkers}
               categories={categories}
@@ -464,6 +497,7 @@ export function Dashboard({ isDemoMode = false }: DashboardProps) {
               lastLabUploadAt={onboardingStatus?.lastLabUploadAt ?? null}
             />
           ) : (
+            <Suspense fallback={<PageLoadSpinner />}>
             <CategoryContent
               selectedCategory={selectedCategory}
               categories={categories}
@@ -477,6 +511,7 @@ export function Dashboard({ isDemoMode = false }: DashboardProps) {
               onOpenAddMeasurement={() => modals.open('addMeasurement')}
               onOpenPDFUpload={() => modals.open('pdfUpload')}
             />
+            </Suspense>
           )}
           </ErrorBoundary>
         </main>

@@ -19,6 +19,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { Biomarker, InsurancePlan } from '../types';
 import { biomarkersApi, insuranceApi } from '../services/api';
 import { dashboardLogger } from '../utils/logger';
+import { extractErrorMessage } from '../utils/errorHelpers';
 import { transformPlanForDisplay } from '../utils/insurance/insuranceUtils';
 import { normalizeDateToISO } from '../utils/biomarkers/dateNormalizer';
 import { todayDateOnly } from '../utils/format';
@@ -56,6 +57,14 @@ interface UseBiomarkerDataReturn {
   biomarkers: Biomarker[];
   insurancePlans: InsurancePlan[];
   isLoading: boolean;
+  /** The biomarker list could not be loaded and there is nothing cached to
+   *  show. NOT the same as an empty account: the dashboard must say so
+   *  instead of rendering the "no biomarkers yet" first-run state. */
+  loadFailed: boolean;
+  /** Try the failed load again. */
+  retryLoad: () => void;
+  /** A retry of the failed load is in flight. */
+  isRetrying: boolean;
   handleAddMeasurement: (measurement: Partial<Biomarker>) => Promise<void>;
   handlePDFExtract: (extractedBiomarkers: Partial<Biomarker>[]) => Promise<void>;
   handleClinicalFileExtract: (extractedBiomarkers: Partial<Biomarker>[]) => void;
@@ -124,7 +133,10 @@ export function useBiomarkerData({
   useEffect(() => {
     if (!biomarkersQuery.error || reportedBiomarkerError.current === biomarkersQuery.error) return;
     reportedBiomarkerError.current = biomarkersQuery.error;
-    const errorMsg = biomarkersQuery.error instanceof Error ? biomarkersQuery.error.message : 'Failed to load biomarkers';
+    // The API client rejects with plain objects, not Error instances, so
+    // `instanceof Error` always fell through to the generic text and the
+    // server's reason was lost.
+    const errorMsg = extractErrorMessage(biomarkersQuery.error, 'Failed to load biomarkers');
     dashboardLogger.error('Error fetching biomarkers', { error: errorMsg });
     onErrorRef.current(`Couldn't load your biomarkers — ${errorMsg}. Please try again.`);
   }, [biomarkersQuery.error]);
@@ -156,6 +168,12 @@ export function useBiomarkerData({
     [live, plansQuery.data, localPlans]
   );
   const isLoading = live ? biomarkersQuery.isPending : false;
+  const loadFailed = live && biomarkersQuery.isError && !biomarkersQuery.data;
+  const isRetrying = loadFailed && biomarkersQuery.isFetching;
+  const refetchBiomarkers = biomarkersQuery.refetch;
+  const retryLoad = useCallback(() => {
+    void refetchBiomarkers();
+  }, [refetchBiomarkers]);
 
   // Writes go to whichever list is in use.
   const addBiomarkers = useCallback(
@@ -387,6 +405,9 @@ export function useBiomarkerData({
     biomarkers,
     insurancePlans,
     isLoading,
+    loadFailed,
+    retryLoad,
+    isRetrying,
     handleAddMeasurement,
     handlePDFExtract,
     handleClinicalFileExtract,

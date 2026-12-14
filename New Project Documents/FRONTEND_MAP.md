@@ -33,15 +33,15 @@ It passes the five tests (question-answering, path-and-line, snippet, diagram, r
 | Custom hooks (`src/hooks/*.ts`) | **8** (+ `queries/healthGoals`) | `useBiomarkerData`, `useBiomarkerStats`, `useBiomarkerTrends`, `useErrorNotification`, `useFocusTrap`, `useModals`, `useRBAC`, `index`; `useApi` (276 lines, zero importers) deleted 2026-09-02 |
 | Routing library | **None (no react-router)** | conditional rendering — see [§3](#3-routing--url-map) |
 | State model | **React Context + TanStack Query (no Redux/Zustand/MobX)** | `AuthContext`, `ThemeContext`, `ToastContext`; server data lives in TanStack Query (`src/lib/queryClient.ts`, `src/hooks/queries/` — Goals, biomarkers and insurance plans, 2026-09-02); `useBiomarkerData` is now a thin set of mutations over the cached lists |
-| HTTP transport | **native `fetch`, NOT axios** | `apiFetch` (`src/services/api/client.ts:287`); CLAUDE.md's "axios + interceptors" is stale |
+| HTTP transport | **native `fetch`, NOT axios** | `apiFetch` (`src/services/api/client.ts:350`); CLAUDE.md's "axios + interceptors" is stale |
 
 ### Routing approach (three layers, no router)
 
 OwnMyHealth has **no react-router**. Navigation is three cooperating mechanisms:
 
-1. **URL special routes** parsed manually in `App.tsx` (`getSpecialRoute`, `src/App.tsx:72`) for `/verify-email`, `/reset-password`, `/confirm-email-change` (token in query string).
-2. **Unauthenticated view state** — `authView: 'login' | 'register' | 'forgot-password'` (`src/App.tsx:61,105`).
-3. **In-app dashboard SPA paths** — once authenticated, `Dashboard` reads `window.location.pathname`, maps it to a sidebar category via `pathToCategoryMap` (`src/components/dashboard/categoryRouting.ts:10`), and `pushState`s on nav (`src/components/dashboard/Dashboard.tsx:196-203`).
+1. **URL special routes** parsed manually in `App.tsx` (`getSpecialRoute`, `src/App.tsx:83`) for `/verify-email`, `/reset-password`, `/confirm-email-change` (token in query string).
+2. **Unauthenticated view state** — `authView: 'login' | 'register' | 'forgot-password'` (`src/App.tsx:72,105`).
+3. **In-app dashboard SPA paths** — once authenticated, `Dashboard` reads `window.location.pathname`, maps it to a sidebar category via `pathToCategoryMap` (`src/components/dashboard/categoryRouting.ts:10`), and `pushState`s on nav (`src/components/dashboard/Dashboard.tsx:212-219`).
 
 ```
                        window.location
@@ -49,14 +49,14 @@ OwnMyHealth has **no react-router**. Navigation is three cooperating mechanisms:
             ┌─────────────────┼──────────────────────────┐
             ▼                 ▼                          ▼
    getSpecialRoute()    authView state           pathToCategoryMap[pathname]
-   (App.tsx:72)         (App.tsx:61,105)         (categoryRouting.ts:10)
+   (App.tsx:83)         (App.tsx:72,105)         (categoryRouting.ts:10)
             │                 │                          │
    /verify-email      LoginPage / RegisterPage    selectedCategory state
-   /reset-password    ForgotPasswordPage          (Dashboard.tsx:100)
+   /reset-password    ForgotPasswordPage          (Dashboard.tsx:105)
    /confirm-email-change                                 │
             │                 │                          ▼
             ▼                 ▼               renderSpecialPage() switch
-      <Suspense> page    <Suspense> page      (Dashboard.tsx:238-354)
+      <Suspense> page    <Suspense> page      (Dashboard.tsx:253-369)
 ```
 
 ---
@@ -92,7 +92,7 @@ Purpose: admin console — user management, audit-log viewer, system health stat
 |---|---|---|---|---|
 | `AdminPage` | `src/components/admin/AdminPage.tsx:470` | User table, audit log, stats | (none directly) | `adminApi.*` (`AdminPage.tsx`) |
 
-Route/URL: `/admin` → category `Admin` (`categoryRouting.ts:20`); lazy-loaded + role-rechecked in `Dashboard.renderSpecialPage` (`Dashboard.tsx:336-341,248-268`). Restricted to ADMIN via `categories[].roles` filter + defensive recheck.
+Route/URL: `/admin` → category `Admin` (`categoryRouting.ts:20`); lazy-loaded + role-rechecked in `Dashboard.renderSpecialPage` (`Dashboard.tsx:351-356,248-268`). Restricted to ADMIN via `categories[].roles` filter + defensive recheck.
 
 ### `src/components/analytics/`
 
@@ -102,7 +102,7 @@ Purpose: health-goal tracking panel (the `analytics` dir holds the Goals page de
 |---|---|---|---|---|
 | `GoalTrackerPanel` | `src/components/analytics/GoalTrackerPanel.tsx:176` | Goal list, progress, suggestions, create | (none directly) | `healthGoalsApi.getAll/getSummary/getSuggestions/create/update/updateProgress/delete` (`GoalTrackerPanel.tsx:201-307`) |
 
-Route/URL: `/goals` → category `Goals` (`categoryRouting.ts:16`); lazy at `Dashboard.tsx:49`, rendered `Dashboard.tsx:312-317`.
+Route/URL: `/goals` → category `Goals` (`categoryRouting.ts:16`); lazy at `Dashboard.tsx:49`, rendered `Dashboard.tsx:327-332`.
 
 ### `src/components/auth/`
 
@@ -110,7 +110,7 @@ Purpose: login, registration, email verification, password reset, email-change c
 
 | Component | File:line | Renders | Consumes contexts | Calls API |
 |---|---|---|---|---|
-| `LoginPage` | `src/components/auth/LoginPage.tsx:33` | Login form (+ demo) | via props from `App` (`useAuth` lives in `App`) | — (login via `AuthContext.login`) |
+| `LoginPage` | `src/components/auth/LoginPage.tsx:50` | Login form (+ demo) | via props from `App` (`useAuth` lives in `App`) | — (login via `AuthContext.login`) |
 | `RegisterPage` | `src/components/auth/RegisterPage.tsx:36` | Register form + resend verify | via props | `authApi.resendVerification` (`RegisterPage.tsx:120`) |
 | `ForgotPasswordPage` | `src/components/auth/ForgotPasswordPage.tsx:15` | Request-reset form | — | `authApi.forgotPassword` (`ForgotPasswordPage.tsx:41`) |
 | `ResetPasswordPage` | `src/components/auth/ResetPasswordPage.tsx:17` | New-password form (token) | — | `authApi.resetPassword` (`ResetPasswordPage.tsx:62`) |
@@ -119,7 +119,7 @@ Purpose: login, registration, email verification, password reset, email-change c
 
 Form validation: **hand-rolled** — no `react-hook-form`/`zod`/`formik`/`yup` anywhere in `src/` (`Grep "react-hook-form|zod|formik|yup"` → No files found). Forms use `useState` + manual checks.
 
-Route/URL: `LoginPage`/`RegisterPage`/`ForgotPasswordPage` are `authView` states in `App.tsx` (`src/App.tsx:253-289`); `VerifyEmailPage`/`ResetPasswordPage`/`ConfirmEmailChangePage` are special URL routes (`src/App.tsx:129-183`). All auth pages are `lazy()`-imported (`src/App.tsx:37-43`).
+Route/URL: `LoginPage`/`RegisterPage`/`ForgotPasswordPage` are `authView` states in `App.tsx` (`src/App.tsx:264-300`); `VerifyEmailPage`/`ResetPasswordPage`/`ConfirmEmailChangePage` are special URL routes (`src/App.tsx:140-194`). All auth pages are `lazy()`-imported (`src/App.tsx:37-54`).
 
 ### `src/components/biomarkers/`
 
@@ -136,9 +136,9 @@ Purpose: biomarker display, manual entry, charts, range bars, per-marker insuran
 | `BiomarkerInsurancePanel` | `src/components/biomarkers/BiomarkerInsurancePanel.tsx:43` | Coverage panel for a marker | — | — (props) |
 | `TrendModal` | `src/components/biomarkers/TrendModal.tsx:30` | Trend modal wrapper | — | — (props) |
 
-**Important:** components in `biomarkers/` do **not** call `biomarkersApi` directly. Biomarker data flows through hooks — `useBiomarkerData` (`src/hooks/useBiomarkerData.ts:50` → `biomarkersApi.getAll`) and `useBiomarkerStats`/`useFilteredBiomarkers` — and the dashboard passes the results down as props. The only component that displays an AI-guidance response and calls the biomarker AI endpoint is `BiomarkerAIGuidance` (in `trends/`, see below).
+**Important:** components in `biomarkers/` do **not** call `biomarkersApi` directly. Biomarker data flows through hooks — `useBiomarkerData` (`src/hooks/useBiomarkerData.ts:51` → `biomarkersApi.getAll`) and `useBiomarkerStats`/`useFilteredBiomarkers` — and the dashboard passes the results down as props. The only component that displays an AI-guidance response and calls the biomarker AI endpoint is `BiomarkerAIGuidance` (in `trends/`, see below).
 
-Route/URL: rendered via dashboard category state (`Dashboard.renderSpecialPage` is for non-biomarker pages; biomarker categories render through `CategoryContent`/`DashboardContent`, `Dashboard.tsx:449-476`). No SPA path — biomarker subcategories are state-only (`categoryRouting.ts:6` comment).
+Route/URL: rendered via dashboard category state (`Dashboard.renderSpecialPage` is for non-biomarker pages; biomarker categories render through `CategoryContent`/`DashboardContent`, `Dashboard.tsx:482-510`). No SPA path — biomarker subcategories are state-only (`categoryRouting.ts:6` comment).
 
 Related API routes: `GET /biomarkers`, `POST /biomarkers`, `POST /biomarkers/batch`, `POST /biomarkers/:id/guidance` — see [`API_REFERENCE.md`](./API_REFERENCE.md).
 
@@ -148,7 +148,7 @@ Purpose: shared UI primitives + role guard + toasts + error boundary.
 
 | Component | File:line | Renders | Notes |
 |---|---|---|---|
-| `ErrorBoundary` | `src/components/common/ErrorBoundary.tsx` | React error boundary | Wraps `App`, `Dashboard` main, and modals (`App.tsx:301`, `Dashboard.tsx:414,482`) |
+| `ErrorBoundary` | `src/components/common/ErrorBoundary.tsx` | React error boundary | Wraps `App`, `Dashboard` main, and modals (`App.tsx:312`, `Dashboard.tsx:424,482`) |
 | `Modal` | `src/components/common/Modal.tsx:55` | Generic modal shell | — |
 | `UploadZone` | `src/components/common/UploadZone.tsx:53` | Drag-drop upload area | — |
 | `ErrorToast` | `src/components/common/ErrorToast.tsx:26` | Dismissible error toast (`role="alert"`) | See [§8](#8-notable-patterns) snippet |
@@ -161,10 +161,10 @@ Purpose: app shell — header, sidebar, content panes, modal orchestration, ligh
 
 | Component | File:line | Renders | Consumes contexts |
 |---|---|---|---|
-| `Dashboard` | `src/components/dashboard/Dashboard.tsx:93` | App shell + router | `useAuth()` (`Dashboard.tsx:94`) |
+| `Dashboard` | `src/components/dashboard/Dashboard.tsx:98` | App shell + router | `useAuth()` (`Dashboard.tsx:99`) |
 | `DashboardHeader` | `src/components/dashboard/DashboardHeader.tsx:28` | Top nav bar, user menu | receives `user` prop from `Dashboard` |
-| `DashboardSidebar` | `src/components/dashboard/DashboardSidebar.tsx:110` | Category nav (mobile drawer + desktop) | receives `navGroups`/`categories`/`selectedCategory` props |
-| `DashboardContent` | `src/components/dashboard/DashboardContent.tsx:110` | Overview stats pane | `useAuth()` (`DashboardContent.tsx:122`) |
+| `DashboardSidebar` | `src/components/dashboard/DashboardSidebar.tsx:111` | Category nav (mobile drawer + desktop) | receives `navGroups`/`categories`/`selectedCategory` props |
+| `DashboardContent` | `src/components/dashboard/DashboardContent.tsx:171` | Overview stats pane | `useAuth()` (`DashboardContent.tsx:183`) |
 | `CategoryContent` | `src/components/dashboard/CategoryContent.tsx:121` | Biomarker category detail | props |
 | `DashboardModals` | `src/components/dashboard/DashboardModals.tsx:88` | All modal dialogs | props |
 | `CategoryTab` | `src/components/dashboard/CategoryTab.tsx:29` | Single sidebar tab (`href` from `categoryRouting`) | props |
@@ -172,9 +172,9 @@ Purpose: app shell — header, sidebar, content panes, modal orchestration, ligh
 | `RecentActivity` | `src/components/dashboard/RecentActivity.tsx:68` | Recent-activity list | props |
 | `getIcon` | `src/components/dashboard/getIcon.tsx:60` | Icon resolver (helper) | — |
 
-`DashboardHeader`/`DashboardSidebar` do **not** call `useAuth` themselves — `Dashboard` reads `useAuth()` once (`Dashboard.tsx:94`) and passes `user` (id, email, role) + `onLogout` down (`Dashboard.tsx:386-407`). For the role state used to filter nav, see `role = user?.role ?? 'PATIENT'` (`Dashboard.tsx:134`).
+`DashboardHeader`/`DashboardSidebar` do **not** call `useAuth` themselves — `Dashboard` reads `useAuth()` once (`Dashboard.tsx:99`) and passes `user` (id, email, role) + `onLogout` down (`Dashboard.tsx:393-417`). For the role state used to filter nav, see `role = user?.role ?? 'PATIENT'` (`Dashboard.tsx:142`).
 
-Route/URL: `Dashboard` is the authenticated root (`App.tsx:292-296`); the SPA path↔category table lives in `categoryRouting.ts`.
+Route/URL: `Dashboard` is the authenticated root (`App.tsx:303-307`); the SPA path↔category table lives in `categoryRouting.ts`.
 
 ### `src/components/files/`
 
@@ -185,7 +185,7 @@ Purpose: lab-file management — list, view, download, delete.
 | `FilesPage` | `src/components/files/FilesPage.tsx:22` | File list page | `filesApi.*` (`FilesPage.tsx`) |
 | `FileCard` | `src/components/files/FileCard.tsx:23` | Single file row (view/download/delete) | — (callbacks via props) |
 
-Route/URL: `/files` → `Files` (`categoryRouting.ts:13`); lazy at `Dashboard.tsx:46`, rendered `Dashboard.tsx:289-294`. Upload is triggered via `onUploadClick → modals.open('pdfUpload')`.
+Route/URL: `/files` → `Files` (`categoryRouting.ts:13`); lazy at `Dashboard.tsx:46`, rendered `Dashboard.tsx:304-309`. Upload is triggered via `onUploadClick → modals.open('pdfUpload')`.
 
 ### `src/components/health/`
 
@@ -196,7 +196,7 @@ Purpose: AI health-guide chat + health-needs tracking. **2 files** (not 3 — `H
 | `HealthGuidePage` | `src/components/health/HealthGuidePage.tsx:92` | Streaming AI chat | — | `aiApi.chat` (`HealthGuidePage.tsx:179`), `settingsApi.getHealthProfile` (`HealthGuidePage.tsx:114`) |
 | `HealthNeedsPage` | `src/components/health/HealthNeedsPage.tsx:82` | Health-needs cards by urgency | — | `healthNeedsApi.getAll/create/updateStatus/delete/analyze` (`HealthNeedsPage.tsx:107-202`) |
 
-Route/URL: `/health-guide` → `Health Guide` (`categoryRouting.ts:17`, lazy `Dashboard.tsx:51`, rendered `Dashboard.tsx:301-311`); `/needs` → `Needs` (`categoryRouting.ts:15`, lazy `Dashboard.tsx:50`, rendered `Dashboard.tsx:318-323`).
+Route/URL: `/health-guide` → `Health Guide` (`categoryRouting.ts:17`, lazy `Dashboard.tsx:51`, rendered `Dashboard.tsx:316-326`); `/needs` → `Needs` (`categoryRouting.ts:15`, lazy `Dashboard.tsx:50`, rendered `Dashboard.tsx:333-338`).
 
 ### `src/components/insurance/`
 
@@ -222,7 +222,7 @@ Purpose: insurance hub, plan CRUD/compare/view, SBC/enhanced upload, knowledge b
 | `ExpenseActualModal` | `src/components/insurance/ExpenseActualModal.tsx:112` | Actual entry | `expensesApi.createActual/updateActual` |
 | `ExpenseActualsList` | `src/components/insurance/ExpenseActualsList.tsx:60` | Actuals list | `expensesApi.getActuals/deleteActual` |
 
-Route/URL: `/insurance` → `Insurance` (`categoryRouting.ts:11`, rendered `Dashboard.tsx:270-282`); `/knowledge-base` → `Knowledge Base` (`categoryRouting.ts:12`, rendered `Dashboard.tsx:283-288`).
+Route/URL: `/insurance` → `Insurance` (`categoryRouting.ts:11`, rendered `Dashboard.tsx:285-297`); `/knowledge-base` → `Knowledge Base` (`categoryRouting.ts:12`, rendered `Dashboard.tsx:298-303`).
 
 ### `src/components/onboarding/`
 
@@ -230,7 +230,7 @@ Route/URL: `/insurance` → `Insurance` (`categoryRouting.ts:11`, rendered `Dash
 |---|---|---|---|---|
 | `OnboardingWizard` | `src/components/onboarding/OnboardingWizard.tsx:68` | First-session step wizard | `useAuth()` (`OnboardingWizard.tsx:73`) | `onboardingApi.complete` (`OnboardingWizard.tsx:111,124`) |
 
-Route/URL: not a category path — rendered conditionally inside `Dashboard` when `onboardingStatus.completed === false` (`Dashboard.tsx:183,432-446`). `Dashboard` itself fetches `onboardingApi.getStatus()` (`Dashboard.tsx:153`).
+Route/URL: not a category path — rendered conditionally inside `Dashboard` when `onboardingStatus.completed === false` (`Dashboard.tsx:191,432-446`). `Dashboard` itself fetches `onboardingApi.getStatus()` (`Dashboard.tsx:161`).
 
 ### `src/components/provider/`
 
@@ -241,7 +241,7 @@ Purpose: provider-collaboration UI (patient-facing consent + provider-facing pat
 | `CareTeamPage` | `src/components/provider/CareTeamPage.tsx:105` | **Patient**-facing consent management (approve/deny/edit/revoke providers) | `patientApi.getPendingRequests/getProviders/approveProvider/denyProvider/updateProviderPermissions/revokeProvider/removeProvider` (`CareTeamPage.tsx:130-220`) | PATIENT (all roles can reach) |
 | `MyPatientsPage` | `src/components/provider/MyPatientsPage.tsx:73` | **Provider**-facing list of consented patients | `providerApi.*` (`MyPatientsPage.tsx`) | PROVIDER/ADMIN |
 
-Route/URL: `/care-team` → `Care Team` (`categoryRouting.ts:18`, rendered `Dashboard.tsx:324-329`); `/my-patients` → `My Patients` (`categoryRouting.ts:19`, rendered `Dashboard.tsx:330-335`, role-rechecked).
+Route/URL: `/care-team` → `Care Team` (`categoryRouting.ts:18`, rendered `Dashboard.tsx:339-344`); `/my-patients` → `My Patients` (`categoryRouting.ts:19`, rendered `Dashboard.tsx:345-350`, role-rechecked).
 
 ### `src/components/settings/`
 
@@ -257,7 +257,7 @@ Purpose: account settings, profile, password/email change, health profile, notif
 | `PlanSection` | `src/components/settings/PlanSection.tsx:82` | **Plan tier + usage** | — | `planApi.getCurrentPlan` (`PlanSection.tsx:99`) |
 | `LabConnectionsSection` | `src/components/settings/LabConnectionsSection.tsx:106` | **Quest/FHIR lab connections** | — | `fhirApi.listConnections/connectQuest/syncConnection/disconnect` (`LabConnectionsSection.tsx:125-235`) |
 
-Route/URL: `/settings` → `Account Settings` (`categoryRouting.ts:21`, lazy `Dashboard.tsx:48`, rendered `Dashboard.tsx:342-350`). The settings sub-sections render inside `AccountSettingsPage`.
+Route/URL: `/settings` → `Account Settings` (`categoryRouting.ts:21`, lazy `Dashboard.tsx:48`, rendered `Dashboard.tsx:357-365`). The settings sub-sections render inside `AccountSettingsPage`.
 
 ### `src/components/trends/`
 
@@ -271,7 +271,7 @@ Purpose: trend visualizations, AI guidance display, export menu.
 | `TrendSparkline` | `src/components/trends/TrendSparkline.tsx:50` | Inline sparkline | — (charts chunk) |
 | `ExportMenu` | `src/components/trends/ExportMenu.tsx:33` | PDF/CSV export menu | `settingsApi.getProfile` (`ExportMenu.tsx:81`); jspdf/html2canvas (pdf chunk) |
 
-Route/URL: `/trends` → `Trends` (`categoryRouting.ts:14`, lazy `Dashboard.tsx:47`, rendered `Dashboard.tsx:295-300`).
+Route/URL: `/trends` → `Trends` (`categoryRouting.ts:14`, lazy `Dashboard.tsx:47`, rendered `Dashboard.tsx:310-315`).
 
 ### `src/components/upload/`
 
@@ -284,7 +284,7 @@ Purpose: file/lab upload modals + OCR/extraction review.
 | `ClinicalFileUpload` | `src/components/upload/ClinicalFileUpload.tsx:86` | Clinical file upload | — |
 | `ExtractionReviewStep` | `src/components/upload/ExtractionReviewStep.tsx:70` | OCR review/edit step | — (props) |
 
-Route/URL: no SPA path — these are modals opened via `modals.open('pdfUpload' | 'labUpload' | 'clinicalUpload')` from `Dashboard`/`DashboardModals` (`Dashboard.tsx:457-459,483-497`).
+Route/URL: no SPA path — these are modals opened via `modals.open('pdfUpload' | 'labUpload' | 'clinicalUpload')` from `Dashboard`/`DashboardModals` (`Dashboard.tsx:490-492,483-497`).
 
 ---
 
@@ -296,36 +296,36 @@ There is **no react-router**. Two routing layers:
 
 | Path / view state | Top-level component | Feature | Requires auth | Source |
 |---|---|---|---|---|
-| `authView === 'login'` | `LoginPage` | Auth | no | `App.tsx:277-289` |
-| `authView === 'register'` | `RegisterPage` | Auth | no | `App.tsx:254-265` |
-| `authView === 'forgot-password'` | `ForgotPasswordPage` | Auth | no | `App.tsx:267-275` |
-| `/verify-email?token=` | `VerifyEmailPage` | Email verification | no | `App.tsx:130-146` |
-| `/reset-password?token=` | `ResetPasswordPage` | Password reset | no | `App.tsx:148-164` |
-| `/confirm-email-change?token=` | `ConfirmEmailChangePage` | Email-change confirm | no | `App.tsx:166-182` |
-| `?sessionExpired=true` | `LoginPage` + idle notice | HIPAA idle logoff landing | no | `AuthContext.tsx:128-142` |
-| (authenticated) | `Dashboard` | App shell | yes | `App.tsx:292-296` |
+| `authView === 'login'` | `LoginPage` | Auth | no | `App.tsx:288-300` |
+| `authView === 'register'` | `RegisterPage` | Auth | no | `App.tsx:265-276` |
+| `authView === 'forgot-password'` | `ForgotPasswordPage` | Auth | no | `App.tsx:278-286` |
+| `/verify-email?token=` | `VerifyEmailPage` | Email verification | no | `App.tsx:141-157` |
+| `/reset-password?token=` | `ResetPasswordPage` | Password reset | no | `App.tsx:159-175` |
+| `/confirm-email-change?token=` | `ConfirmEmailChangePage` | Email-change confirm | no | `App.tsx:177-193` |
+| `?sessionExpired=true` | `LoginPage` + idle notice | HIPAA idle logoff landing | no | `AuthContext.tsx:131-145` |
+| (authenticated) | `Dashboard` | App shell | yes | `App.tsx:303-307` |
 
-State pattern: `AppContent` reads `isAuthenticated`/`isLoading` from `useAuth()` (`App.tsx:104`); `specialRoute` short-circuits everything (`App.tsx:129`); then loading spinner; then `!isAuthenticated` branch; else `Dashboard`. Tokens are stripped from the URL immediately after read (`App.tsx:121-126`).
+State pattern: `AppContent` reads `isAuthenticated`/`isLoading` from `useAuth()` (`App.tsx:115`); `specialRoute` short-circuits everything (`App.tsx:140`); then loading spinner; then `!isAuthenticated` branch; else `Dashboard`. Tokens are stripped from the URL immediately after read (`App.tsx:132-137`).
 
 ### (b) In-app dashboard SPA paths (all require auth, all render inside `Dashboard`)
 
 | Path | Sidebar category | Top-level component | Source |
 |---|---|---|---|
-| `/` | Overview / Dashboard | `DashboardContent` | `Dashboard.tsx:449-461` |
-| `/insurance` | Insurance | `InsuranceHub` | `Dashboard.tsx:270-282` |
-| `/knowledge-base` | Knowledge Base | `InsuranceKnowledgeBase` | `Dashboard.tsx:283-288` |
-| `/files` | Files | `FilesPage` | `Dashboard.tsx:289-294` |
-| `/trends` | Trends | `TrendsPage` | `Dashboard.tsx:295-300` |
-| `/goals` | Goals | `GoalTrackerPanel` | `Dashboard.tsx:312-317` |
-| `/needs` | Needs | `HealthNeedsPage` | `Dashboard.tsx:318-323` |
-| `/health-guide` | Health Guide | `HealthGuidePage` | `Dashboard.tsx:301-311` |
-| `/care-team` | Care Team | `CareTeamPage` | `Dashboard.tsx:324-329` |
-| `/my-patients` | My Patients | `MyPatientsPage` | `Dashboard.tsx:330-335` |
-| `/admin` | Admin | `AdminPage` | `Dashboard.tsx:336-341` |
-| `/settings` | Account Settings | `AccountSettingsPage` | `Dashboard.tsx:342-350` |
+| `/` | Overview / Dashboard | `DashboardContent` | `Dashboard.tsx:482-494` |
+| `/insurance` | Insurance | `InsuranceHub` | `Dashboard.tsx:285-297` |
+| `/knowledge-base` | Knowledge Base | `InsuranceKnowledgeBase` | `Dashboard.tsx:298-303` |
+| `/files` | Files | `FilesPage` | `Dashboard.tsx:304-309` |
+| `/trends` | Trends | `TrendsPage` | `Dashboard.tsx:310-315` |
+| `/goals` | Goals | `GoalTrackerPanel` | `Dashboard.tsx:327-332` |
+| `/needs` | Needs | `HealthNeedsPage` | `Dashboard.tsx:333-338` |
+| `/health-guide` | Health Guide | `HealthGuidePage` | `Dashboard.tsx:316-326` |
+| `/care-team` | Care Team | `CareTeamPage` | `Dashboard.tsx:339-344` |
+| `/my-patients` | My Patients | `MyPatientsPage` | `Dashboard.tsx:345-350` |
+| `/admin` | Admin | `AdminPage` | `Dashboard.tsx:351-356` |
+| `/settings` | Account Settings | `AccountSettingsPage` | `Dashboard.tsx:357-365` |
 
 ```ts
-// Source: src/components/dashboard/Dashboard.tsx:196-203 — nav writes the URL
+// Source: src/components/dashboard/Dashboard.tsx:212-219 — nav writes the URL
 const handleCategorySelect = useCallback((category: string) => {
   setSelectedCategory(category);
   setSelectedBiomarker(null);
@@ -347,22 +347,22 @@ export const pathToCategoryMap: Record<string, string> = {
 };
 ```
 
-Deep links land on the right page via `pathToCategoryMap[window.location.pathname]` at init (`Dashboard.tsx:100-102`); back/forward syncs via a `popstate` listener (`Dashboard.tsx:206-213`).
+Deep links land on the right page via `pathToCategoryMap[window.location.pathname]` at init (`Dashboard.tsx:105-107`); back/forward syncs via a `popstate` listener (`Dashboard.tsx:222-229`).
 
 ---
 
 ## 4. Context dependency graph
 
-Two providers wrap the app at `src/App.tsx:301-316`: `ErrorBoundary > ThemeProvider > AuthProvider > AppContent`.
+Two providers wrap the app at `src/App.tsx:312-330`: `ErrorBoundary > ThemeProvider > AuthProvider > AppContent`.
 
 ```mermaid
 graph LR
   ThemeProvider["ThemeContext (src/contexts/ThemeContext.tsx:29)"]
-  AuthProvider["AuthContext (src/contexts/AuthContext.tsx:107)"]
+  AuthProvider["AuthContext (src/contexts/AuthContext.tsx:110)"]
 
-  AuthProvider --> App["AppContent (App.tsx:104 useAuth)"]
-  AuthProvider --> Dashboard["Dashboard (Dashboard.tsx:94 useAuth)"]
-  AuthProvider --> DashboardContent["DashboardContent (DashboardContent.tsx:122 useAuth)"]
+  AuthProvider --> App["AppContent (App.tsx:115 useAuth)"]
+  AuthProvider --> Dashboard["Dashboard (Dashboard.tsx:99 useAuth)"]
+  AuthProvider --> DashboardContent["DashboardContent (DashboardContent.tsx:183 useAuth)"]
   AuthProvider --> OnboardingWizard["OnboardingWizard (OnboardingWizard.tsx:73 useAuth)"]
   AuthProvider --> AccountSettings["AccountSettingsPage (AccountSettingsPage.tsx:71 useAuth)"]
   AuthProvider --> useRBAC["useRBAC hook (useRBAC.ts:19 useAuth)"]
@@ -375,9 +375,9 @@ Direct context consumers (verified `Grep "useAuth()|useRBAC()|useTheme()"`):
 
 | Context | Consumer | File:line |
 |---|---|---|
-| `AuthContext` (`useAuth`) | `AppContent` | `App.tsx:104` |
-| | `Dashboard` | `Dashboard.tsx:94` |
-| | `DashboardContent` | `DashboardContent.tsx:122` |
+| `AuthContext` (`useAuth`) | `AppContent` | `App.tsx:115` |
+| | `Dashboard` | `Dashboard.tsx:99` |
+| | `DashboardContent` | `DashboardContent.tsx:183` |
 | | `OnboardingWizard` | `OnboardingWizard.tsx:73` |
 | | `AccountSettingsPage` | `AccountSettingsPage.tsx:71` |
 | | `useRBAC` hook (indirect → `RoleGuard`) | `useRBAC.ts:19` |
@@ -388,7 +388,7 @@ Direct context consumers (verified `Grep "useAuth()|useRBAC()|useTheme()"`):
 ### AuthContext exposed shape
 
 ```ts
-// Source: src/contexts/AuthContext.tsx:84-103 (interface) + :360-370 (value)
+// Source: src/contexts/AuthContext.tsx:87-106 (interface) + :360-370 (value)
 interface AuthContextType {
   user: User | null;          // { id, email, role } — non-PHI only (line 74-78)
   isAuthenticated: boolean;   // !!user
@@ -402,16 +402,16 @@ interface AuthContextType {
 }
 ```
 
-`AuthProvider` also runs a HIPAA idle-logoff watchdog (15-min timeout, 13-min warning dialog, cross-tab `BroadcastChannel` sync) — `AuthContext.tsx:40-57,286-345` — and wires `setOnAuthFailure(logout)` so a failed 401-refresh in the API client triggers logout (`AuthContext.tsx:353-358`).
+`AuthProvider` also runs a HIPAA idle-logoff watchdog (15-min timeout, 13-min warning dialog, cross-tab `BroadcastChannel` sync) — `AuthContext.tsx:43-60,286-345` — and wires `setOnAuthFailure(logout)` so a failed 401-refresh in the API client triggers logout (`AuthContext.tsx:372-377`).
 
 ---
 
 ## 5. API client overview
 
-The single transport is `apiFetch` in `src/services/api/client.ts:287` — a native-`fetch` wrapper (no axios). Every domain `*Api` object calls `apiFetch`.
+The single transport is `apiFetch` in `src/services/api/client.ts:350` — a native-`fetch` wrapper (no axios). Every domain `*Api` object calls `apiFetch`.
 
 ```ts
-// Source: src/services/api/client.ts:287-299 — apiFetch: announcing wrapper around apiFetchCore
+// Source: src/services/api/client.ts:350-362 — apiFetch: announcing wrapper around apiFetchCore
 export async function apiFetch<T>(
   endpoint: string,
   options: ApiFetchOptions = {},
@@ -426,22 +426,22 @@ export async function apiFetch<T>(
 }
 ```
 
-`apiFetchCore` (`client.ts:300`) holds the transport itself — headers, CSRF, timeout, the one-shot 401 refresh and the bounded 429 retry — and recurses into itself, so a retried request is still announced exactly once. Every failure the default policy considers user-facing (everything except 401 recovery, plan-limit 403s, and the auth forms) is emitted through `onApiError`, which `ToastProvider` (`src/contexts/ToastContext.tsx`) turns into a toast carrying the server's `X-Request-Id` (analysis F7). A call passes `notify: false` when it renders the failure itself.
+`apiFetchCore` (`client.ts:380`) holds the transport itself — headers, CSRF, timeout, the one-shot 401 refresh and the bounded 429 retry — and recurses into itself, so a retried request is still announced exactly once. Every failure the default policy considers user-facing (everything except 401 recovery, plan-limit 403s, and the auth forms) is emitted through `onApiError`, which `ToastProvider` (`src/contexts/ToastContext.tsx`) turns into a toast carrying the server's `X-Request-Id` (analysis F7). A call passes `notify: false` when it renders the failure itself.
 
 | Concern | Mechanism | Source |
 |---|---|---|
 | Base URL | `import.meta.env.VITE_API_URL \|\| 'http://localhost:3001/api/v1'` | `client.ts:10` |
 | Auth token | in-memory only (`authToken` module var); sent as `Authorization: Bearer` | `client.ts:65,239-241` |
-| Cookies | `credentials: 'include'` on every request (httpOnly access/refresh/csrf cookies) | `client.ts:280` |
-| CSRF | reads `csrf_token` cookie (`getCsrfToken`, anchored regex), attaches `x-csrf-token` on POST/PUT/PATCH/DELETE | `client.ts:120-139,244-254` |
-| 401 refresh | on 401 (non-auth-mgmt), calls `attemptTokenRefresh()` once; on success replays request, on failure calls `onAuthFailureCallback` | `client.ts:308-316,327-339` |
-| Token refresh | `attemptTokenRefresh` POSTs `/auth/refresh` with `x-csrf-token` (refresh is NOT CSRF-exempt); de-dupes concurrent refreshes | `client.ts:141-192` |
+| Cookies | `credentials: 'include'` on every request (httpOnly access/refresh/csrf cookies) | `client.ts:343` |
+| CSRF | reads `csrf_token` cookie (`getCsrfToken`, anchored regex), attaches `x-csrf-token` on POST/PUT/PATCH/DELETE | `client.ts:152-171,244-254` |
+| 401 refresh | on 401 (non-auth-mgmt), calls `attemptTokenRefresh()` once; on success replays request, on failure calls `onAuthFailureCallback` | `client.ts:388-396,327-339` |
+| Token refresh | `attemptTokenRefresh` POSTs `/auth/refresh` with `x-csrf-token` (refresh is NOT CSRF-exempt); de-dupes concurrent refreshes | `client.ts:173-224` |
 | Plan-limit errors | parses `PLAN_LIMIT_EXCEEDED` 403s into `apiError.planLimit {limit,current,feature,upgradeRequired}`; `isPlanLimitError()` narrows | `client.ts:46-62,356-369` |
-| 429 retry | exponential backoff (1s/2s/4s ±25% jitter, `Retry-After` honored), 3 attempts; auth-mgmt endpoints exempt | `client.ts:200-301` |
+| 429 retry | exponential backoff (1s/2s/4s ±25% jitter, `Retry-After` honored), 3 attempts; auth-mgmt endpoints exempt | `client.ts:250-381` |
 | Timeout | 30s `AbortController` → 408 | `client.ts:12,114-118,378-384` |
 
 ```ts
-// Source: src/services/api/client.ts:327-339 — one-shot 401 → refresh → replay
+// Source: src/services/api/client.ts:409-421 — one-shot 401 → refresh → replay
 if (response.status === 401 && !isRetry && !isAuthMgmtEndpoint) {
   const refreshed = await attemptTokenRefresh();
   if (refreshed) {
@@ -454,8 +454,8 @@ if (response.status === 401 && !isRetry && !isAuthMgmtEndpoint) {
 ```mermaid
 sequenceDiagram
   participant C as Component
-  participant A as apiFetch (client.ts:287)
-  participant R as attemptTokenRefresh (client.ts:141)
+  participant A as apiFetch (client.ts:350)
+  participant R as attemptTokenRefresh (client.ts:173)
   participant S as Backend API
   C->>A: domainApi.foo()
   A->>S: fetch(endpoint, credentials:include, x-csrf-token)
@@ -479,8 +479,8 @@ All 17 domain `*Api` objects are re-exported from `src/services/api/index.ts` (+
 
 | API module | Key functions | Consumed by |
 |---|---|---|
-| `auth.ts` (`authApi`) | `login`, `logout`, `register`, `refreshToken`, `getCurrentUser`, `demoLogin`, `verifyEmail`, `resendVerification`, `forgotPassword`, `resetPassword`, `requestEmailChange`, `confirmEmailChange`, `logoutAll` | `AuthContext` (`AuthContext.tsx:154,168,192,208,230`), `App` (`App.tsx:216`), `VerifyEmailPage`, `ResetPasswordPage`, `ForgotPasswordPage`, `RegisterPage`, `ConfirmEmailChangePage`, `ChangeEmailModal`, `AccountSettingsPage` (`logoutAll`) |
-| `biomarkers.ts` (`biomarkersApi`) | `getAll`, `getById`, `getHistory`, `getSummary`, `getCategories`, `create`, `createBatch`, `update`, `delete`, `getGuidance` | `useBiomarkerData` (`useBiomarkerData.ts:50,62,336,398,452`), `LabUploadModal` (`LabUploadModal.tsx:183-184`), `BiomarkerAIGuidance` (`getGuidance`, `BiomarkerAIGuidance.tsx:56`) |
+| `auth.ts` (`authApi`) | `login`, `logout`, `register`, `refreshToken`, `getCurrentUser`, `demoLogin`, `verifyEmail`, `resendVerification`, `forgotPassword`, `resetPassword`, `requestEmailChange`, `confirmEmailChange`, `logoutAll` | `AuthContext` (`AuthContext.tsx:165,168,192,208,230`), `App` (`App.tsx:227`), `VerifyEmailPage`, `ResetPasswordPage`, `ForgotPasswordPage`, `RegisterPage`, `ConfirmEmailChangePage`, `ChangeEmailModal`, `AccountSettingsPage` (`logoutAll`) |
+| `biomarkers.ts` (`biomarkersApi`) | `getAll`, `getById`, `getHistory`, `getSummary`, `getCategories`, `create`, `createBatch`, `update`, `delete`, `getGuidance` | `useBiomarkerData` (`useBiomarkerData.ts:51,62,336,398,452`), `LabUploadModal` (`LabUploadModal.tsx:183-184`), `BiomarkerAIGuidance` (`getGuidance`, `BiomarkerAIGuidance.tsx:56`) |
 | `insurance.ts` (`insuranceApi`) | `uploadSBC` (`insurance.ts:295`), plan CRUD/compare | `InsuranceSBCUpload`, `EnhancedInsuranceUpload`, `AddInsurancePlanModal`, `InsurancePlanDetail`, `InsurancePlanCompare`, `CostOptimization` |
 | `expenses.ts` (`expensesApi`) | `getProjections`, `createProjection`, `updateProjection`, `deleteProjection`, `getActuals`, `createActual`, `updateActual`, `deleteActual`, `analyzeCosts`, `getAnalyses`, `updateCurrentSpending` | `ExpenseProjectionModal`, `ExpenseActualModal`, `ExpenseActualsList`, `CostOptimization` |
 | `healthGoals.ts` (`healthGoalsApi`) | `getAll`, `getSummary`, `getSuggestions`, `create`, `update`, `updateProgress`, `delete` | `GoalTrackerPanel` through the query layer (`src/hooks/queries/healthGoals.ts`) |
@@ -493,7 +493,7 @@ All 17 domain `*Api` objects are re-exported from `src/services/api/index.ts` (+
 | `admin.ts` (`adminApi`) | users / audit / stats | `AdminPage` |
 | `ai.ts` (`aiApi`) | `chat` (SSE streaming, `ai.ts`) | `HealthGuidePage` (`HealthGuidePage.tsx:179`) |
 | `settings.ts` → see above | — | — |
-| `onboarding.ts` (`onboardingApi`) | `getStatus`, `complete` | `Dashboard` (`Dashboard.tsx:153,167`), `OnboardingWizard` (`OnboardingWizard.tsx:111,124`) |
+| `onboarding.ts` (`onboardingApi`) | `getStatus`, `complete` | `Dashboard` (`Dashboard.tsx:161,167`), `OnboardingWizard` (`OnboardingWizard.tsx:111,124`) |
 | `plan.ts` (`planApi`) | `getCurrentPlan` | `PlanSection` (`PlanSection.tsx:99`) |
 | `fhir.ts` (`fhirApi`) | `listConnections`, `connectQuest`, `syncConnection`, `disconnect` | `LabConnectionsSection` (`LabConnectionsSection.tsx:125-235`) |
 
@@ -503,16 +503,16 @@ All 17 domain `*Api` objects are re-exported from `src/services/api/index.ts` (+
 
 ## 7. Chunk-split components
 
-### (a) `manualChunks` vendor splits (`vite.config.ts:85-106`)
+### (a) `manualChunks` vendor splits (`vite.config.ts:83-121`)
 
 | Chunk | Vendor libs (`vite.config.ts`) | Components pulling it |
 |---|---|---|
-| `pdf` | `pdfjs-dist`, `jspdf`, `pdf-lib`, `html2canvas-pro` (`vite.config.ts:87-90`) | `PDFUploadModal`, `InsuranceSBCUpload`, `EnhancedInsuranceUpload`, `ClinicalFileUpload`, `FileCard`, `ExportMenu` (PDF generate/parse/preview) |
-| `ocr` | `tesseract.js`, `tesseract.js-core` (`vite.config.ts:95-96`) | `LabUploadModal` / `ClinicalFileUpload` extraction path (client-side OCR) |
-| `charts` | `recharts`, `d3-*`, `victory-vendor` (`vite.config.ts:101-103`) | `BiomarkerChart`, `BiomarkerGraph`, `TrendSparkline`, `TrendDetailModal`, `TrendsPage` |
+| `pdf` | `pdfjs-dist`, `jspdf`, `pdf-lib`, `html2canvas-pro` (`vite.config.ts:83-83`) | `PDFUploadModal`, `InsuranceSBCUpload`, `EnhancedInsuranceUpload`, `ClinicalFileUpload`, `FileCard`, `ExportMenu` (PDF generate/parse/preview) |
+| `ocr` | `tesseract.js`, `tesseract.js-core` (`vite.config.ts:83-83`) | `LabUploadModal` / `ClinicalFileUpload` extraction path (client-side OCR) |
+| `charts` | `recharts`, `d3-*`, `victory-vendor` (`vite.config.ts:83-83`) | `BiomarkerChart`, `BiomarkerGraph`, `TrendSparkline`, `TrendDetailModal`, `TrendsPage` |
 
 ```ts
-// Source: vite.config.ts:85-98 — manualChunks
+// Source: vite.config.ts:83-83 — manualChunks
 manualChunks: (id) => {
   if (id.includes('node_modules/pdfjs-dist/') ||
       id.includes('node_modules/jspdf/') ||
@@ -532,10 +532,10 @@ manualChunks: (id) => {
 
 | Lazy import | Source |
 |---|---|
-| `Dashboard`, `LoginPage`, `RegisterPage`, `VerifyEmailPage`, `ResetPasswordPage`, `ForgotPasswordPage`, `ConfirmEmailChangePage` | `src/App.tsx:37-43` |
+| `Dashboard`, `LoginPage`, `RegisterPage`, `VerifyEmailPage`, `ResetPasswordPage`, `ForgotPasswordPage`, `ConfirmEmailChangePage` | `src/App.tsx:37-54` |
 | `InsuranceHub`, `InsuranceKnowledgeBase`, `FilesPage`, `TrendsPage`, `AccountSettingsPage`, `GoalTrackerPanel`, `HealthNeedsPage`, `HealthGuidePage`, `OnboardingWizard`, `CareTeamPage`, `MyPatientsPage`, `AdminPage` | `src/components/dashboard/Dashboard.tsx:44-55` |
 
-Each `lazy()` page renders inside a `<Suspense fallback={<PageLoadSpinner/>}>` (`Dashboard.tsx:68-77,272`+) or `<Suspense fallback={<LoadingFallback/>}>` (`App.tsx:46-58,132`+).
+Each `lazy()` page renders inside a `<Suspense fallback={<PageLoadSpinner/>}>` (`Dashboard.tsx:73-82,272`+) or `<Suspense fallback={<LoadingFallback/>}>` (`App.tsx:57-69,132`+).
 
 ---
 
@@ -581,18 +581,18 @@ patient-PHI list endpoints were paginated (`4a9c67f`). Prefer it over per-module
 **RoleGuard / useRBAC** — `RoleGuard` (`src/components/common/RoleGuard.tsx:55`) is backed by `useRBAC` (`src/hooks/useRBAC.ts:18`), which reads `user.role` from `useAuth()` and exposes `hasRole`/`hasMinRole` (hierarchy ADMIN=3 > PROVIDER=2 > PATIENT=1, `useRBAC.ts:12-16`). **However, both are currently unused by any rendered component** (audit L-18, `RoleGuard.tsx:7-16`). Real UI role gating is done inline in `Dashboard`:
 
 ```ts
-// Source: src/components/dashboard/Dashboard.tsx:248-258 — inline role recheck
+// Source: src/components/dashboard/Dashboard.tsx:263-273 — inline role recheck
 const cat = categories.find((c) => c.name === selectedCategory);
 if (cat?.roles && !cat.roles.includes(role)) {
   return (/* "You don't have access to this page" notice */);
 }
 ```
 
-Client-side gating is cosmetic only — the backend RBAC middleware is the authorization boundary (`Dashboard.tsx:242-247`).
+Client-side gating is cosmetic only — the backend RBAC middleware is the authorization boundary (`Dashboard.tsx:257-262`).
 
 **Form validation** — no shared form library. `Grep "react-hook-form|zod|formik|yup"` over `src/` returns nothing; every form (login, register, AddMeasurement, AddInsurancePlan, settings) is hand-rolled with `useState` + manual checks.
 
-**Error / success display** — `ErrorToast` (`src/components/common/ErrorToast.tsx:26`, `role="alert"` `aria-live="assertive"`) and `SuccessToast` (`src/components/common/SuccessToast.tsx:26`, `role="status"`); the dashboard wires `ErrorToast` to the `useErrorNotification` hook (`Dashboard.tsx:379-383`).
+**Error / success display** — `ErrorToast` (`src/components/common/ErrorToast.tsx:26`, `role="alert"` `aria-live="assertive"`) and `SuccessToast` (`src/components/common/SuccessToast.tsx:26`, `role="status"`); the dashboard wires `ErrorToast` to the `useErrorNotification` hook (`Dashboard.tsx:384-384`).
 
 ```tsx
 // Source: src/components/common/ErrorToast.tsx:34-40 — a11y live region
@@ -600,7 +600,7 @@ Client-side gating is cosmetic only — the backend RBAC middleware is the autho
      role="alert" aria-live="assertive" aria-atomic="true">
 ```
 
-**Loading states** — `LoadingFallback` (full-screen, `App.tsx:46`) for auth-page/Dashboard suspense; `PageLoadSpinner` (centered, `Dashboard.tsx:68`) for in-dashboard lazy pages; per-section `isLoading` flags in data hooks.
+**Loading states** — `LoadingFallback` (full-screen, `App.tsx:57`) for auth-page/Dashboard suspense; `PageLoadSpinner` (centered, `Dashboard.tsx:73`) for in-dashboard lazy pages; per-section `isLoading` flags in data hooks.
 
 **AI guidance display + error state** — `BiomarkerAIGuidance` (`trends/BiomarkerAIGuidance.tsx:36`) calls `biomarkersApi.getGuidance(biomarker.id)` (`:56`), caches by `${id}-${value}` (`:34,37`), and on failure sets an inline error with a retry:
 
@@ -624,7 +624,7 @@ The error renders with an `AlertCircle` icon + `RefreshCw` retry button (importe
 | Finding | Evidence | Impact |
 |---|---|---|
 | **`uploadApi` (`upload.ts`) has no non-test consumer** — its only export `uploadLabReport` (`upload.ts:8`) is never called by a component. SBC upload uses `insuranceApi.uploadSBC` (`insurance.ts:295`); lab review uses `biomarkersApi`. | `Grep "uploadApi\\.\|uploadLabReport"` over `src/` (non-test) → only the definition | Dead/legacy API module — candidate for removal or wiring |
-| **`InsuranceSBCUpload` vs `EnhancedInsuranceUpload` duplicate** — both modals import `insuranceApi` and call `insuranceApi.uploadSBC` against the same backend endpoint; `Enhanced` adds NLP term tagging UI but no distinct API. | `InsuranceSBCUpload.tsx:25`, `EnhancedInsuranceUpload.tsx:28` | Two upload UIs for one endpoint (`Dashboard` exposes both: `onUploadSBC` + `onSmartUpload`, `Dashboard.tsx:275-276`) |
+| **`InsuranceSBCUpload` vs `EnhancedInsuranceUpload` duplicate** — both modals import `insuranceApi` and call `insuranceApi.uploadSBC` against the same backend endpoint; `Enhanced` adds NLP term tagging UI but no distinct API. | `InsuranceSBCUpload.tsx:25`, `EnhancedInsuranceUpload.tsx:28` | Two upload UIs for one endpoint (`Dashboard` exposes both: `onUploadSBC` + `onSmartUpload`, `Dashboard.tsx:290-291`) |
 | **`RoleGuard` + `useRBAC` unused** by any rendered component (retained only for barrel re-exports). | `RoleGuard.tsx:7-16` (audit L-18) | Dead UI code; role gating is inline in `Dashboard` |
 | **`ThemeContext` consumed by only one component** (`AccountSettingsPage`) despite global theme application. | `Grep "useTheme()"` → 1 non-test hit | Expected (Tailwind `dark:` classes do the rest), noted for completeness |
 | **`analytics/` dir holds the Goals page, not analytics charts** — only `GoalTrackerPanel`. | `Glob "src/components/analytics/*.tsx"` → 1 file | Misleading dir name |
@@ -639,7 +639,7 @@ The error renders with an `AlertCircle` icon + `RefreshCw` retry button (importe
 - **Per-directory `.tsx` counts in `prompts/39-frontend-component-map-doc.md` (and the fact-digest) are inflated.** The prompt lists e.g. `auth (8)`, `biomarkers (9)`, `common (7)`, `dashboard (11)`, `health (3)`, `insurance (22)`. Actual `.tsx`-only per `Glob "src/components/<dir>/*.tsx"`: `auth (6)`, `biomarkers (8)`, `common (6)`, `dashboard (10)`, `health (2)`, `insurance (18)`. The inflation comes from counting `index.ts` barrels and helper `.ts` files (`categoryRouting.ts`, `insuranceKnowledgeBaseConstants.ts`, `useInsuranceKnowledgeBase.ts`). **The total is correct: 73 `.tsx` across 14 dirs** (`find src/components -name '*.tsx' | wc -l` = 73). Per-directory truth is in [§2](#2-component-directory-catalog).
 - **Prompt §6 / acceptance Q7 implies `uploadApi` ("upload.ts") handles SBC upload.** It does not — SBC upload is `insuranceApi.uploadSBC` (`insurance.ts:295`); `uploadApi.uploadLabReport` has no consumer. Corrected in [§6](#6-api-to-component-matrix) and [§9](#9-drift-findings).
 - **Prompt mentions `LabConnectionsSection` calls `fhirApi.connectQuest`/`sync`** — confirmed (`LabConnectionsSection.tsx:125-235`); no drift, just verified.
-- **CLAUDE.md says the API client is "axios + interceptors"** — stale. The client is native `fetch` (`client.ts:287`, no axios import anywhere). CLAUDE.md also lists "13 API modules"; actual is 18 files / 17 `*Api` objects.
+- **CLAUDE.md says the API client is "axios + interceptors"** — stale. The client is native `fetch` (`client.ts:350`, no axios import anywhere). CLAUDE.md also lists "13 API modules"; actual is 18 files / 17 `*Api` objects.
 - **Prompt's example diagram references `RoleGuard`/`useRBAC` as live consumers.** They exist but are unused by rendered components (`RoleGuard.tsx:7-16`); diagram in [§4](#4-context-dependency-graph) marks `RoleGuard` as UNUSED.
 
 ---
@@ -647,11 +647,11 @@ The error renders with an `AlertCircle` icon + `RefreshCw` retry button (importe
 ## Acceptance questions (self-answered)
 
 1. **Which directory contains insurance-related components?** `src/components/insurance/` (18 `.tsx`) — [§2](#srccomponentsinsurance).
-2. **Which component renders the biomarker summary, and which API does it call?** `BiomarkerSummary` (`biomarkers/BiomarkerSummary.tsx:27`) — calls **no API**; it computes from the `biomarkers` prop. Data is fetched by `useBiomarkerData` → `biomarkersApi.getAll` (`useBiomarkerData.ts:50`). The AI-guidance display `BiomarkerAIGuidance` calls `biomarkersApi.getGuidance` (`BiomarkerAIGuidance.tsx:56`).
-3. **What context do `DashboardHeader`/`DashboardSidebar` consume?** Neither calls a context directly; `Dashboard` reads `useAuth()` (`Dashboard.tsx:94`) and passes `user` (id/email/role) + nav state down ([§2 dashboard](#srccomponentsdashboard)).
-4. **How does a component get the current user's role?** Via `useRBAC` (`useRBAC.ts:18-21`) which reads `user.role` from `useAuth()` (`AuthContext.tsx:420`); or inline `user?.role` (`Dashboard.tsx:134`).
-5. **Which components are gated to PROVIDER/ADMIN?** `MyPatientsPage` (PROVIDER/ADMIN), `AdminPage` (ADMIN), via `categories[].roles` nav filter + defensive recheck in `Dashboard.renderSpecialPage` (`Dashboard.tsx:248-268`). `RoleGuard` exists but is unused ([§9](#9-drift-findings)).
-6. **Where is AuthContext defined and what does it expose?** `src/contexts/AuthContext.tsx:107` (`AuthProvider`); exposes `user{id,email,role}`, `isAuthenticated`, `isLoading`, `login`, `register`, `logout`, `error`, `setError`, `clearError` (`AuthContext.tsx:84-103`) — [§4](#authcontext-exposed-shape).
+2. **Which component renders the biomarker summary, and which API does it call?** `BiomarkerSummary` (`biomarkers/BiomarkerSummary.tsx:27`) — calls **no API**; it computes from the `biomarkers` prop. Data is fetched by `useBiomarkerData` → `biomarkersApi.getAll` (`useBiomarkerData.ts:51`). The AI-guidance display `BiomarkerAIGuidance` calls `biomarkersApi.getGuidance` (`BiomarkerAIGuidance.tsx:56`).
+3. **What context do `DashboardHeader`/`DashboardSidebar` consume?** Neither calls a context directly; `Dashboard` reads `useAuth()` (`Dashboard.tsx:99`) and passes `user` (id/email/role) + nav state down ([§2 dashboard](#srccomponentsdashboard)).
+4. **How does a component get the current user's role?** Via `useRBAC` (`useRBAC.ts:18-21`) which reads `user.role` from `useAuth()` (`AuthContext.tsx:452`); or inline `user?.role` (`Dashboard.tsx:142`).
+5. **Which components are gated to PROVIDER/ADMIN?** `MyPatientsPage` (PROVIDER/ADMIN), `AdminPage` (ADMIN), via `categories[].roles` nav filter + defensive recheck in `Dashboard.renderSpecialPage` (`Dashboard.tsx:263-283`). `RoleGuard` exists but is unused ([§9](#9-drift-findings)).
+6. **Where is AuthContext defined and what does it expose?** `src/contexts/AuthContext.tsx:110` (`AuthProvider`); exposes `user{id,email,role}`, `isAuthenticated`, `isLoading`, `login`, `register`, `logout`, `error`, `setError`, `clearError` (`AuthContext.tsx:87-106`) — [§4](#authcontext-exposed-shape).
 7. **Which API module handles SBC upload, and which component uses it?** `insuranceApi.uploadSBC` (`insurance.ts:295`), used by `InsuranceSBCUpload` and `EnhancedInsuranceUpload` (NOT `uploadApi` — [§6](#6-api-to-component-matrix)/[§9](#9-drift-findings)).
 8. **Which components are in the `pdf` chunk, and why?** `PDFUploadModal`, `InsuranceSBCUpload`, `EnhancedInsuranceUpload`, `ClinicalFileUpload`, `FileCard`, `ExportMenu` — they pull `pdfjs-dist`/`jspdf`/`pdf-lib`/`html2canvas-pro` for PDF parse/generate/preview ([§7](#7-chunk-split-components)).
 9. **How many `.tsx` files in `src/components/`, across how many dirs?** 73 across 14 dirs ([§1](#1-overview)/[§2](#2-component-directory-catalog)).
@@ -660,7 +660,7 @@ The error renders with an `AlertCircle` icon + `RefreshCw` retry button (importe
 12. **Which component displays an AI guidance response and how does error state look?** `BiomarkerAIGuidance` (`trends/BiomarkerAIGuidance.tsx:36`); on failure sets inline `error` (`:61-69`) shown with an `AlertCircle` + retry button ([§8](#8-notable-patterns)).
 13. **Shared form library?** None — all hand-rolled (`Grep "react-hook-form|zod|formik|yup"` → none) ([§2 auth](#srccomponentsauth)/[§8](#8-notable-patterns)).
 14. **Which components subscribe to `ThemeContext`?** Only `AccountSettingsPage` via `useTheme()` (`AccountSettingsPage.tsx:72`) ([§4](#4-context-dependency-graph)).
-15. **Which component drives onboarding, and which API feeds it?** `OnboardingWizard` (`onboarding/OnboardingWizard.tsx:68`), fed by `onboardingApi` (`getStatus` from `Dashboard.tsx:153`, `complete` from `OnboardingWizard.tsx:111`).
+15. **Which component drives onboarding, and which API feeds it?** `OnboardingWizard` (`onboarding/OnboardingWizard.tsx:68`), fed by `onboardingApi` (`getStatus` from `Dashboard.tsx:161`, `complete` from `OnboardingWizard.tsx:111`).
 16. **Which component manages Quest/FHIR lab connections, and which API?** `LabConnectionsSection` (`settings/LabConnectionsSection.tsx:106`) → `fhirApi` (`listConnections`/`connectQuest`/`syncConnection`/`disconnect`, `LabConnectionsSection.tsx:125-235`).
 17. **Which component shows plan tier/usage, and which API?** `PlanSection` (`settings/PlanSection.tsx:82`) → `planApi.getCurrentPlan` (`PlanSection.tsx:99`).
 18. **Which components handle the email-change flow?** Request: `ChangeEmailModal` (`settings/ChangeEmailModal.tsx:24` → `authApi.requestEmailChange`). Confirm: `ConfirmEmailChangePage` (`auth/ConfirmEmailChangePage.tsx:20` → `authApi.confirmEmailChange`).

@@ -121,15 +121,15 @@ Legend: "router-auth" = `authenticate` applied router-level; "CSRF —(GET)" = s
 | 5 | POST | `/api/v1/auth/refresh` | `authRoutes.ts:56` | cookie (refresh) | **NOT exempt** (global) | `authLimiter` | — | — | none | — | `authController.refreshToken:395` | no | yes |
 | 6 | POST | `/api/v1/auth/demo` | `authRoutes.ts:59` | public | exempt | `authLimiter` | — | — | none | — | `authController.demoLogin:659` | no | yes |
 | 7 | GET | `/api/v1/auth/verify-email` | `authRoutes.ts:62` | public | —(GET) | `authLimiter` | — | — | none | `schemas.auth.verifyEmailQuery` (`validation.ts:350`, query) | `authController.verifyEmail:706` | no | yes |
-| 8 | POST | `/api/v1/auth/resend-verification` | `authRoutes.ts:71` | public | exempt | `authLimiter`+`strictAuthLimiter` | — | — | none | `schemas.auth.resendVerification` (`validation.ts:346`) | `authController.resendVerification:760` | no | yes |
-| 9 | POST | `/api/v1/auth/forgot-password` | `authRoutes.ts:79` | public | exempt | `authLimiter`+`strictAuthLimiter` | — | — | none | `schemas.auth.forgotPassword` (`validation.ts:337`) | `authController.forgotPassword:800` | no | yes |
+| 8 | POST | `/api/v1/auth/resend-verification` | `authRoutes.ts:71` | public | exempt | `authLimiter`+`emailActionLimiter` | — | — | none | `schemas.auth.resendVerification` (`validation.ts:346`) | `authController.resendVerification:760` | no | yes |
+| 9 | POST | `/api/v1/auth/forgot-password` | `authRoutes.ts:79` | public | exempt | `authLimiter`+`emailActionLimiter` | — | — | none | `schemas.auth.forgotPassword` (`validation.ts:337`) | `authController.forgotPassword:800` | no | yes |
 | 10 | POST | `/api/v1/auth/reset-password` | `authRoutes.ts:87` | public | exempt | `authLimiter`+`strictAuthLimiter` | — | — | none | `schemas.auth.resetPassword` (`validation.ts:341`) | `authController.resetPasswordHandler:839` | no | yes |
-| 11 | GET | `/api/v1/auth/confirm-email-change` | `authRoutes.ts:96` | public | —(GET) | `authLimiter`+`strictAuthLimiter` | — | — | none | `schemas.auth.confirmEmailChangeQuery` (`validation.ts:359`, query) | `authController.confirmEmailChangeHandler:960` | no | yes |
-| 12 | POST | `/api/v1/auth/logout` | `authRoutes.ts:114` | `optionalAuth` | global | `authLimiter` | — | — | none | — | `authController.logout:439` | no | yes |
-| 13 | POST | `/api/v1/auth/logout-all` | `authRoutes.ts:117` | `authenticate` | global | `authLimiter` | — | — | none | — | `authController.logoutAll:508` | no | yes |
-| 14 | GET | `/api/v1/auth/me` | `authRoutes.ts:120` | `authenticate` | —(GET) | `authLimiter` | — | — | none | — | `authController.getCurrentUser:542` | no | yes |
-| 15 | POST | `/api/v1/auth/change-password` | `authRoutes.ts:123` | `authenticate` | global | `authLimiter` | — | — | none | `schemas.auth.changePassword` (`validation.ts:332`) | `authController.changePassword:569` | no | yes |
-| 16 | POST | `/api/v1/auth/change-email` | `authRoutes.ts:133` | `authenticate` | global | `authLimiter`+`strictAuthLimiter` | — | — | none | `schemas.auth.changeEmail` (`validation.ts:354`) | `authController.changeEmailHandler:901` | no | yes |
+| 11 | GET | `/api/v1/auth/confirm-email-change` | `authRoutes.ts:97` | public | —(GET) | `authLimiter`+`strictAuthLimiter` | — | — | none | `schemas.auth.confirmEmailChangeQuery` (`validation.ts:359`, query) | `authController.confirmEmailChangeHandler:960` | no | yes |
+| 12 | POST | `/api/v1/auth/logout` | `authRoutes.ts:115` | `optionalAuth` | global | `authLimiter` | — | — | none | — | `authController.logout:439` | no | yes |
+| 13 | POST | `/api/v1/auth/logout-all` | `authRoutes.ts:118` | `authenticate` | global | `authLimiter` | — | — | none | — | `authController.logoutAll:508` | no | yes |
+| 14 | GET | `/api/v1/auth/me` | `authRoutes.ts:121` | `authenticate` | —(GET) | `authLimiter` | — | — | none | — | `authController.getCurrentUser:542` | no | yes |
+| 15 | POST | `/api/v1/auth/change-password` | `authRoutes.ts:124` | `authenticate` | global | `authLimiter` | — | — | none | `schemas.auth.changePassword` (`validation.ts:332`) | `authController.changePassword:569` | no | yes |
+| 16 | POST | `/api/v1/auth/change-email` | `authRoutes.ts:134` | `authenticate` | global | `authLimiter`+`strictAuthLimiter` | — | — | none | `schemas.auth.changeEmail` (`validation.ts:354`) | `authController.changeEmailHandler:901` | no | yes |
 | 17 | GET | `/api/v1/biomarkers` | `biomarkerRoutes.ts:51` | router-auth | —(GET) | global | — | — | `withRLSTransaction` | `schemas.biomarker.listQuery` (`contracts/biomarkers.ts:67`, query) | `biomarkerController.getBiomarkers:143` | no | yes |
 | 18 | GET | `/api/v1/biomarkers/summary` | `biomarkerRoutes.ts:58` | router-auth | —(GET) | global | — | — | `withRLSTransaction` | — | `biomarkerController.getSummary:714` | no | yes |
 | 19 | GET | `/api/v1/biomarkers/categories` | `biomarkerRoutes.ts:64` | router-auth | —(GET) | global | — | — | n/a (static) | — | `biomarkerController.getCategories:457` | no | no |
@@ -247,8 +247,8 @@ router.post('/logout', optionalAuth, asyncHandler(logout));  // optionalAuth, no
 ```
 
 Notable:
-- `/login` stacks `authLimiter` (20/15min) + `strictAuthLimiter` (5/15min, counts only failures via `skipSuccessfulRequests`, keyed by `email:ip`) — `rateLimiter.ts:88-131`.
-- `/logout` uses `optionalAuth` (not `authenticate`) deliberately: the idle-logoff fires exactly at access-token expiry, so a hard 401 would orphan the 7-day refresh cookie. CSRF + possession of the refresh cookie is the session-ownership proof (`authRoutes.ts:107-114`).
+- `/login` stacks `authLimiter` (20/15min) + `strictAuthLimiter` (5/15min, counts only failures via `skipSuccessfulRequests`, keyed by `email:ip`) — `rateLimiter.ts:88-164`.
+- `/logout` uses `optionalAuth` (not `authenticate`) deliberately: the idle-logoff fires exactly at access-token expiry, so a hard 401 would orphan the 7-day refresh cookie. CSRF + possession of the refresh cookie is the session-ownership proof (`authRoutes.ts:108-115`).
 - `/refresh` is **NOT** in `EXEMPT_PATHS` — the SPA double-submits `X-CSRF-Token` on it (see §7).
 - Auth controllers run **bare Prisma, not `withRLSContext`** — by design: login/register/refresh happen pre-session (no authenticated user id to set as the RLS identity). Confirmed: 0 `withRLS*` calls in `authController.ts`. This is expected, not a drift finding (see §12).
 
@@ -261,7 +261,7 @@ Notable:
 router.use(authenticate); // every route below requires auth
 router.post(
   '/:id/guidance',
-  aiLimiter,            // 10/hr per user (rateLimiter.ts:177)
+  aiLimiter,            // 10/hr per user (rateLimiter.ts:210)
   aiSpendGuard,         // daily $ budget (aiSpendGuard.ts:28)
   blockDemoAI,          // demo accounts blocked (demoProtection.ts:81)
   requirePlanLimit('aiGuidancePerDay'),  // plan tier limit (planGating.ts:37)
@@ -379,19 +379,19 @@ if (!tokenMatches(provided, expected)) { res.status(401)... }
 
 | Middleware | File:line | Routes using it (count + sites) |
 |---|---|---|
-| `authenticate` | `auth.ts:74` | Router-level in 11 files: biomarker (`:48`), insurance (`:64`), expense (`:32`), health-needs (`:39`), health-goals (`:42`), provider (`:27`), patient (`:22`), admin (`:30`), files (`:42`), settings (`:31`), onboarding (`:22`), fhir (`:27`, after `/callback`). Per-route: auth `/logout-all`/`/me`/`/change-password`/`/change-email` (`authRoutes.ts:117,120,123,133`), upload (`:80,102,133`), plan `/` (`:54`). |
-| `optionalAuth` | `auth.ts:137` | `POST /auth/logout` (`authRoutes.ts:114`) — only use. |
+| `authenticate` | `auth.ts:74` | Router-level in 11 files: biomarker (`:48`), insurance (`:64`), expense (`:32`), health-needs (`:39`), health-goals (`:42`), provider (`:27`), patient (`:22`), admin (`:30`), files (`:42`), settings (`:31`), onboarding (`:22`), fhir (`:27`, after `/callback`). Per-route: auth `/logout-all`/`/me`/`/change-password`/`/change-email` (`authRoutes.ts:118,120,123,133`), upload (`:80,102,133`), plan `/` (`:54`). |
+| `optionalAuth` | `auth.ts:137` | `POST /auth/logout` (`authRoutes.ts:115`) — only use. |
 | `requireBearerAuth` | `auth.ts:197` | Router-level in `aiRoutes.ts:21` (CSRF-exempt SSE streaming). Only use. |
 | `csrfProtection` (global) | `csrf.ts:193`; mounted `app.ts:216` | All state-changing routes app-wide. Explicit per-route additions: expense (7 routes), fhir `/sync` + `DELETE /connections/:id`. |
 | `requireRole(...)` | `rbac.ts:62` | `provider` router (`PROVIDER,ADMIN` — `providerRoutes.ts:28`), `patient` router (`PATIENT` — `patientRoutes.ts:24`), `admin` router (`ADMIN` — `adminRoutes.ts:32`). |
 | `standardLimiter` (global) | `rateLimiter.ts:66` | Every request (`app.ts:220`) + explicit on `/api/health/db` (`app.ts:318`). |
 | `authLimiter` | `rateLimiter.ts:88` | Router-level all of `authRoutes.ts` (`:34`). |
 | `strictAuthLimiter` | `rateLimiter.ts:105` | `/auth/login`, `/resend-verification`, `/forgot-password`, `/reset-password`, `/confirm-email-change`, `/change-email` (`authRoutes.ts:48,71,79,87,96,133`). |
-| `uploadLimiter` | `rateLimiter.ts:134` | Router-level `uploadRoutes.ts:27`; per-route `insurance` reanalyze + upload-sbc (`insuranceRoutes.ts:123,137`). |
-| `sensitiveLimiter` | `rateLimiter.ts:151` | `files/:id/download` (`:59`); all `settings` routes (`:34,41,50,57,66,76,86,98,107`); `admin` permanent-delete (`:500`); all authed `fhir` routes (`:31,57,66`). |
-| `aiLimiter` | `rateLimiter.ts:177` | biomarker guidance (`:135`), expenses analyze (`:113`), insurance reanalyze + upload-sbc (`:124,138`), upload ×3 (`:81,104,135`), health-goals suggestions (`:48`), health-needs analyze (`:49`), ai chat (`:31`). |
-| `providerAccessRequestLimiter` | `rateLimiter.ts:211` | `POST /provider/patients/request` (`providerRoutes.ts:173`). Only use. |
-| `bulkOperationLimiter` | `rateLimiter.ts:240` | `POST /biomarkers/batch` (`biomarkerRoutes.ts:104`). Only use. |
+| `uploadLimiter` | `rateLimiter.ts:167` | Router-level `uploadRoutes.ts:27`; per-route `insurance` reanalyze + upload-sbc (`insuranceRoutes.ts:123,137`). |
+| `sensitiveLimiter` | `rateLimiter.ts:184` | `files/:id/download` (`:59`); all `settings` routes (`:34,41,50,57,66,76,86,98,107`); `admin` permanent-delete (`:500`); all authed `fhir` routes (`:31,57,66`). |
+| `aiLimiter` | `rateLimiter.ts:210` | biomarker guidance (`:135`), expenses analyze (`:113`), insurance reanalyze + upload-sbc (`:124,138`), upload ×3 (`:81,104,135`), health-goals suggestions (`:48`), health-needs analyze (`:49`), ai chat (`:31`). |
+| `providerAccessRequestLimiter` | `rateLimiter.ts:244` | `POST /provider/patients/request` (`providerRoutes.ts:173`). Only use. |
+| `bulkOperationLimiter` | `rateLimiter.ts:273` | `POST /biomarkers/batch` (`biomarkerRoutes.ts:104`). Only use. |
 | `aiSpendGuard` | `aiSpendGuard.ts:28` | **8 mount points across 5 route files**: biomarker guidance (`:136`), expenses analyze (`:114`), insurance reanalyze + upload-sbc (`:125,139`), upload ×3 (`:82,105,136`), ai chat (`:32`). |
 | `requirePlanLimit(...)` | `planGating.ts:37` | biomarker `POST`/`POST /batch` (`maxBiomarkers`), biomarker guidance (`aiGuidancePerDay`), insurance `POST /plans` (`insurancePlans`), insurance reanalyze + upload-sbc (`pdfUploadsPerMonth`), expenses analyze (`costAnalysisPerMonth`), upload ×3 (`pdfUploadsPerMonth` + `maxBiomarkers` on 2), ai chat (`aiChatsPerDay`). |
 | `requirePlanFeature(...)` | `planGating.ts:131` | settings `PATCH /health-profile` (`healthProfile`), fhir `/connect/quest` + `/sync` (`questFhirIntegration`). |
@@ -515,7 +515,7 @@ Note: `providerSharing` is `true` on all tiers (no route gates on it). `requireP
 
 `aiSpendGuard` (`aiSpendGuard.ts:28`) is a **dollar-based daily-budget circuit breaker** — distinct from `aiLimiter` (a per-user request-count cap). It calls `admitAISpend(userId)` (reserve/settle; `isAISpendExceeded` was deleted), backs the reservation out on `res 'finish'`/`'close'`, and **fails CLOSED with 503** both when the budget (`AI_DAILY_BUDGET_USD` / `AI_USER_DAILY_BUDGET_USD`) is reached AND when the shared store (Redis) errors. The store is pluggable: in-memory per-instance by default, shared Redis when `REDIS_URL` is set.
 
-| Aspect | `aiLimiter` (`rateLimiter.ts:177`) | `aiSpendGuard` (`aiSpendGuard.ts:28`) |
+| Aspect | `aiLimiter` (`rateLimiter.ts:210`) | `aiSpendGuard` (`aiSpendGuard.ts:28`) |
 |---|---|---|
 | Bounds | request **count** (10/hr per user) | request **dollar cost** (rolling daily budget) |
 | Scope | per user (user-keyed) | per user AND global (two budgets) |
@@ -609,7 +609,7 @@ No PHI-writing route was found missing `authenticate` or missing an RLS wrap. Th
 
 1. **Which middleware always runs before any route, in order?** §1: trust proxy → Helmet → CORS(+OPTIONS) → cookie-parser → compression(skips SSE) → csrfProtection → standardLimiter → morgan → express.json(10mb) → urlencoded(10mb) → requireJsonContentType → `/api` no-store → routes (`app.ts:120-265`).
 2. **Middleware chain for `POST /api/v1/biomarkers`?** Global chain (§1), then router-level `authenticate` (`biomarkerRoutes.ts:48`), then `requirePlanLimit('maxBiomarkers')` → `validate(schemas.biomarker.create)` → handler `createBiomarker` (wraps `withRLSTransaction`). Row #22.
-3. **Rate limiter for `POST /biomarkers/:id/guidance`, window, what else gates it?** `aiLimiter` (10/hr per user, `rateLimiter.ts:177-203`) + `aiSpendGuard` (daily $ budget, fail-closed 503) + `blockDemoAI` + `requirePlanLimit('aiGuidancePerDay')`, plus BAA gate inside the handler. Row #26, §4 biomarker.
+3. **Rate limiter for `POST /biomarkers/:id/guidance`, window, what else gates it?** `aiLimiter` (10/hr per user, `rateLimiter.ts:210-236`) + `aiSpendGuard` (daily $ budget, fail-closed 503) + `blockDemoAI` + `requirePlanLimit('aiGuidancePerDay')`, plus BAA gate inside the handler. Row #26, §4 biomarker.
 4. **Which routes are CSRF-exempt and why (is `/auth/refresh` among them)?** §7: 7 public auth routes, the dead `/marketplace/plans/search`, `/ai/chat` (Bearer-only SSE), `/internal/audit-cleanup` (scheduler token). **`/auth/refresh` is NOT exempt** (cookie-authed + state-changing; SPA double-submits `X-CSRF-Token`).
 5. **Demo-blocked routes and via which variant?** §8: `blockDemoAI` (all AI/upload/FHIR-write routes + `/ai/chat`), `blockDemoAdminAccess` (router-level, all admin), `blockDemoProfileUpdate` (5 settings mutations). `blockDemoRoleChange`/`blockDemoUserModification` exported but unused.
 6. **Which controllers skip `withRLSContext`, and is it a finding?** §6/§12: `authController.*` (bare Prisma) — NOT a finding (pre-session). Admin uses the `null` admin context (`isAdmin:true`), which is correct, not a skip. No PHI controller skips wrapping.

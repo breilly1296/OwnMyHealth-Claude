@@ -134,7 +134,7 @@ Verdict: input validation is **strong and consistent**. Every `:param` route is 
 - [x] `planRoutes.ts` — `/` and `/available` are read-only with no params/body (`planRoutes.ts:32-101`).
 - [x] `internalRoutes.ts` — internal-only, authenticated by constant-time `X-Cleanup-Token` compare, 404 when token unset, 401 on mismatch; no user body trusted (`internalRoutes.ts:26-72`).
 - [x] `settingsRoutes.ts` — `updateProfile`/`updateNotifications`/`updateHealthProfile`/`deleteData`/`deleteAccount` all `validate(schemas.settings.*)` (`settingsRoutes.ts:45,61,81,102,111`).
-- [x] `authRoutes.ts` — `/change-email` (`schemas.auth.changeEmail`) and `/confirm-email-change` (`schemas.auth.confirmEmailChangeQuery`, `'query'`) validated (`authRoutes.ts:96-101, 133-139`).
+- [x] `authRoutes.ts` — `/change-email` (`schemas.auth.changeEmail`) and `/confirm-email-change` (`schemas.auth.confirmEmailChangeQuery`, `'query'`) validated (`authRoutes.ts:97-102, 133-139`).
 
 ### Cross-cutting
 - [x] `requireJsonContentType` wired globally and resists Content-Type smuggling (treats Content-Length>0 / chunked as "has body" even when the parser left `req.body` empty) — `app.ts:252`; `validation.ts:232-277`.

@@ -92,7 +92,7 @@ errorHandler (global)              hand-built controller body
 
 | Status | Meaning here | Representative code(s) | Source |
 |---|---|---|---|
-| 400 | Malformed request / bad input not from Zod | `BAD_REQUEST`, `INVALID_JSON`, `UPLOAD_ERROR`, hand-built `VALIDATION_ERROR`, `VERIFICATION_FAILED`, `RESET_FAILED`, `EMAIL_CHANGE_FAILED` | `errorHandler.ts:31,164,173`; `biomarkerController.ts:567`; `authController.ts:730,867,983` |
+| 400 | Malformed request / bad input not from Zod | `BAD_REQUEST`, `INVALID_JSON`, `UPLOAD_ERROR`, hand-built `VALIDATION_ERROR`, `VERIFICATION_FAILED`, `RESET_FAILED`, `EMAIL_CHANGE_FAILED` | `errorHandler.ts:31,164,173`; `biomarkerController.ts:567`; `authController.ts:750,867,983` |
 | 401 | Not authenticated / token problem | `UNAUTHORIZED`, `TOKEN_EXPIRED`, `INVALID_TOKEN`, `AUTHENTICATION_FAILED` | `errorHandler.ts:37,43,123-127`; `internalRoutes.ts:59` |
 | 403 | Authenticated but not allowed | `FORBIDDEN`, `PLAN_LIMIT_EXCEEDED`, `EMAIL_NOT_VERIFIED` | `errorHandler.ts:49`; `planGating.ts:104`; `authController.ts:297` |
 | 404 | Resource not found (incl. RLS-masked rows) | `NOT_FOUND` | `errorHandler.ts:55,111`; `fhirController.ts:186`; `internalRoutes.ts:49` |
@@ -155,11 +155,12 @@ Every typed `throw new <Subclass>Error(` (187 occurrences across 29 non-test fil
 | `RATE_LIMIT_EXCEEDED` | `standardLimiter` | `config.rateLimit` (default 15min/100) | IP (/64 for IPv6) | `rateLimiter.ts:66-85` (code `:73`) |
 | `AUTH_RATE_LIMIT_EXCEEDED` | `authLimiter` | 15min / 20 | IP | `rateLimiter.ts:88-102` (code `:95`) |
 | `LOGIN_RATE_LIMIT_EXCEEDED` | `strictAuthLimiter` | 15min / 5 (failed only) | `email:IP` (normalized) | `rateLimiter.ts:105-131` (code `:112`) |
-| `UPLOAD_RATE_LIMIT_EXCEEDED` | `uploadLimiter` | 1h / 20 | IP | `rateLimiter.ts:134-148` (code `:141`) |
-| `SENSITIVE_RATE_LIMIT_EXCEEDED` | `sensitiveLimiter` | 1h / 10 | userId → IP | `rateLimiter.ts:151-174` (code `:158`) |
-| `AI_RATE_LIMIT_EXCEEDED` | `aiLimiter` | 1h / 10 | userId → IP | `rateLimiter.ts:177-203` (code `:184`) |
-| `PROVIDER_REQUEST_RATE_LIMIT_EXCEEDED` | `providerAccessRequestLimiter` | 1h / 10 | userId → IP | `rateLimiter.ts:211-237` (code `:218`) |
-| `BULK_RATE_LIMIT_EXCEEDED` | `bulkOperationLimiter` | 1h / 30 | IP | `rateLimiter.ts:240-254` (code `:247`) |
+| `EMAIL_RATE_LIMIT_EXCEEDED` | `emailActionLimiter` | 15min / 5 (every request) | `email:IP` (normalized) | `rateLimiter.ts:142-164` (code `:149`) |
+| `UPLOAD_RATE_LIMIT_EXCEEDED` | `uploadLimiter` | 1h / 20 | IP | `rateLimiter.ts:167-181` (code `:141`) |
+| `SENSITIVE_RATE_LIMIT_EXCEEDED` | `sensitiveLimiter` | 1h / 10 | userId → IP | `rateLimiter.ts:184-207` (code `:158`) |
+| `AI_RATE_LIMIT_EXCEEDED` | `aiLimiter` | 1h / 10 | userId → IP | `rateLimiter.ts:210-236` (code `:184`) |
+| `PROVIDER_REQUEST_RATE_LIMIT_EXCEEDED` | `providerAccessRequestLimiter` | 1h / 10 | userId → IP | `rateLimiter.ts:244-270` (code `:218`) |
+| `BULK_RATE_LIMIT_EXCEEDED` | `bulkOperationLimiter` | 1h / 30 | IP | `rateLimiter.ts:273-287` (code `:247`) |
 
 All 8 set `standardHeaders: true` (e.g., `rateLimiter.ts:77`), so the **`RateLimit-Reset`** header carries reset timing on every 429.
 
@@ -184,9 +185,9 @@ All 8 set `standardHeaders: true` (e.g., `rateLimiter.ts:77`), so the **`RateLim
 | `DATABASE_ERROR` | 500 | biomarker batch — RLS tx threw | "Failed to create biomarkers" (+`meta.failedItems`) | `biomarkerController.ts:631` (`res.status` `:628`) |
 | `EMAIL_NOT_VERIFIED` | 403 | login, email unverified | server `result.error` or "Email not verified" | `authController.ts:297` (`res.status` `:301`) |
 | `ACCOUNT_LOCKED` | 423 | login, correct pw but locked | "Account is locked" (+`details.lockedUntil`) | `authController.ts:318` (`res.status` `:325`) |
-| `VERIFICATION_FAILED` | 400 | email-verification failed | "Email verification failed" | `authController.ts:730` (`res.status` `:734`) |
-| `RESET_FAILED` | 400 | password-reset completion failed | "Password reset failed" | `authController.ts:867` (`res.status` `:871`) |
-| `EMAIL_CHANGE_FAILED` | 400 | email-change confirmation failed | "Email change failed" | `authController.ts:983` (`res.status` `:987`) |
+| `VERIFICATION_FAILED` | 400 | email-verification failed | "Email verification failed" | `authController.ts:750` (`res.status` `:734`) |
+| `RESET_FAILED` | 400 | password-reset completion failed | "Password reset failed" | `authController.ts:887` (`res.status` `:871`) |
+| `EMAIL_CHANGE_FAILED` | 400 | email-change confirmation failed | "Email change failed" | `authController.ts:1003` (`res.status` `:987`) |
 | `UNAUTHORIZED` | 401 | internal audit-cleanup bad token | "Unauthorized" | `internalRoutes.ts:59` (`res.status` `:57`) |
 | `NOT_FOUND` | 404 | internal audit-cleanup feature off | "Not found" | `internalRoutes.ts:49` (`res.status` `:47`) |
 
@@ -218,7 +219,7 @@ Counting unique `code` strings reachable by an API client: **(a)** 12 subclass c
 
 **Developer recovery**:
 1. Client retries ONCE via `POST /api/v1/auth/refresh` (cookie refresh token).
-2. If refresh returns 401 (terminal) **or** 429 (rate-limited), `attemptTokenRefresh()` returns `false` → `onAuthFailureCallback()` → clear in-memory token → `/login` (`client.ts:166-184,313-315,336-338`).
+2. If refresh returns 401 (terminal) **or** 429 (rate-limited), `attemptTokenRefresh()` returns `false` → `onAuthFailureCallback()` → clear in-memory token → `/login` (`client.ts:198-216,313-315,336-338`).
 3. After re-login, the original request is re-issued.
 
 ```ts
@@ -230,7 +231,7 @@ if (!token) {
 
 **Audit log**: failed login emits `LOGIN_FAILED` via `auditService.logAuth('LOGIN_FAILED', ...)` at `authController.ts:289,347,356`; lockouts emit `ACCOUNT_LOCKOUT` at `:310,334`.
 
-**Frontend handling**: `client.ts:308` (JSON-parse-error path) and `:327` (normal path) detect `status === 401` when `!isRetry && !isAuthMgmtEndpoint` and call `attemptTokenRefresh()`.
+**Frontend handling**: `client.ts:388` (JSON-parse-error path) and `:327` (normal path) detect `status === 401` when `!isRetry && !isAuthMgmtEndpoint` and call `attemptTokenRefresh()`.
 
 ---
 
@@ -267,12 +268,12 @@ if (!cookieToken || !headerToken) {
 ```
 
 **Developer recovery**:
-- **CSRF** → reload the `csrf_token` cookie (any GET re-issues it via `ensureCsrfToken`/`csrfTokenHandler`, `csrf.ts:70-80,217-226`), re-read it into the `x-csrf-token` header (`client.ts:120-139,245-247`), re-submit. The double-submit cookie is re-issued on every successful `/auth/refresh` and at login (`csrf.ts:47-51`).
+- **CSRF** → reload the `csrf_token` cookie (any GET re-issues it via `ensureCsrfToken`/`csrfTokenHandler`, `csrf.ts:70-80,217-226`), re-read it into the `x-csrf-token` header (`client.ts:152-171,245-247`), re-submit. The double-submit cookie is re-issued on every successful `/auth/refresh` and at login (`csrf.ts:47-51`).
 - **RBAC / demo / consent** → surface a toast; **do not retry** (the answer won't change without a permission/role change).
 
 **Audit log**: RBAC/demo/CSRF throws are not individually audited; they surface in `errorHandler` logs only in dev (`errorHandler.ts:193-195`).
 
-**Frontend handling**: `client.ts:96-97` maps 403 → "You do not have permission to perform this action." — **unless** the code is `PLAN_LIMIT_EXCEEDED` (see next).
+**Frontend handling**: `client.ts:128-129` maps 403 → "You do not have permission to perform this action." — **unless** the code is `PLAN_LIMIT_EXCEEDED` (see next).
 
 ---
 
@@ -300,7 +301,7 @@ if (!check.allowed) {
 
 > The gate reads the plan from the **DB under RLS**, not the JWT, and **fails CLOSED to FREE** on a DB error (`planGating.ts:76-88`) — a transient outage cannot reopen premium access. `maxBiomarkers` and `insurancePlans` limits are enforced; `providerSharing` is `true` on all tiers.
 
-**Developer recovery**: the frontend narrows with `isPlanLimitError()` (`client.ts:55-62`) and renders an upgrade CTA carrying `limit`/`current`/`feature` instead of a generic 403 toast (`client.ts:356-369`).
+**Developer recovery**: the frontend narrows with `isPlanLimitError()` (`client.ts:55-62`) and renders an upgrade CTA carrying `limit`/`current`/`feature` instead of a generic 403 toast (`client.ts:445-458`).
 
 ---
 
@@ -338,7 +339,7 @@ export const strictAuthLimiter = rateLimit({
   skipSuccessfulRequests: true,
 ```
 
-**Developer recovery**: wait for the `RateLimit-Reset` header. The frontend retries 429 up to 3 times with backoff (§5) — except auth-management endpoints, where a 429 on `/auth/refresh` forces logout (`client.ts:174-181`).
+**Developer recovery**: wait for the `RateLimit-Reset` header. The frontend retries 429 up to 3 times with backoff (§5) — except auth-management endpoints, where a 429 on `/auth/refresh` forces logout (`client.ts:206-213`).
 
 > **Multi-instance caveat**: the default store is in-process `MemoryStore`, so on N Cloud Run instances the effective ceiling is N×limit (`rateLimiter.ts:56-63`). Setting `REDIS_URL` switches every limiter to a shared store. See [`RUNBOOK.md`](./RUNBOOK.md).
 
@@ -414,14 +415,14 @@ if (!connection) {
 | Concern | Mechanism | Source |
 |---|---|---|
 | Code → message | `ERROR_MESSAGES` map (`UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `VALIDATION_ERROR`, `SERVER_ERROR`, …) | `client.ts:14-23` |
-| Status → message fallback | `getUserFriendlyMessage(status, serverMessage)` — 4xx prefers server message; 500/502/503 → `SERVER_ERROR`; 408/504 → `TIMEOUT_ERROR` | `client.ts:86-112` |
-| One-shot 401 refresh | on 401, `!isRetry && !isAuthMgmtEndpoint` → `attemptTokenRefresh()`; success re-issues with `isRetry=true`; failure → `onAuthFailureCallback()` | `client.ts:308-316,327-339` |
-| 429 retry w/ backoff | `MAX_RETRY_429 = 3`; honor `Retry-After` (`parseRetryAfter`), else exp 1s/2s/4s ± 25% jitter (`backoffDelayMs`) | `client.ts:200,202-221,291-301` |
+| Status → message fallback | `getUserFriendlyMessage(status, serverMessage)` — 4xx prefers server message; 500/502/503 → `SERVER_ERROR`; 408/504 → `TIMEOUT_ERROR` | `client.ts:118-144` |
+| One-shot 401 refresh | on 401, `!isRetry && !isAuthMgmtEndpoint` → `attemptTokenRefresh()`; success re-issues with `isRetry=true`; failure → `onAuthFailureCallback()` | `client.ts:388-396,327-339` |
+| 429 retry w/ backoff | `MAX_RETRY_429 = 3`; honor `Retry-After` (`parseRetryAfter`), else exp 1s/2s/4s ± 25% jitter (`backoffDelayMs`) | `client.ts:250,202-221,291-301` |
 | Plan-limit narrowing | `isPlanLimitError()` + attach `planLimit` from `error.{limit,current,feature,upgradeRequired}` | `client.ts:55-62,356-369` |
-| CSRF header | `getCsrfToken()` reads `csrf_token` cookie (boundary-anchored regex), attached on POST/PUT/PATCH/DELETE | `client.ts:120-139,244-247` |
+| CSRF header | `getCsrfToken()` reads `csrf_token` cookie (boundary-anchored regex), attached on POST/PUT/PATCH/DELETE | `client.ts:152-171,244-247` |
 
 ```ts
-// Source: src/services/api/client.ts:291-301 (429 retry-with-backoff; NOT a blanket hard-logout)
+// Source: src/services/api/client.ts:354-381 (429 retry-with-backoff; NOT a blanket hard-logout)
 if (response.status === 429 && !isAuthMgmtEndpoint && !isRetry && retryCount429 < MAX_RETRY_429) {
   const retryAfterMs = parseRetryAfter(response.headers.get('Retry-After'));
   const delay = retryAfterMs ?? backoffDelayMs(retryCount429 + 1);
@@ -430,15 +431,15 @@ if (response.status === 429 && !isAuthMgmtEndpoint && !isRetry && retryCount429 
 }
 ```
 
-**Synthetic frontend-only codes** (never sent by the server): `PARSE_ERROR` (`client.ts:319`), `TIMEOUT` (`:381`), `NETWORK_ERROR` (`:392`), and the `HTTP_<status>` fallback when the server body has no `code` (`:350`).
+**Synthetic frontend-only codes** (never sent by the server): `PARSE_ERROR` (`client.ts:401`), `TIMEOUT` (`:381`), `NETWORK_ERROR` (`:392`), and the `HTTP_<status>` fallback when the server body has no `code` (`:350`).
 
-> **429 is NOT a blanket hard-logout.** Only a 429 on the `/auth/refresh` path forces logout (refresh returns `false` → `onAuthFailureCallback`, `client.ts:174-181`). All other 429s back off and retry.
+> **429 is NOT a blanket hard-logout.** Only a 429 on the `/auth/refresh` path forces logout (refresh returns `false` → `onAuthFailureCallback`, `client.ts:206-213`). All other 429s back off and retry.
 
 ---
 
 ## 6. Auth-state decision tree (401 vs 403)
 
-The auth-management exemption is exactly three endpoints — `/auth/refresh`, `/auth/logout`, `/auth/logout-all` (`client.ts:269-272`) — which never trigger a refresh retry (a refresh on those would recurse / be a no-op).
+The auth-management exemption is exactly three endpoints — `/auth/refresh`, `/auth/logout`, `/auth/logout-all` (`client.ts:332-335`) — which never trigger a refresh retry (a refresh on those would recurse / be a no-op).
 
 ```
   API call → 401 ──▶ already retried (isRetry), or endpoint ∈ {/auth/refresh,/auth/logout,/auth/logout-all}?
@@ -464,7 +465,7 @@ The auth-management exemption is exactly three endpoints — `/auth/refresh`, `/
 
 ### Playbook: user stuck in a `401` loop
 
-1. The wrapper is **one-shot by design** — `client.ts:308,327` guard on `!isRetry && !isAuthMgmtEndpoint`. A true loop means a caller re-issues the original request without the `isRetry` flag; inspect the caller.
+1. The wrapper is **one-shot by design** — `client.ts:388,327` guard on `!isRetry && !isAuthMgmtEndpoint`. A true loop means a caller re-issues the original request without the `isRetry` flag; inspect the caller.
 2. Check `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` rotation: a deploy that rotated secrets invalidates all sessions and `/auth/refresh` will 401 (`config/index.ts:95,99`; see [`ENV_VARS.md`](./ENV_VARS.md)).
 3. Check the cross-instance cutoff: `auth.ts:106` rejects any token issued before `users.tokens_valid_after`. A recent logout-all / password change / email change / admin deactivation stamps this — every active access token across all instances goes stale.
 4. Inspect TTLs: `JWT_ACCESS_EXPIRES_SECONDS` (default 900) / `JWT_REFRESH_EXPIRES_SECONDS` (default 604800) (`config/index.ts:95,99`).
@@ -483,7 +484,7 @@ The auth-management exemption is exactly three endpoints — `/auth/refresh`, `/
 1. The body parser / multer limit is 10MB; oversize triggers `MulterError` `LIMIT_FILE_SIZE` → **413 `FILE_TOO_LARGE`** (`errorHandler.ts:170-171`), **not** a 500.
 2. Any other multer error (wrong field name, too many files) → **400 `UPLOAD_ERROR`** (`errorHandler.ts:173`).
 3. Recovery: reduce the file under 10MB, or re-check the multipart field name. Uploads are also CSRF-validated now (the exemption was removed — `csrf.ts:147-152`), so the client must attach `x-csrf-token` (frontend `services/uploadUtils.ts` does this).
-4. Uploads are also rate-limited (`UPLOAD_RATE_LIMIT_EXCEEDED`, 20/hour — `rateLimiter.ts:134-148`).
+4. Uploads are also rate-limited (`UPLOAD_RATE_LIMIT_EXCEEDED`, 20/hour — `rateLimiter.ts:167-181`).
 
 ### Playbook: Quest FHIR lab sync failing (end-to-end)
 
@@ -531,9 +532,9 @@ Auth events go through `auditService.logAuth(...)` / `logAccess(...)` — **not*
 | Failed login (generic) | `LOGIN_FAILED` (reason `UNKNOWN`) | `authController.ts:356` |
 | Account lockout (correct pw) | `ACCOUNT_LOCKOUT` | `authController.ts:310` |
 | Account lockout (tripped on failed attempt) | `ACCOUNT_LOCKOUT` | `authController.ts:334` |
-| Email verification failed | `EMAIL_VERIFICATION` (`success:false`) | `authController.ts:722` |
-| Password reset failed | `PASSWORD_RESET_COMPLETE` (`success:false`) | `authController.ts:859` |
-| Email change failed | `EMAIL_CHANGE_COMPLETE` (`success:false`) | `authController.ts:975` |
+| Email verification failed | `EMAIL_VERIFICATION` (`success:false`) | `authController.ts:742` |
+| Password reset failed | `PASSWORD_RESET_COMPLETE` (`success:false`) | `authController.ts:879` |
+| Email change failed | `EMAIL_CHANGE_COMPLETE` (`success:false`) | `authController.ts:995` |
 | AI chat blocked (no BAA) | `CHAT_BLOCKED_NO_BAA` (under `*_ATTEMPT` so it doesn't count toward quota) | `aiChatController.ts:149-155` |
 | Biomarker guidance blocked (no BAA) | `GUIDANCE_BLOCKED_NO_BAA` | `biomarkerRoutes.ts:154` |
 | FHIR OAuth connect failed | `CONNECT_FAILED` (`success:false`, userId unknown) | `fhirController.ts:119` |
@@ -566,7 +567,7 @@ A second pass found no additional thrown-but-undocumented codes: every `throw ne
 5. **429 reset header / which limiter sets which code?** `RateLimit-Reset` (`standardHeaders: true`); the 8-code mapping is in §3(c).
 6. **AI spend budget → status/code/where?** **503 `SERVICE_UNAVAILABLE`** at `aiSpendGuard.ts:54-68` (`!admission.admitted`), not `:42` (store-error log) and not a 429 (§4, §7).
 7. **Which errors audited / where?** `LOGIN_FAILED` (`authController.ts:289,347,356`), `ACCOUNT_LOCKOUT` (`:310,334`), + the table in §8.
-8. **Auto-refresh on 401 / one-shot?** Yes — `client.ts:308,327`, guarded by `!isRetry && !isAuthMgmtEndpoint` (§5, §6).
+8. **Auto-refresh on 401 / one-shot?** Yes — `client.ts:388,327`, guarded by `!isRetry && !isAuthMgmtEndpoint` (§5, §6).
 9. **`PHI_ENCRYPTION_KEY` rotation mid-session?** Decryption of existing rows fails → the wrapping operation throws → generic **500 `INTERNAL_ERROR`** (e.g., `CONTEXT_ASSEMBLY_FAILED` 500 for AI chat at `aiChatController.ts:177`); no dedicated code. Recovery: never rotate `PHI_ENCRYPTION_KEY` without a re-encryption migration (it derives per-user keys via PBKDF2 — `config/envSchema.ts:224-233`, `encryption.ts:182`); roll back the key. See [`RUNBOOK.md`](./RUNBOOK.md) and [`SECURITY_STATUS.md`](./SECURITY_STATUS.md).
 10. **No/invalid auth on a protected endpoint?** **401 `UNAUTHORIZED`** at `auth.ts:83` (missing) / `:124,126` (expired/invalid).
 11. **Demo blocked mutation?** **403 `FORBIDDEN`** — `demoProtection.ts` → `ForbiddenError` (e.g., `:170` for AI, `:73` for admin) (§4).
@@ -593,7 +594,7 @@ A second pass found no additional thrown-but-undocumented codes: every `throw ne
 
 > **These entries are a historical record of the 2026-06-16 generation run (HEAD `fb2cd32`), not a description of the current repo.** They were written to log where the *generating prompt* disagreed with the code at that time. Several cite counts that have since moved — as of the 2026-08-01 refresh the live figures are **34 migrations**, **66 backend / 33 frontend / 6 e2e tests**, **75 `.tsx` across 15 dirs**, **19 API modules**, **5 workflows**. Where an entry below conflicts with the body of this document, **the body is current and this log is not**. The prompt-side corrections were applied in `prompts/_drift-audit-2026-08-01.md`.
 
-- **`./37-error-recovery-doc.md` undercounts hand-built codes.** The prompt's master table lists ~14 codes; the live code has more hand-built bodies the prompt omits: `STORAGE_READ_FAILED` (502, `fileController.ts:295`), `EMAIL_NOT_VERIFIED` (403, `authController.ts:297`), `ACCOUNT_LOCKED` (423, `authController.ts:318`), `VERIFICATION_FAILED`/`RESET_FAILED`/`EMAIL_CHANGE_FAILED` (400, `authController.ts:730,867,983`), `GATEWAY_TIMEOUT` (504) + `AI_GUIDANCE_FAILED` (500) (`biomarkerRoutes.ts:303,312`), `CONTEXT_ASSEMBLY_FAILED` (500, `aiChatController.ts:177`), and the internal-route `UNAUTHORIZED`/`NOT_FOUND` (`internalRoutes.ts:49,59`). All are now in §3(d).
+- **`./37-error-recovery-doc.md` undercounts hand-built codes.** The prompt's master table lists ~14 codes; the live code has more hand-built bodies the prompt omits: `STORAGE_READ_FAILED` (502, `fileController.ts:295`), `EMAIL_NOT_VERIFIED` (403, `authController.ts:297`), `ACCOUNT_LOCKED` (423, `authController.ts:318`), `VERIFICATION_FAILED`/`RESET_FAILED`/`EMAIL_CHANGE_FAILED` (400, `authController.ts:750,867,983`), `GATEWAY_TIMEOUT` (504) + `AI_GUIDANCE_FAILED` (500) (`biomarkerRoutes.ts:303,312`), `CONTEXT_ASSEMBLY_FAILED` (500, `aiChatController.ts:177`), and the internal-route `UNAUTHORIZED`/`NOT_FOUND` (`internalRoutes.ts:49,59`). All are now in §3(d).
 - **The prompt's "storage failure" row is stale.** It claims a GCS read failure "falls through to the default 500 (`INTERNAL_ERROR`)". The download path now emits a dedicated **502 `STORAGE_READ_FAILED`** (`fileController.ts:293-296`). Only the *write* path (`storageService.ts:90,145`) still degrades to 500 `INTERNAL_ERROR`. Corrected in §3(d) and §9.
 - **`aiSpendGuard` line refs shifted.** The prompt says the budget branch is `:54-67` and the store-error log is `:42`. In the live file the `!admission.admitted` branch spans `:54-68` (the `ServiceUnavailableError` is constructed `:60-66`) and the store-error path logs at `:42` and throws at `:47`. Used the live lines.
 - **`csrf.ts` exemption line is `:154`, not `:155`.** The `EXEMPT_PATHS.has(normalizedPath) → return next()` is at `csrf.ts:154`; throws remain `:169`/`:182`. (Single-line drift since the prompt was written.)

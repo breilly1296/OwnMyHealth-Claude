@@ -8,7 +8,10 @@
  * 1. ONLY user identity (id, email, role) is stored in context - no PHI
  * 2. Authentication tokens are stored in httpOnly cookies (not accessible to JS)
  * 3. PHI data is fetched on-demand from API and not persisted in memory
- * 4. Session is checked on mount by calling the /auth/me endpoint
+ * 4. Session is checked on mount with ONE request: POST /auth/refresh rotates
+ *    the session and returns who it belongs to (GET /auth/me is only the
+ *    fallback for an API that does not send the user). A browser with no
+ *    session cookie hint skips the request altogether.
  *
  * Security Features:
  * - Tokens stored in httpOnly, Secure, SameSite cookies
@@ -31,7 +34,7 @@
  */
 
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
-import { authApi, clearAuthToken, setOnAuthFailure, type AuthResponse } from '../services/api';
+import { authApi, clearAuthToken, hasSessionHint, setOnAuthFailure, type AuthResponse } from '../services/api';
 import { authLogger } from '../utils/logger';
 import { ignoreError } from '../utils/errorHelpers';
 import { queryClient } from '../lib/queryClient';
@@ -143,32 +146,48 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
+      // No session cookie hint → this browser cannot be signed in: the refresh
+      // below is CSRF-protected and would be rejected (403) whatever else is
+      // stored. Skip it — a first-time or signed-out visitor gets the sign-in
+      // form immediately, with no doomed request and no console errors.
+      if (!hasSessionHint()) {
+        authLogger.debug('No session hint, skipping session restore');
+        setUser(null);
+        setIsLoading(false);
+        return;
+      }
+
       try {
-        // CRITICAL FIX: Call refreshToken FIRST to get a fresh access token.
-        // The access token cookie expires after 15 min, but refresh token lasts 7 days.
-        // If we call getCurrentUser first with an expired access token, it fails with 401
-        // and we never reach the refreshToken call.
+        // Refresh FIRST: the access token lasts 15 min, the refresh token 7
+        // days, so on a cold load the access token is usually already dead and
+        // GET /auth/me would 401 before any refresh happened.
         //
-        // Order matters:
-        // 1. refreshToken() - uses refresh_token cookie (7 days) to get new access token
-        // 2. getCurrentUser() - now works with fresh access token in cookie + memory
+        // The refresh response carries the signed-in user, so a restore is one
+        // round trip. /auth/me remains only as the fallback for an API that
+        // does not send it.
+        let restoredUser: User | undefined;
         try {
-          await authApi.refreshToken();
+          const refreshed = await authApi.refreshToken();
+          restoredUser = refreshed?.user;
           // Routed through authLogger so the message is gated on production
           // and goes through the PHI-redaction sanitizer. Raw console.log
           // leaked auth-flow details to the browser console (audit F-18).
           authLogger.debug('Access token refreshed from refresh token');
-        } catch {
-          // Refresh token invalid or expired - user must re-login
-          authLogger.debug('Refresh token invalid, user not authenticated');
+        } catch (err) {
+          // Either there is no usable session (the ordinary signed-out state,
+          // no message) or the server could not be reached. In the second case
+          // the user may well still be signed in, so say what happened instead
+          // of silently presenting the sign-in form as if they had signed out.
+          authLogger.debug('Session restore failed, user not authenticated');
           setUser(null);
+          if ((err as { status?: number } | null)?.status === 0) {
+            setError("We couldn't reach the server. Check your connection and try again.");
+          }
           setIsLoading(false);
           return;
         }
 
-        // Now get current user with the fresh access token
-        const currentUser = await authApi.getCurrentUser();
-        setUser(currentUser);
+        setUser(restoredUser ?? (await authApi.getCurrentUser()));
         authLogger.debug('Session restored successfully');
       } catch {
         // Not authenticated, that's fine
@@ -360,10 +379,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // Wire logout to API client auth failure callback
-  // When a 401 occurs and refresh fails, this triggers automatic logout
+  // When a 401 occurs and refresh fails, this triggers automatic logout.
+  // Only a signed-in user has a session to lose: say why they are back on the
+  // sign-in page (it used to appear with no explanation). The logout request
+  // itself may fail — the session is already gone — and that is not an error
+  // worth surfacing, nor one to leave as an unhandled rejection.
+  const userRef = useRef<User | null>(null);
+  userRef.current = user;
   useEffect(() => {
     setOnAuthFailure(() => {
-      logout();
+      const hadSession = userRef.current !== null;
+      void logout()
+        .catch(() => {})
+        .finally(() => {
+          if (hadSession) {
+            setError('Your session has expired. Please sign in again.');
+          }
+        });
     });
     return () => setOnAuthFailure(() => {});
   }, [logout]);

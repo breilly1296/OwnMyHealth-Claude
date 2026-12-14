@@ -19,9 +19,10 @@ vi.mock('../../services/api', () => ({
   },
   clearAuthToken: vi.fn(),
   setOnAuthFailure: vi.fn(),
+  hasSessionHint: vi.fn(),
 }));
 
-import { authApi, clearAuthToken } from '../../services/api';
+import { authApi, clearAuthToken, hasSessionHint, setOnAuthFailure } from '../../services/api';
 
 // Test component to access auth context
 function TestComponent({ onRender }: { onRender?: (auth: ReturnType<typeof useAuth>) => void }) {
@@ -76,6 +77,8 @@ describe('AuthContext', () => {
     // Default: no existing session (refreshToken fails, so getCurrentUser is never called)
     vi.mocked(authApi.refreshToken).mockRejectedValue(new Error('No refresh token'));
     vi.mocked(authApi.getCurrentUser).mockRejectedValue(new Error('Not authenticated'));
+    // Default: the browser holds the session cookie hint, so the restore runs.
+    vi.mocked(hasSessionHint).mockReturnValue(true);
   });
 
   afterEach(() => {
@@ -150,6 +153,113 @@ describe('AuthContext', () => {
         expect(screen.getByTestId('is-authenticated').textContent).toBe('true');
         expect(screen.getByTestId('user-email').textContent).toBe('existing@example.com');
       });
+    });
+  });
+
+  describe('Session restore', () => {
+    it('skips the refresh entirely when the browser holds no session hint', async () => {
+      // No csrf_token cookie → the CSRF-protected refresh cannot succeed. A
+      // first-time or signed-out visitor must not pay for a request that is
+      // guaranteed to be rejected (it used to 403 on every visit).
+      vi.mocked(hasSessionHint).mockReturnValue(false);
+
+      render(
+        <AuthProvider>
+          <TestComponent />
+        </AuthProvider>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('is-loading').textContent).toBe('false');
+      });
+      expect(authApi.refreshToken).not.toHaveBeenCalled();
+      expect(authApi.getCurrentUser).not.toHaveBeenCalled();
+      expect(screen.getByTestId('is-authenticated').textContent).toBe('false');
+      expect(screen.getByTestId('error').textContent).toBe('none');
+    });
+
+    it('restores from the refresh response alone — no /auth/me round trip', async () => {
+      vi.mocked(authApi.refreshToken).mockResolvedValue({
+        token: 'mock-token',
+        user: { id: '1', email: 'existing@example.com', role: 'PATIENT' },
+      });
+
+      render(
+        <AuthProvider>
+          <TestComponent />
+        </AuthProvider>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('user-email').textContent).toBe('existing@example.com');
+      });
+      expect(screen.getByTestId('is-authenticated').textContent).toBe('true');
+      expect(authApi.getCurrentUser).not.toHaveBeenCalled();
+    });
+
+    it('says the server was unreachable instead of looking signed out', async () => {
+      // status 0 = offline / timeout / 5xx. The user may still hold a valid
+      // session; a bare sign-in form would read as "you were signed out".
+      vi.mocked(authApi.refreshToken).mockRejectedValue({
+        message: 'Unable to reach the server',
+        code: 'NETWORK_ERROR',
+        status: 0,
+      });
+
+      render(
+        <AuthProvider>
+          <TestComponent />
+        </AuthProvider>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('is-loading').textContent).toBe('false');
+      });
+      expect(screen.getByTestId('is-authenticated').textContent).toBe('false');
+      expect(screen.getByTestId('error').textContent).toMatch(/couldn't reach the server/i);
+    });
+
+    it('stays silent when there is simply no session', async () => {
+      render(
+        <AuthProvider>
+          <TestComponent />
+        </AuthProvider>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('is-loading').textContent).toBe('false');
+      });
+      expect(screen.getByTestId('error').textContent).toBe('none');
+    });
+
+    it('explains a session that died mid-use', async () => {
+      // The API client calls the auth-failure callback when a 401 cannot be
+      // recovered by a refresh. The user used to land on the sign-in page
+      // with no explanation.
+      vi.mocked(authApi.refreshToken).mockResolvedValue({
+        token: 'mock-token',
+        user: { id: '1', email: 'existing@example.com', role: 'PATIENT' },
+      });
+      vi.mocked(authApi.logout).mockRejectedValue(new Error('already gone'));
+
+      render(
+        <AuthProvider>
+          <TestComponent />
+        </AuthProvider>
+      );
+      await waitFor(() => {
+        expect(screen.getByTestId('is-authenticated').textContent).toBe('true');
+      });
+
+      const onAuthFailure = vi.mocked(setOnAuthFailure).mock.calls.at(-1)![0];
+      await act(async () => {
+        onAuthFailure();
+      });
+
+      await waitFor(() => {
+        expect(screen.getByTestId('is-authenticated').textContent).toBe('false');
+      });
+      expect(screen.getByTestId('error').textContent).toMatch(/session has expired/i);
     });
   });
 

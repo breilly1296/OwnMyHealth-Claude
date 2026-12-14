@@ -179,7 +179,7 @@ JWT access tokens (15 min) + DB-backed refresh tokens (7 days) delivered as http
 ### Token issuance
 
 ```ts
-// Source: backend/src/services/authService.ts:L445-L462
+// Source: backend/src/services/authService.ts:L449-L466
 export function generateAccessToken(user: User): string {
   const payload: TokenPayload & { jti: string } = {
     id: user.id, email: user.email, role: user.role, plan: user.plan || 'FREE',
@@ -194,7 +194,7 @@ export function generateAccessToken(user: User): string {
 ```
 
 - **Access JWT**: HS256, signed with `JWT_ACCESS_SECRET` (`config/index.ts:95`), default 900s (`JWT_ACCESS_EXPIRES_SECONDS`, `config/index.ts:95`). Payload `{id,email,role,plan,type:'access',jti}`.
-- **Refresh JWT**: signed with `JWT_REFRESH_SECRET` (`config/index.ts:99`), default 604800s (`config/index.ts:99`), `jti = sessionId`; every refresh has a `sessions` row keyed by its jti (`authService.ts:520-531`).
+- **Refresh JWT**: signed with `JWT_REFRESH_SECRET` (`config/index.ts:99`), default 604800s (`config/index.ts:99`), `jti = sessionId`; every refresh has a `sessions` row keyed by its jti (`authService.ts:524-535`).
 - **Cookies**: `httpOnly`, `secure` (forced for prod/staging/SameSite=None/COOKIE_DOMAIN), `sameSite` resolved from `COOKIE_SAME_SITE`/`COOKIE_DOMAIN`/env tier (`config/index.ts:81-81`). `csrf_token` is `httpOnly:false` (JS-readable).
 
 ```mermaid
@@ -221,11 +221,11 @@ sequenceDiagram
 
 Three mechanisms, all checked in `authenticate`/`optionalAuth`/`requireBearerAuth` (`middleware/auth.ts`):
 
-1. **In-memory blacklist** — `revokeAccessToken(token)` adds the raw token with clamped expiry; per-instance only (`authService.ts:155,181`).
-2. **`users.tokens_valid_after`** (migration `20260606000002_add_tokens_valid_after`, `schema.prisma:36`) — per-user DB cutoff stamped by `revokeAllUserTokens` on logout-all / password change / reset / email-change / admin-deactivate. `authenticate` rejects any access JWT whose `iat` predates it on **every replica** (`auth.ts:106-108`). Fails OPEN on DB error (`authService.ts:313-319`).
-3. **`revoked_access_tokens` table** (migration `20260613_revoked_access_tokens`, model `RevokedAccessToken` `schema.prisma:96`) — single-device logout records the access token's `jti` cross-instance via `revokeAccessTokenCrossInstance` (`authService.ts:357-393`) WITHOUT logging out other devices.
+1. **In-memory blacklist** — `revokeAccessToken(token)` adds the raw token with clamped expiry; per-instance only (`authService.ts:159,181`).
+2. **`users.tokens_valid_after`** (migration `20260606000002_add_tokens_valid_after`, `schema.prisma:36`) — per-user DB cutoff stamped by `revokeAllUserTokens` on logout-all / password change / reset / email-change / admin-deactivate. `authenticate` rejects any access JWT whose `iat` predates it on **every replica** (`auth.ts:106-108`). Fails OPEN on DB error (`authService.ts:317-323`).
+3. **`revoked_access_tokens` table** (migration `20260613_revoked_access_tokens`, model `RevokedAccessToken` `schema.prisma:96`) — single-device logout records the access token's `jti` cross-instance via `revokeAccessTokenCrossInstance` (`authService.ts:361-397`) WITHOUT logging out other devices.
 
-`tokens_valid_after` + revoked-jti set are read in one cached lookup (`fetchUserRevocationState`, 15s TTL, `authService.ts:258-277`). **Refresh-token reuse** outside a 10s grace window (`REFRESH_REUSE_GRACE_MS`, `authService.ts:667-687`) triggers `revokeAllUserTokens` — the **entire token family is revoked** and a `LOGIN_FAILED` audit row written (`authService.ts:794-835`).
+`tokens_valid_after` + revoked-jti set are read in one cached lookup (`fetchUserRevocationState`, 15s TTL, `authService.ts:262-281`). **Refresh-token reuse** outside a 10s grace window (`REFRESH_REUSE_GRACE_MS`, `authService.ts:671-691`) triggers `revokeAllUserTokens` — the **entire token family is revoked** and a `LOGIN_FAILED` audit row written (`authService.ts:798-839`).
 
 ---
 
@@ -238,7 +238,7 @@ sequenceDiagram
   participant C as Client (SPA)
   participant S as Server (csrf.ts)
   C->>S: login / refresh → Set-Cookie csrf_token (httpOnly:false)
-  C->>C: getCsrfToken() reads document.cookie  (src/services/api/client.ts:120-139)
+  C->>C: getCsrfToken() reads document.cookie  (src/services/api/client.ts:152-171)
   C->>S: POST/PUT/PATCH/DELETE + header X-CSRF-Token = csrf_token cookie
   S->>S: SHA-256(cookie) vs SHA-256(header) → timingSafeEqual  (csrf.ts:177-179)
   alt match
@@ -259,7 +259,7 @@ if (!tokensMatch) {
 ```
 
 - **Exempt paths** use **strict `===`** against a fully-qualified allowlist on the normalized path (`csrf.ts:124-156`) — login, register, demo, forgot/reset-password, verify-email, resend-verification, marketplace search, `/api/v1/ai/chat` (Bearer-only via `requireBearerAuth`), `/api/v1/internal/audit-cleanup` (shared-secret). The old suffix `endsWith` match (bypassable via `/api/v1/evil/auth/login`) was removed (M-2, `csrf.ts:100-107`).
-- **`/api/v1/auth/refresh` is NOT exempt** — it rotates the session, so the SPA double-submits on refresh (`csrf.ts:114-123`; client at `src/services/api/client.ts:149-159`). **Upload routes are no longer exempt** (`csrf.ts:147-152`).
+- **`/api/v1/auth/refresh` is NOT exempt** — it rotates the session, so the SPA double-submits on refresh (`csrf.ts:114-123`; client at `src/services/api/client.ts:181-191`). **Upload routes are no longer exempt** (`csrf.ts:147-152`).
 
 ---
 
@@ -438,7 +438,7 @@ admin branch lives inside policies that do not exist.
 That produced a production-only outage. `sessions` had SELECT/INSERT/DELETE policies but no UPDATE
 policy — rows are rotated by delete-and-reinsert, so none looked necessary. But **PostgreSQL applies
 UPDATE-policy checks to `SELECT ... FOR UPDATE` row locks**, and refresh rotation locks the session
-row exactly that way (`authService.ts:729-735`). Under FORCE RLS with the NOBYPASSRLS `omh_app` role
+row exactly that way (`authService.ts:733-739`). Under FORCE RLS with the NOBYPASSRLS `omh_app` role
 the lock matched zero rows: every refresh 401'd, and the missing row was misread as token **reuse**,
 firing `revokeAllUserTokens()` and logging users out across all devices. Dev and staging connect as a
 BYPASSRLS role, so it was invisible there until the `e2e` CI job ran under a real role. Fixed by
@@ -763,7 +763,7 @@ Cost model and per-user economics: [`FINANCIAL_TRACKER.md`](./FINANCIAL_TRACKER.
 | Job | File:line | Cadence | Effect |
 |---|---|---|---|
 | Audit log cleanup | `backend/src/services/auditLog.ts:669` (`startAuditCleanup`) | daily (24h `setInterval`); **disabled in favor of Cloud Scheduler if `AUDIT_CLEANUP_TOKEN` set** (`auditLog.ts:674-678`) | Delete audit rows older than the 7-year window |
-| Session cleanup + token sweep | `backend/src/services/authService.ts:1791` (`startSessionCleanup`) | every 10 minutes (`authService.ts:1800-1807`) | `sweepRevokedTokens()` (evict expired in-memory blacklist) + `cleanupExpiredSessions()` (prune expired `sessions` + `revoked_access_tokens`) |
+| Session cleanup + token sweep | `backend/src/services/authService.ts:1824` (`startSessionCleanup`) | every 10 minutes (`authService.ts:1833-1840`) | `sweepRevokedTokens()` (evict expired in-memory blacklist) + `cleanupExpiredSessions()` (prune expired `sessions` + `revoked_access_tokens`) |
 | Engagement email scheduler | `backend/src/schedulers/emailScheduler.ts:462` (`startEmailScheduler`) | hourly tick (`emailScheduler.ts:464-466`); weekly summary + goal reminders gated to Mon 8am UTC, daily plan-expiring sweep | Send SendGrid digests; multi-instance dedupe via `users.last_weekly_summary_sent` / `last_plan_expiring_sent` claim markers |
 
 All three start in `startServer()` (`app.ts:342-349`) and stop on graceful shutdown (`app.ts:384-386`).
@@ -792,7 +792,7 @@ Two layered authorization axes: **RBAC** (role) and **plan gating** (billing tie
 
 ### Rate limiters (`middleware/rateLimiter.ts`) — 8 named
 
-`standardLimiter` (global, `:66`), `authLimiter` (`:88`), `strictAuthLimiter` (`:105`), `uploadLimiter` (`:134`), `sensitiveLimiter` (`:151`), `aiLimiter` (`:177` — guards Claude endpoints), `providerAccessRequestLimiter` (`:211`), `bulkOperationLimiter` (`:240`). Shared Redis store via `rateLimitStore.ts` when `REDIS_URL` set.
+`standardLimiter` (global, `:66`), `authLimiter` (`:88`), `strictAuthLimiter` (`:105`), `emailActionLimiter` (`:142` — every request counted; password-reset and verification emails), `uploadLimiter` (`:167`), `sensitiveLimiter` (`:184`), `aiLimiter` (`:210` — guards Claude endpoints), `providerAccessRequestLimiter` (`:244`), `bulkOperationLimiter` (`:273`). Shared Redis store via `rateLimitStore.ts` when `REDIS_URL` set.
 
 ### Demo protection (`middleware/demoProtection.ts`)
 
@@ -887,11 +887,11 @@ Full ER, all 19 models, RLS policies, and cascade behavior in [`DATA_MODEL.md`](
 5. **Which service encrypts/decrypts PHI?** `encryption.ts` (`EncryptionService`), per-user key via `userEncryption.ts`, on both write and read ([§8](#8-encryption-layer)).
 6. **CSRF double-submit + compare fn?** SHA-256 then `crypto.timingSafeEqual` (`csrf.ts:177-179`) ([§6](#6-csrf-architecture)).
 7. **Consent state machine?** PENDING → ACTIVE/REVOKED; ACTIVE → SUSPENDED/REVOKED/EXPIRED ([§9](#9-provider-patient-consent), `schema.prisma:578-584`).
-8. **Rate limiter for Claude?** `aiLimiter` (`rateLimiter.ts:177`), plus `aiSpendGuard` dollar cap ([§10](#10-ai-extraction-architecture), [§11](#11-ai-cost-control-architecture)).
-9. **Session cleanup cadence?** `startSessionCleanup`, every 10 min (`authService.ts:1791,1801`) ([§17](#17-scheduled-jobs)).
+8. **Rate limiter for Claude?** `aiLimiter` (`rateLimiter.ts:210`), plus `aiSpendGuard` dollar cap ([§10](#10-ai-extraction-architecture), [§11](#11-ai-cost-control-architecture)).
+9. **Session cleanup cadence?** `startSessionCleanup`, every 10 min (`authService.ts:1824,1801`) ([§17](#17-scheduled-jobs)).
 10. **Cloud Run vs Cloud SQL vs GCS?** Cloud Run = Express API; Cloud SQL = Postgres; GCS = SPA static + uploaded files ([§16](#16-deployment-topology)).
 11. **`POST /api/v1/biomarkers` path?** global stack → `authenticate` → csrf → validate → `requirePlanLimit(maxBiomarkers)` → controller → `withRLSTransaction` → `upsertBiomarkerReading` → audit → JSON ([§3](#3-request-lifecycle), [§13](#13-file-upload--ocr-pipeline--biomarker-time-series-merge)).
-12. **Frontend refresh of expired access token?** `apiFetch` catches 401 → `attemptTokenRefresh()` POSTs `/auth/refresh` with `x-csrf-token`, one-shot retry (`src/services/api/client.ts:141-192,308-334`) ([§5](#5-authentication-architecture)).
+12. **Frontend refresh of expired access token?** `apiFetch` catches 401 → `attemptTokenRefresh()` POSTs `/auth/refresh` with `x-csrf-token`, one-shot retry (`src/services/api/client.ts:173-224,308-334`) ([§5](#5-authentication-architecture)).
 13. **Env vars gating Anthropic BAA?** `ANTHROPIC_BAA_ACTIVE` (+ `ANTHROPIC_API_KEY` trigger), `config/envSchema.ts:203-223` → [`ENV_VARS.md`](./ENV_VARS.md) ([§11](#11-ai-cost-control-architecture)).
 14. **User deletion cascades?** FK `onDelete: Cascade` removes sessions, revoked tokens, lab connections, biomarkers, etc. — full list in [`DATA_MODEL.md`](./DATA_MODEL.md).
 15. **SBC upload PDF→records?** Multer → `processDocument` (pdf/OCR) → `sbcExtraction` (Claude) → `sanitizeExtractedSbc` → `InsurancePlan` rows ([§13](#13-file-upload--ocr-pipeline--biomarker-time-series-merge)).

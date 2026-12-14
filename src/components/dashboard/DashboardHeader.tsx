@@ -66,10 +66,10 @@ export function DashboardHeader({
           {/* Mobile Menu Button */}
           <button
             onClick={onOpenMobileSidebar}
-            className="md:hidden p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            className="lg:hidden p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             aria-label="Open menu"
           >
-            <Menu className="w-5 h-5 text-slate-600 dark:text-slate-300" />
+            <Menu className="w-5 h-5 text-slate-600 dark:text-slate-300" aria-hidden="true" />
           </button>
 
           {/* Logo */}
@@ -114,6 +114,7 @@ export function DashboardHeader({
                 onClick={() => setShowUserMenu(!showUserMenu)}
                 aria-haspopup="menu"
                 aria-expanded={showUserMenu}
+                aria-label={`Account menu for ${user.email}`}
                 className="flex items-center space-x-2 px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
               >
                 <div className="w-8 h-8 bg-gradient-to-br from-brand-400 to-brand-600 rounded-lg flex items-center justify-center">

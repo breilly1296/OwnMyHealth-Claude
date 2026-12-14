@@ -85,7 +85,7 @@ backend/src/
 ├── middleware/          # Security middleware (8 files)
 │   ├── auth.ts         # JWT verification
 │   ├── csrf.ts         # CSRF double-submit cookie
-│   ├── rateLimiter.ts  # 8 named rate limiters
+│   ├── rateLimiter.ts  # 9 named rate limiters
 │   ├── rbac.ts         # Role-based access control
 │   ├── demoProtection.ts # Demo account restrictions
 │   └── ...
@@ -190,7 +190,7 @@ const biomarkers = await withRLSContext(userId, async () => {
 | `backend/src/middleware/auth.ts` | JWT verification, route protection |
 | `backend/src/middleware/csrf.ts` | CSRF double-submit cookie validation |
 | `backend/src/middleware/rbac.ts` | Role-based access control (PATIENT/PROVIDER/ADMIN) |
-| `backend/src/middleware/rateLimiter.ts` | 8 named rate limiters |
+| `backend/src/middleware/rateLimiter.ts` | 9 named rate limiters |
 | `backend/src/middleware/demoProtection.ts` | Demo account restrictions |
 | `backend/src/config/index.ts` | All environment variables (20+) |
 | `src/contexts/AuthContext.tsx` | Frontend auth state management |

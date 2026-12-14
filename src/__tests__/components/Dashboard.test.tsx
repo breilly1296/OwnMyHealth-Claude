@@ -8,7 +8,7 @@
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import Dashboard from '../../components/dashboard/Dashboard';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
@@ -307,18 +307,76 @@ describe('Dashboard', () => {
   });
 
   describe('Error State', () => {
-    it('should fall back to sample data on API error', async () => {
+    it('says the data could not be loaded — a failed load is not an empty account', async () => {
       vi.mocked(biomarkersApi.getAll).mockRejectedValue(new Error('API error'));
 
       renderWithQuery(<Dashboard />);
 
-      await waitFor(() => {
-        // Should still render dashboard with sample data — greeting uses the
-        // email local part (see note in "should render navigation categories").
-        expect(
-          screen.getByRole('heading', { name: /welcome back, test/i, level: 1 })
-        ).toBeInTheDocument();
-      });
+      const alert = await screen.findByRole('alert');
+      expect(within(alert).getByRole('heading', { name: /couldn't load your health data/i })).toBeInTheDocument();
+      // The first-run empty state used to render here: to someone with years
+      // of data it looked like the data had gone.
+      expect(screen.queryByText(/no biomarkers tracked yet/i)).not.toBeInTheDocument();
+      // The shell survives: header and navigation are still there.
+      expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument();
+    });
+
+    it('retries the load from the error panel', async () => {
+      vi.mocked(biomarkersApi.getAll).mockRejectedValueOnce(new Error('API error'));
+
+      renderWithQuery(<Dashboard />);
+      const retry = await screen.findByRole('button', { name: /try again/i });
+
+      vi.mocked(biomarkersApi.getAll).mockResolvedValue({ biomarkers: mockBiomarkers } as any);
+      fireEvent.click(retry);
+
+      expect(
+        await screen.findByRole('heading', { name: /welcome back, test/i, level: 1 })
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Navigation', () => {
+    it('marks Dashboard as the current page on landing', async () => {
+      vi.mocked(biomarkersApi.getAll).mockResolvedValue({ biomarkers: mockBiomarkers } as any);
+
+      renderWithQuery(<Dashboard />);
+      await screen.findByRole('heading', { name: /welcome back, test/i, level: 1 });
+
+      // State starts as 'Overview' while the nav item is 'Dashboard': the
+      // landing page used to have no current item at all.
+      const nav = screen.getByRole('navigation', { name: 'Main' });
+      const current = within(nav).getAllByRole('link', { current: 'page' });
+      expect(current).toHaveLength(1);
+      expect(current[0]).toHaveTextContent('Dashboard');
+    });
+
+    it('exposes collapsible groups as disclosures and hides collapsed links', async () => {
+      vi.mocked(biomarkersApi.getAll).mockResolvedValue({ biomarkers: mockBiomarkers } as any);
+
+      renderWithQuery(<Dashboard />);
+      await screen.findByRole('heading', { name: /welcome back, test/i, level: 1 });
+
+      const nav = screen.getByRole('navigation', { name: 'Main' });
+      const toggle = within(nav).getByRole('button', { name: /biomarkers/i });
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      const panel = document.getElementById(toggle.getAttribute('aria-controls')!)!;
+      // `invisible` takes the collapsed links out of the tab order.
+      expect(panel).toHaveClass('invisible');
+
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      expect(panel).not.toHaveClass('invisible');
+    });
+
+    it('shows a loading skeleton inside the shell, not a full-screen spinner', async () => {
+      vi.mocked(biomarkersApi.getAll).mockReturnValue(new Promise(() => {}));
+
+      renderWithQuery(<Dashboard />);
+
+      expect(screen.getByRole('status')).toHaveTextContent(/loading your health data/i);
+      expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument();
     });
   });
 

@@ -609,6 +609,8 @@ describe('authService', () => {
         expect(result?.tokens.accessToken).toBe('mock-jwt-token-access-15m');
         expect(result?.tokens.refreshToken).toBe('mock-jwt-token-refresh-7d');
         expect(result?.isDemo).toBe(false);
+        // The session's owner rides along so the refresh response can carry it.
+        expect(result?.user).toEqual(expect.objectContaining({ id: MOCK_USER_ID, email: MOCK_EMAIL }));
         expect(mockPrisma.session.delete).toHaveBeenCalledWith({ where: { id: 'old-jti' } });
         expect(mockPrisma.session.create).toHaveBeenCalledWith(
             expect.objectContaining({
@@ -1028,9 +1030,26 @@ describe('authService', () => {
 
     it('should return error if account is inactive for regular user', async () => {
         mockPrisma.user.findUnique.mockResolvedValueOnce({ ...MOCK_USER, isActive: false });
+        vi.mocked(bcrypt.compare).mockResolvedValueOnce(true); // correct password
         const result = await authService.attemptLogin(MOCK_EMAIL, MOCK_PASSWORD);
         expect(result.success).toBe(false);
         expect(result.error).toContain('Account is deactivated');
+    });
+
+    it('does not reveal a deactivated account to a wrong password', async () => {
+        // Enumeration oracle fix: the deactivation message used to be returned
+        // BEFORE the password check, so any password distinguished a
+        // deactivated account from an unknown email.
+        mockPrisma.user.findUnique.mockResolvedValueOnce({ ...MOCK_USER, isActive: false });
+        vi.mocked(bcrypt.compare).mockResolvedValueOnce(false); // wrong password
+
+        const result = await authService.attemptLogin(MOCK_EMAIL, 'wrong-password');
+
+        expect(result.success).toBe(false);
+        expect(result.error).toBe('Invalid email or password');
+        // Identical in shape to an unknown email: no attempt counter either.
+        expect(result.remainingAttempts).toBeUndefined();
+        expect(mockPrisma.user.update).not.toHaveBeenCalled();
     });
 
     it('should handle non-existent user with timing attack protection', async () => {
@@ -1082,9 +1101,14 @@ describe('authService', () => {
 
     it('should return error if demo account is attempted when demo mode is disabled', async () => {
         vi.mocked(config.demo).enabled = false; // Demo mode disabled
+        vi.spyOn(global, 'setTimeout').mockImplementation((cb: () => void) => { cb(); return 0 as unknown as NodeJS.Timeout; });
+        vi.mocked(bcrypt.compare).mockResolvedValueOnce(false); // timing-safe dummy hash
         const result = await authService.attemptLogin(MOCK_DEMO_EMAIL, MOCK_DEMO_PASSWORD);
         expect(result.success).toBe(false);
-        expect(result.error).toContain('Demo mode is disabled in production');
+        // Answered exactly like an unknown email: the response must not confirm
+        // which address is the demo account or how the deployment is configured.
+        expect(result.error).toBe('Invalid email or password');
+        expect(bcrypt.compare).toHaveBeenCalledTimes(1);
     });
   });
 

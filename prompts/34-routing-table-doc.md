@@ -150,8 +150,8 @@ Cover every middleware: `authenticate`, `requireBearerAuth`, `csrfProtection`, `
 |---|---|---|
 | `authenticate` | `backend/src/middleware/auth.ts:L74` | `biomarkerRoutes.ts:L47` (router-level), `onboardingRoutes.ts:L20` (router-level), ... (N uses) |
 | `requireBearerAuth` | `backend/src/middleware/auth.ts:L197` | `aiRoutes.ts:L21` (router-level — CSRF-exempt streaming) |
-| `aiLimiter` | `backend/src/middleware/rateLimiter.ts:L177` | `aiRoutes.ts:L31`, `biomarkerRoutes.ts:L122` (guidance), `uploadRoutes.ts` (lab-report/sbc/ocr), `expenseRoutes.ts` (analyze), ... |
-| `providerAccessRequestLimiter` | `backend/src/middleware/rateLimiter.ts:L211` | `providerRoutes.ts` (access-request fan-out) |
+| `aiLimiter` | `backend/src/middleware/rateLimiter.ts:L210` | `aiRoutes.ts:L31`, `biomarkerRoutes.ts:L122` (guidance), `uploadRoutes.ts` (lab-report/sbc/ocr), `expenseRoutes.ts` (analyze), ... |
+| `providerAccessRequestLimiter` | `backend/src/middleware/rateLimiter.ts:L244` | `providerRoutes.ts` (access-request fan-out) |
 | `aiSpendGuard` | `backend/src/middleware/aiSpendGuard.ts:L28` | `aiRoutes.ts:L32`, `biomarkerRoutes.ts:L123`, ... (all AI routes) |
 | `requirePlanLimit` / `requirePlanFeature` | `backend/src/middleware/planGating.ts:L37` / `L131` | `aiRoutes.ts`, `biomarkerRoutes.ts`, `uploadRoutes.ts`, `fhirRoutes.ts`, ... |
 | ... | ... | ... |

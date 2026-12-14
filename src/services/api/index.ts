@@ -14,9 +14,11 @@ export {
   clearAuthToken,
   setOnAuthFailure,
   attemptTokenRefresh,
+  refreshSession,
+  hasSessionHint,
   isPlanLimitError,
 } from './client';
-export type { ApiResponse, ApiError } from './client';
+export type { ApiResponse, ApiError, SessionUser, RefreshOutcome } from './client';
 
 // Auth API
 export { authApi } from './auth';

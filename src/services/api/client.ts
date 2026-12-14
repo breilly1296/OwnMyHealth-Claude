@@ -69,8 +69,40 @@ export function isPlanLimitError(err: unknown): err is ApiError & { planLimit: N
 // Auth token management (stored in memory only)
 let authToken: string | null = null;
 let isRefreshing = false;
-let refreshPromise: Promise<boolean> | null = null;
+let refreshPromise: Promise<RefreshOutcome> | null = null;
 let onAuthFailureCallback: (() => void) | null = null;
+
+/** Who a session belongs to, as the refresh endpoint reports it. */
+export interface SessionUser {
+  id: string;
+  email: string;
+  role: string;
+}
+
+/**
+ * Result of one refresh attempt. `unreachable` separates "the server could not
+ * be reached" (offline, timeout, 5xx) from "there is no session": the first is
+ * worth telling the user about, the second is the ordinary signed-out state.
+ */
+export interface RefreshOutcome {
+  ok: boolean;
+  user?: SessionUser;
+  unreachable?: boolean;
+}
+
+/**
+ * The refresh call has its own, shorter limit. It gates the very first paint
+ * (the app shows a splash until it settles), and it used to have no limit at
+ * all, so an API that accepted the connection and never answered left the
+ * splash up for good. Long enough to ride out a cold start.
+ */
+const REFRESH_TIMEOUT_MS = 15000;
+
+function isSessionUser(value: unknown): value is SessionUser {
+  if (typeof value !== 'object' || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return typeof v.id === 'string' && typeof v.email === 'string' && typeof v.role === 'string';
+}
 
 /**
  * Options for apiFetch: fetch's RequestInit plus the notification opt-out.
@@ -193,13 +225,32 @@ export function getCsrfToken(): string {
   return token;
 }
 
-export async function attemptTokenRefresh(): Promise<boolean> {
+/**
+ * Whether this browser could be holding a session. Every sign-in and every
+ * refresh sets the JS-readable `csrf_token` cookie with the refresh token's
+ * lifetime, and sign-out clears it; `/auth/refresh` is CSRF-protected, so
+ * without that cookie the server rejects the refresh (403) no matter what
+ * else is stored. Lets a first-time or signed-out visitor skip a request that
+ * cannot succeed. Quiet on purpose: unlike getCsrfToken it does not warn.
+ */
+export function hasSessionHint(): boolean {
+  if (typeof document === 'undefined') return false;
+  return /(?:^|;\s*)csrf_token=[^;]+/.test(document.cookie);
+}
+
+/**
+ * Rotate the refresh session. Single-flight: concurrent callers share one
+ * request (the refresh token is single-use). Resolves — never rejects — with
+ * the outcome, including the signed-in user when the server sends it.
+ */
+export function refreshSession(): Promise<RefreshOutcome> {
   if (isRefreshing && refreshPromise) {
     return refreshPromise;
   }
 
   isRefreshing = true;
-  refreshPromise = (async () => {
+  refreshPromise = (async (): Promise<RefreshOutcome> => {
+    const { controller, timeoutId } = createTimeoutController(REFRESH_TIMEOUT_MS);
     try {
       // /auth/refresh is NOT on the server's CSRF exempt list — it rotates the
       // refresh session, so the SPA must double-submit x-csrf-token (see
@@ -216,6 +267,7 @@ export async function attemptTokenRefresh(): Promise<boolean> {
         method: 'POST',
         credentials: 'include',
         headers: refreshHeaders,
+        signal: controller.signal,
       });
 
       if (response.ok) {
@@ -223,7 +275,11 @@ export async function attemptTokenRefresh(): Promise<boolean> {
         if (data.data?.token) {
           setAuthToken(data.data.token);
         }
-        return true;
+        // The server sends the session's owner with the new token, so a page
+        // reload does not need a second request (GET /auth/me) to learn it.
+        // Absent on an older API: callers fall back to /auth/me.
+        const user = isSessionUser(data.data?.user) ? (data.data.user as SessionUser) : undefined;
+        return { ok: true, user };
       }
 
       // Explicit: 429 on refresh = rate limited, log user out
@@ -233,17 +289,24 @@ export async function attemptTokenRefresh(): Promise<boolean> {
       // The caller treats `false` as "refresh failed → onAuthFailureCallback",
       // which lands the user back on /login without re-issuing requests.
       clearAuthToken();
-      return false;
+      return { ok: false, unreachable: response.status >= 500 };
     } catch {
+      // Network failure, or the timeout above aborted the request.
       clearAuthToken();
-      return false;
+      return { ok: false, unreachable: true };
     } finally {
+      clearTimeout(timeoutId);
       isRefreshing = false;
       refreshPromise = null;
     }
   })();
 
   return refreshPromise;
+}
+
+/** Boolean form of refreshSession, for the 401-recovery paths. */
+export async function attemptTokenRefresh(): Promise<boolean> {
+  return (await refreshSession()).ok;
 }
 
 /**
@@ -297,6 +360,23 @@ export async function apiFetch<T>(
   }
 }
 
+/**
+ * Endpoints called with NO session: sign-in, registration and the email
+ * flows. The server exempts them from CSRF (there is no session to protect),
+ * and a 401 from one is its answer, not an expired session.
+ */
+function isCredentialEndpoint(endpoint: string): boolean {
+  return (
+    endpoint === '/auth/login' ||
+    endpoint === '/auth/register' ||
+    endpoint === '/auth/demo' ||
+    endpoint === '/auth/forgot-password' ||
+    endpoint === '/auth/reset-password' ||
+    endpoint === '/auth/resend-verification' ||
+    endpoint.startsWith('/auth/verify-email')
+  );
+}
+
 async function apiFetchCore<T>(
   endpoint: string,
   options: ApiFetchOptions = {},
@@ -315,10 +395,12 @@ async function apiFetchCore<T>(
 
   const method = (options.method || 'GET').toUpperCase();
   if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
-    const csrfToken = getCsrfToken();
+    // A signed-out visitor has no CSRF cookie and the credential endpoints do
+    // not need one — don't go looking (and warning) for it there.
+    const csrfToken = isCredentialEndpoint(endpoint) && !hasSessionHint() ? '' : getCsrfToken();
     if (csrfToken) {
       (headers as Record<string, string>)['x-csrf-token'] = csrfToken;
-    } else if (import.meta.env.DEV) {
+    } else if (import.meta.env.DEV && !isCredentialEndpoint(endpoint)) {
       // Same DEV-only rationale as getCsrfToken's warn. In prod the missing
       // header will fail server-side CSRF validation with a clean 403 — no
       // need to also surface a console warning to end users.
@@ -337,12 +419,19 @@ async function apiFetchCore<T>(
   // retry would be a no-op against already-dead sessions. These loops produced
   // 10,000+ 401s in dev and prevented login from settling. Both are also
   // exempt from the 429 retry so a rate-limited logout doesn't loop.
-  // /auth/login is intentionally NOT exempted — its 401 means wrong
-  // credentials, which the UI surfaces.
   const isAuthMgmtEndpoint =
     endpoint === '/auth/refresh' ||
     endpoint === '/auth/logout' ||
     endpoint === '/auth/logout-all';
+  // Credential endpoints are called with NO session, so a 401 from one is its
+  // answer ("wrong password"), not an expired session. They used to take the
+  // recovery path anyway: a mistyped password cost a refresh round trip and
+  // then the full sign-out routine (POST /auth/logout, query-cache clear)
+  // before the error reached the form — and where a refresh cookie was still
+  // valid, the refresh succeeded and the wrong password was sent a SECOND
+  // time, spending two of the five attempts the limiter allows. Their errors
+  // are surfaced to the caller as they are.
+  const skip401Recovery = isAuthMgmtEndpoint || isCredentialEndpoint(endpoint);
   // Every /auth/* route sits behind a fixed-window limiter; a 429 from any of
   // them is never worth retrying (see the 429 policy above).
   const isAuthEndpoint = endpoint.startsWith('/auth/');
@@ -381,7 +470,7 @@ async function apiFetchCore<T>(
       data = await response.json();
     } catch {
       if (!response.ok) {
-        if (response.status === 401 && !isRetry && !isAuthMgmtEndpoint) {
+        if (response.status === 401 && !isRetry && !skip401Recovery) {
           const refreshed = await attemptTokenRefresh();
           if (refreshed) {
             return apiFetchCore<T>(endpoint, options, timeoutMs, true, retryCount429);
@@ -401,7 +490,7 @@ async function apiFetchCore<T>(
     }
 
     if (!response.ok) {
-      if (response.status === 401 && !isRetry && !isAuthMgmtEndpoint) {
+      if (response.status === 401 && !isRetry && !skip401Recovery) {
         const refreshed = await attemptTokenRefresh();
         if (refreshed) {
           // Preserve retryCount429 across the one-shot 401-refresh retry so a

@@ -32,13 +32,24 @@ import { ThemeProvider } from './contexts/ThemeContext';
 import { ToastProvider } from './contexts/ToastContext';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from './lib/queryClient';
-import { authApi } from './services/api';
+import { authApi, hasSessionHint } from './services/api';
 import { Loader2, Heart } from 'lucide-react';
 
 // Lazy load heavy components for code splitting
 // Import directly from files to enable proper tree-shaking
-const Dashboard = lazy(() => import('./components/dashboard/Dashboard'));
-const LoginPage = lazy(() => import('./components/auth/LoginPage'));
+const loadDashboard = () => import('./components/dashboard/Dashboard');
+const loadLoginPage = () => import('./components/auth/LoginPage');
+const Dashboard = lazy(loadDashboard);
+const LoginPage = lazy(loadLoginPage);
+
+// Start fetching the screen this visitor is about to see NOW, alongside the
+// session check, instead of after it: the chunk used to be requested only once
+// the check had settled, which put a second spinner behind the first. The
+// session cookie hint says which screen that is; a wrong guess costs one
+// small request, and a failed preload is retried by lazy() when it renders.
+if (typeof window !== 'undefined') {
+  void (hasSessionHint() ? loadDashboard() : loadLoginPage()).catch(() => {});
+}
 const RegisterPage = lazy(() => import('./components/auth/RegisterPage'));
 const VerifyEmailPage = lazy(() => import('./components/auth/VerifyEmailPage'));
 const ResetPasswordPage = lazy(() => import('./components/auth/ResetPasswordPage'));
@@ -50,12 +61,12 @@ const TermsOfService = lazy(() => import('./components/legal/TermsOfService'));
 /** Loading fallback for lazy-loaded components */
 function LoadingFallback() {
   return (
-    <div className="fixed inset-0 bg-slate-950 flex items-center justify-center z-40">
+    <div role="status" className="fixed inset-0 bg-slate-950 flex items-center justify-center z-40">
       <div className="text-center">
         <div className="w-16 h-16 bg-gradient-to-br from-brand-500 to-brand-600 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg shadow-brand-500/25">
-          <Heart className="w-8 h-8 text-white" />
+          <Heart className="w-8 h-8 text-white" aria-hidden="true" />
         </div>
-        <Loader2 className="w-6 h-6 animate-spin text-brand-400 mx-auto mb-3" />
+        <Loader2 className="w-6 h-6 animate-spin text-brand-400 mx-auto mb-3" aria-hidden="true" />
         <p className="text-slate-400">Loading...</p>
       </div>
     </div>
@@ -216,12 +227,12 @@ function AppContent() {
   // Show loading screen while checking auth status
   if (isLoading) {
     return (
-      <div className="fixed inset-0 bg-slate-950 flex items-center justify-center z-40">
+      <div role="status" className="fixed inset-0 bg-slate-950 flex items-center justify-center z-40">
         <div className="text-center">
           <div className="w-16 h-16 bg-gradient-to-br from-brand-500 to-brand-600 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg shadow-brand-500/25">
-            <Heart className="w-8 h-8 text-white" />
+            <Heart className="w-8 h-8 text-white" aria-hidden="true" />
           </div>
-          <Loader2 className="w-6 h-6 animate-spin text-brand-400 mx-auto mb-3" />
+          <Loader2 className="w-6 h-6 animate-spin text-brand-400 mx-auto mb-3" aria-hidden="true" />
           <p className="text-slate-400">Loading OwnMyHealth...</p>
         </div>
       </div>
@@ -312,6 +323,9 @@ function AppContent() {
           onDemoLogin={import.meta.env.VITE_DEMO_MODE === 'true' ? handleDemoLogin : undefined}
           onSwitchToRegister={switchToRegister}
           onForgotPassword={switchToForgotPassword}
+          onResendVerification={async (email) => {
+            await authApi.resendVerification(email);
+          }}
           error={error}
           isLoading={isAuthLoading}
         />

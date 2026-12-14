@@ -153,7 +153,7 @@ in the one timezone where it cannot reproduce.
   its existing format.
 - **Note on the sites that correctly do *not* pin UTC:** `GoalTrackerPanel.tsx:427,606,789,868`
   (`completedAt`, `recordedAt`, `achievedAt`), `AdminPage.tsx:55`, `HealthNeedsPage.tsx:80`, and
-  `DashboardContent.tsx:83` render true timestamps or `new Date()`, where **local** time is right.
+  `DashboardContent.tsx:128` render true timestamps or `new Date()`, where **local** time is right.
   Applying UTC there would be the same bug mirrored. The distinction is being maintained correctly.
 - **Ledger check:** no match.
 

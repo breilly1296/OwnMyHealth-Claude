@@ -143,16 +143,16 @@ The 2026-06-15 release (`release/security-ux-2026-06-15`, FF-merged to master `e
 | **C-8** — RLS not enforced under BYPASSRLS login | Critical | fix/teardown-blockers-2026-06-12 (`a9fb707`); FORCE-RLS in migration `20260613_force_rls_and_audit_retention` | 2026-06-12 / -13 | `assertNoBypassRLS()` prod hard-exit (`database.ts:247-253`) **+ NEW** `assertRLSForced()` prod hard-exit (`database.ts:299-306`); live-PG RLS regression job in CI ([§Infrastructure](#infrastructure--deploy-controls)) |
 | **H** — biomarker no time-series (trends structurally dead) | High | `biomarkerSeries.ts` (`upsertBiomarkerReading`) | 2026-06-14 | All create/bulk/FHIR paths append to one series (anchor=newest, history=older), outcomes `created/promoted/archived/corrected` (`backend/src/services/biomarkerSeries.ts:81-190`); `biomarkerSeries.test.ts` |
 | **H** — deploy not gated on tests | High | `deploy.yml` `needs: ci` | 2026-06-14 | `deploy.yml:61-70` invokes `ci.yml` via `workflow_call`; lint+test+build+gitleaks+npm-audit+RLS regression must pass before build/stage |
-| **M1** — single-device cross-instance logout | Medium | migration `20260613_revoked_access_tokens` | 2026-06-13 | `revoked_access_tokens` table + `revokeAccessTokenCrossInstance` (`authService.ts:357-393`); jti checked every request via `isAccessTokenStale` (`auth.ts:106-108`) |
-| **M-1** (pentest) — refresh-reuse family not revoked | Medium | `revokeAllUserTokens` in reuse branch | 2026-06-13 | Reuse outside 10s grace → `revokeAllUserTokens(payload.id)` (`authService.ts:794-805`); live-PG pentest confirmed exploitable-then-fixed |
-| **M-4** — cross-instance access-token cutoff | Medium | migration `20260606000002_add_tokens_valid_after` | 2026-06-06 | `users.tokens_valid_after` checked on every request on every replica (`auth.ts:106`); stamped by `revokeAllUserTokens` (`authService.ts:647-650`) |
+| **M1** — single-device cross-instance logout | Medium | migration `20260613_revoked_access_tokens` | 2026-06-13 | `revoked_access_tokens` table + `revokeAccessTokenCrossInstance` (`authService.ts:361-397`); jti checked every request via `isAccessTokenStale` (`auth.ts:106-108`) |
+| **M-1** (pentest) — refresh-reuse family not revoked | Medium | `revokeAllUserTokens` in reuse branch | 2026-06-13 | Reuse outside 10s grace → `revokeAllUserTokens(payload.id)` (`authService.ts:798-809`); live-PG pentest confirmed exploitable-then-fixed |
+| **M-4** — cross-instance access-token cutoff | Medium | migration `20260606000002_add_tokens_valid_after` | 2026-06-06 | `users.tokens_valid_after` checked on every request on every replica (`auth.ts:106`); stamped by `revokeAllUserTokens` (`authService.ts:651-654`) |
 | **M2/M19** — FORCE RLS + DB-enforced audit retention | Medium | migration `20260613_force_rls_and_audit_retention` | 2026-06-13 | FORCE RLS on all 19 tables; `audit_logs_delete` policy `USING (is_admin_session() AND created_at < now() - interval '7 years')`; live-PG RLS test |
 | **M4** — health-goal numeric values plaintext | Medium | migration `20260613_encrypt_goal_values` | 2026-06-13 | `currentValueEncrypted`/`startValueEncrypted`/`targetValueEncrypted` + `GoalProgressHistory.valueEncrypted` in PHI_FIELDS (`encryption.ts:518-524`) |
 | **M6** — audit-metadata plaintext column | Medium | migration `20260615_drop_legacy_audit_metadata` (irreversible DROP) | 2026-06-15 | `audit_logs.metadata` dropped; replaced by `metadataEncrypted` (`encryption.ts:530`); applied in prod via migrate job |
 | **M7/F-18** — cookie Secure/SameSite derivation | Medium | unified resolution + boot invariant | 2026-06-15 | `secure` forced when SameSite=None or COOKIE_DOMAIN set, any tier (`config/index.ts:81-81`); `config.test.ts` covers all tiers |
 | **L23/L40** — consent immutability + audit-insert WITH CHECK | Low | migration `20260615_provider_consent_immutable_audit_insert_check` | 2026-06-15 | BEFORE-UPDATE trigger restores consent booleans unless writer is patient/admin; `audit_logs_insert` tightened from `WITH CHECK (true)` to `user_id = current_user_id() OR is_admin_session() OR current_user_id() IS NULL`; live-PG validated |
 | **L24** — raw lab filename plaintext at rest | Low | migration `20260615_encrypt_userfile_original_filename` | 2026-06-15 | `user_files.original_filename_encrypted` + `decryptOriginalFilename` helper (`backend/src/utils/userFileNames.ts`); twin plaintext null on write; live-PG validated |
-| **L21/L41/L37** — login lockout oracle, atomic audit, canEditData | Low | `security/login-oracle-audit-consent-2026-06-15` | 2026-06-15 | Lock/verified state revealed only after password verify; unknown-email dummy bcrypt + 0-50ms jitter (`authService.ts:1115-1131`) |
+| **L21/L41/L37** — login lockout oracle, atomic audit, canEditData | Low | `security/login-oracle-audit-consent-2026-06-15` | 2026-06-15 | Lock/verified state revealed only after password verify; unknown-email dummy bcrypt + 0-50ms jitter (`authService.ts:1138-1158`) |
 | **L26/L22** — CSRF cookie cleared on logout; dead token helpers removed | Low | `security/session-cookie-2026-06-15` | 2026-06-15 | `csrf_token` cleared on logout (`authController.ts:143-153`); legacy `generateToken`/`verifyToken` removed (`auth.ts:245-251`) |
 | **L-1/L-2** — login-enum oracle, IPv6 rate-limit keygen | Low | `rateLimiter.ts` `ipKeyGenerator` (/64) + email+IP login key | 2026-06-15 | `rateLimiter.ts` uses `ipKeyGenerator`; login keyed by email+IP |
 | **L28-L32** — upload/extraction guards | Low | `security/upload-extraction-guards-2026-06-15` | 2026-06-15 | `MAX_PDF_PAGES = 50` + `PdfPageLimitError` incl. OCR path (`backend/src/utils/securePdfParsing.ts:27,35,219-228`); WebP magic-byte check; biomarker numeric sanity |
@@ -183,22 +183,22 @@ Request ──cookie: access_token──▶ authenticate (auth.ts:74)
      users.tokens_valid_after cutoff          revoked_access_tokens jti set
      (logout-all / pwd / email change)        (single-device logout)
      stamped by revokeAllUserTokens           upsert by revokeAccessTokenCrossInstance
-     (authService.ts:647-650)                 (authService.ts:357-393)
+     (authService.ts:651-654)                 (authService.ts:361-397)
 ```
 
 | Control | Status | Evidence | Notes |
 |---|---|---|---|
-| JWT access (15 min) + refresh (7 d) | ✅ | `config/index.ts:95,99`; payload `authService.ts:445-462` | HS256; access carries `jti` (M1) |
-| DB-backed refresh sessions | ✅ | `authService.ts:520-531` | every refresh token = a `sessions` row keyed by `jti` |
-| Refresh rotation single-use + atomic | ✅ | `authService.ts:729-743` | `SELECT … FOR UPDATE`, delete+reinsert in one `withRLSTransaction` |
-| **Refresh-reuse full-family revocation (M-1)** | ✅ | `authService.ts:794-805` | reuse outside 10s grace → `revokeAllUserTokens`; benign double-tab race inside grace not revoked (`authService.ts:667-687`) |
-| **Cross-instance cutoff `tokens_valid_after` (M-4)** | ✅ | `auth.ts:106-108`, `authService.ts:647-650`; migration `20260606000002_add_tokens_valid_after` | checked on every request, every replica; fails OPEN on DB error (`authService.ts:313-319`) |
-| **Single-device cross-instance logout `revoked_access_tokens` (M1)** | ✅ | `authService.ts:357-393`; migration `20260613_revoked_access_tokens` | upsert guarded so a forged token can't seed rows for another user (`authService.ts:368`) |
-| `revokeAllUserTokens` on logout-all / pwd change+reset / email change | ✅ | `authController.ts:519,608-622` | also stamps `tokensValidAfter` |
+| JWT access (15 min) + refresh (7 d) | ✅ | `config/index.ts:95,99`; payload `authService.ts:449-466` | HS256; access carries `jti` (M1) |
+| DB-backed refresh sessions | ✅ | `authService.ts:524-535` | every refresh token = a `sessions` row keyed by `jti` |
+| Refresh rotation single-use + atomic | ✅ | `authService.ts:733-747` | `SELECT … FOR UPDATE`, delete+reinsert in one `withRLSTransaction` |
+| **Refresh-reuse full-family revocation (M-1)** | ✅ | `authService.ts:798-809` | reuse outside 10s grace → `revokeAllUserTokens`; benign double-tab race inside grace not revoked (`authService.ts:671-691`) |
+| **Cross-instance cutoff `tokens_valid_after` (M-4)** | ✅ | `auth.ts:106-108`, `authService.ts:651-654`; migration `20260606000002_add_tokens_valid_after` | checked on every request, every replica; fails OPEN on DB error (`authService.ts:317-323`) |
+| **Single-device cross-instance logout `revoked_access_tokens` (M1)** | ✅ | `authService.ts:361-397`; migration `20260613_revoked_access_tokens` | upsert guarded so a forged token can't seed rows for another user (`authService.ts:372`) |
+| `revokeAllUserTokens` on logout-all / pwd change+reset / email change | ✅ | `authController.ts:535,608-622` | also stamps `tokensValidAfter` |
 | `requireBearerAuth` for SSE `/ai/chat` | ✅ | `auth.ts:197-243` | closes "CSRF-exempt route still accepts cookie auth" hole |
-| Login lockout (5 attempts / 30 min) | ✅ | `config/index.ts:131-132`; `authService.ts:855-914` | |
-| Anti-enumeration (L21) | ✅ | `authService.ts:1115-1131` | dummy bcrypt + 0-50ms jitter on unknown email; lock state only after pwd verify |
-| bcrypt rounds = 13 | ✅ | `config/index.ts:134` | password policy ≥12 + upper/lower/number/special (`authService.ts:416-436`) |
+| Login lockout (5 attempts / 30 min) | ✅ | `config/index.ts:131-132`; `authService.ts:860-919` | |
+| Anti-enumeration (L21) | ✅ | `authService.ts:1138-1158` | dummy bcrypt + 0-50ms jitter on unknown email; lock state only after pwd verify |
+| bcrypt rounds = 13 | ✅ | `config/index.ts:134` | password policy ≥12 + upper/lower/number/special (`authService.ts:420-440`) |
 
 > **Note for older guidance**: the per-user `tokens_valid_after`, the `revoked_access_tokens` table, and refresh-reuse family revocation (`revokeAllUserTokens`) are first-class auth controls — they are **not** BYPASSRLS-adjacent. Older docs that only described the in-memory blacklist were missing cross-instance revocation.
 
@@ -457,7 +457,7 @@ manual run ─▶ ci (ci.yml via workflow_call)
 | Incident | Date | Root cause | Resolution / learning |
 |---|---|---|---|
 | Production all-routes outage (10-day silent) | 2026-06-02 → 2026-06-12 | The 2026-06-01 F-28 boot guard required `GCS_BUCKET_NAME`, which the Cloud Run service never had; boot-time `prisma migrate` masked the failure | Set `GCS_BUCKET_NAME` (`config/envSchema.ts:294-296`); **removed boot-migrate** (now `ownmyhealth-migrate` job) so a failing migration fails the *deploy*, not the running service (`Dockerfile:86-93`) |
-| Pentest finding M-1 (refresh-reuse family not revoked) | 2026-06-12 | Refresh-token reuse outside the rotation window did not revoke the token family | Closed: `revokeAllUserTokens` in the reuse branch (`authService.ts:794-805`); confirmed exploitable-then-fixed on a live throwaway Postgres |
+| Pentest finding M-1 (refresh-reuse family not revoked) | 2026-06-12 | Refresh-token reuse outside the rotation window did not revoke the token family | Closed: `revokeAllUserTokens` in the reuse branch (`authService.ts:798-809`); confirmed exploitable-then-fixed on a live throwaway Postgres |
 
 No PHI-exposure incident has occurred. RLS, CSRF, IDOR, SSRF, JWT, and file-handling were all verified SOLID under the 2026-06-12 hands-on pentest.
 

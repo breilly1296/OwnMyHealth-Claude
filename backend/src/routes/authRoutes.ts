@@ -24,7 +24,7 @@ import {
   confirmEmailChangeHandler,
 } from '../controllers/authController.js';
 import { authenticate, optionalAuth } from '../middleware/auth.js';
-import { authLimiter, strictAuthLimiter } from '../middleware/rateLimiter.js';
+import { authLimiter, emailActionLimiter, strictAuthLimiter } from '../middleware/rateLimiter.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { validate, schemas } from '../middleware/validation.js';
 
@@ -77,20 +77,21 @@ router.get(
   asyncHandler(verifyEmail)
 );
 
-// Resend verification email — strictAuthLimiter to prevent enumeration +
-// email-bombing via repeated resend-requests. Matches /forgot-password and
-// /reset-password rate-limit posture.
+// Resend verification email — emailActionLimiter, which counts EVERY request.
+// (strictAuthLimiter counts only failures, and this handler always answers
+// 200, so it never limited anything here.) Same for /forgot-password below.
 router.post(
   '/resend-verification',
-  strictAuthLimiter,
+  emailActionLimiter,
   validate(schemas.auth.resendVerification),
   asyncHandler(resendVerification)
 );
 
-// Forgot password - request reset token (strict rate limiting)
+// Forgot password - request reset token (every request counted, own bucket —
+// failed sign-ins no longer lock the same person out of resetting)
 router.post(
   '/forgot-password',
-  strictAuthLimiter,
+  emailActionLimiter,
   validate(schemas.auth.forgotPassword),
   asyncHandler(forgotPassword)
 );

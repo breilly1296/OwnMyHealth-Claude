@@ -118,11 +118,12 @@ Derived from the `AppError` subclasses (`errorHandler.ts:29-102`), the Prisma/JW
 | `PLAN_LIMIT_EXCEEDED` | 403 | `planGating.ts:104` | Plan limit/feature gate (carries `limit`, `current`, `feature`, `upgradeRequired`) |
 | `AUTH_RATE_LIMIT_EXCEEDED` | 429 | `rateLimiter.ts:95` (`authLimiter`) | Auth-router limiter |
 | `LOGIN_RATE_LIMIT_EXCEEDED` | 429 | `rateLimiter.ts:112` (`strictAuthLimiter`) | Login brute-force limiter |
-| `UPLOAD_RATE_LIMIT_EXCEEDED` | 429 | `rateLimiter.ts:141` (`uploadLimiter`) | Upload limiter |
-| `SENSITIVE_RATE_LIMIT_EXCEEDED` | 429 | `rateLimiter.ts:158` (`sensitiveLimiter`) | Export/delete/FHIR limiter |
-| `AI_RATE_LIMIT_EXCEEDED` | 429 | `rateLimiter.ts:184` (`aiLimiter`) | AI endpoints limiter |
-| `PROVIDER_REQUEST_RATE_LIMIT_EXCEEDED` | 429 | `rateLimiter.ts:218` (`providerAccessRequestLimiter`) | Provider access-request limiter |
-| `BULK_RATE_LIMIT_EXCEEDED` | 429 | `rateLimiter.ts:247` (`bulkOperationLimiter`) | Batch creates/imports |
+| `EMAIL_RATE_LIMIT_EXCEEDED` | 429 | `rateLimiter.ts:149` (`emailActionLimiter`) | Too many reset / verification emails requested for one address |
+| `UPLOAD_RATE_LIMIT_EXCEEDED` | 429 | `rateLimiter.ts:174` (`uploadLimiter`) | Upload limiter |
+| `SENSITIVE_RATE_LIMIT_EXCEEDED` | 429 | `rateLimiter.ts:191` (`sensitiveLimiter`) | Export/delete/FHIR limiter |
+| `AI_RATE_LIMIT_EXCEEDED` | 429 | `rateLimiter.ts:217` (`aiLimiter`) | AI endpoints limiter |
+| `PROVIDER_REQUEST_RATE_LIMIT_EXCEEDED` | 429 | `rateLimiter.ts:251` (`providerAccessRequestLimiter`) | Provider access-request limiter |
+| `BULK_RATE_LIMIT_EXCEEDED` | 429 | `rateLimiter.ts:280` (`bulkOperationLimiter`) | Batch creates/imports |
 | `EMAIL_NOT_VERIFIED` | 403 | `authController.ts:297` | Login with unverified email |
 | `ACCOUNT_LOCKED` | 423 | `authController.ts:318` | Login with correct creds while locked |
 | `GATEWAY_TIMEOUT` | 504 | `biomarkerRoutes.ts:303` | AI guidance call timed out |
@@ -141,12 +142,13 @@ All 8 limiters are backed by `rateLimitStore.ts` — a shared Redis store when `
 |---|---|---|---|---|---|
 | `standardLimiter` | `RATE_LIMIT_WINDOW_MS` (def 15 min) | `RATE_LIMIT_MAX_REQUESTS` (def 100) | IP (/64 for IPv6) | `rateLimiter.ts:66` | All `/api/*` globally (`app.ts:220`) |
 | `authLimiter` | 15 min | 20 | IP | `rateLimiter.ts:88` | Whole `authRoutes` router (`authRoutes.ts:34`) |
-| `strictAuthLimiter` | 15 min | 5 (failed-only, `skipSuccessfulRequests`) | `email:IP` | `rateLimiter.ts:105` | `/auth/login`, `/forgot-password`, `/reset-password`, `/resend-verification`, `/confirm-email-change`, `/change-email` |
-| `uploadLimiter` | 1 hour | 20 | IP | `rateLimiter.ts:134` | All `uploadRoutes` (`uploadRoutes.ts:27`) + insurance SBC/reanalyze |
-| `sensitiveLimiter` | 1 hour | 10 | user ID → IP | `rateLimiter.ts:151` | Settings export/delete, file download, FHIR connect/sync/delete, admin permanent-delete |
-| `aiLimiter` | 1 hour | 10 | user ID → IP | `rateLimiter.ts:177` | `/ai/chat`, uploads, biomarker guidance, expense analyze, SBC upload/reanalyze, goal suggestions, health-needs analyze |
-| `providerAccessRequestLimiter` | 1 hour | 10 | user ID → IP | `rateLimiter.ts:211` | `POST /provider/patients/request` |
-| `bulkOperationLimiter` | 1 hour | 30 | IP | `rateLimiter.ts:240` | `POST /biomarkers/batch` |
+| `strictAuthLimiter` | 15 min | 5 (failed-only, `skipSuccessfulRequests`) | `email:IP` | `rateLimiter.ts:105` | `/auth/login`, `/reset-password`, `/confirm-email-change`, `/change-email` |
+| `emailActionLimiter` | 15 min | 5 (**every** request counted) | `email:IP` | `rateLimiter.ts:142` | `/forgot-password`, `/resend-verification` — both always answer 200, so the failed-only limiter above never counted them |
+| `uploadLimiter` | 1 hour | 20 | IP | `rateLimiter.ts:167` | All `uploadRoutes` (`uploadRoutes.ts:27`) + insurance SBC/reanalyze |
+| `sensitiveLimiter` | 1 hour | 10 | user ID → IP | `rateLimiter.ts:184` | Settings export/delete, file download, FHIR connect/sync/delete, admin permanent-delete |
+| `aiLimiter` | 1 hour | 10 | user ID → IP | `rateLimiter.ts:210` | `/ai/chat`, uploads, biomarker guidance, expense analyze, SBC upload/reanalyze, goal suggestions, health-needs analyze |
+| `providerAccessRequestLimiter` | 1 hour | 10 | user ID → IP | `rateLimiter.ts:244` | `POST /provider/patients/request` |
+| `bulkOperationLimiter` | 1 hour | 30 | IP | `rateLimiter.ts:273` | `POST /biomarkers/batch` |
 
 ```ts
 // Source: backend/src/middleware/rateLimiter.ts:L105-L118 (strictAuthLimiter)
@@ -173,8 +175,8 @@ All 111 endpoints (one row each; the `GET /ai/chat` line is an annotation, not a
 | POST | `/auth/refresh` | cookie | **yes** | `authLimiter` | — | tx | `authController.refreshToken:395` | `LOGIN_FAILED` on reuse | none |
 | POST | `/auth/demo` | public | exempt | `authLimiter` | — | — | `authController.demoLogin:659` | — | none |
 | GET | `/auth/verify-email` | public | exempt(GET) | `authLimiter` | — | — | `authController.verifyEmail:706` | `EMAIL_VERIFICATION`→UPDATE | none |
-| POST | `/auth/resend-verification` | public | exempt | `authLimiter`+`strictAuthLimiter` | — | — | `authController.resendVerification:760` | — | none |
-| POST | `/auth/forgot-password` | public | exempt | `authLimiter`+`strictAuthLimiter` | — | — | `authController.forgotPassword:800` | `PASSWORD_RESET_REQUEST`→UPDATE | none |
+| POST | `/auth/resend-verification` | public | exempt | `authLimiter`+`emailActionLimiter` | — | — | `authController.resendVerification:760` | — | none |
+| POST | `/auth/forgot-password` | public | exempt | `authLimiter`+`emailActionLimiter` | — | — | `authController.forgotPassword:800` | `PASSWORD_RESET_REQUEST`→UPDATE | none |
 | POST | `/auth/reset-password` | public | exempt | `authLimiter`+`strictAuthLimiter` | — | — | `authController.resetPasswordHandler:839` | `PASSWORD_RESET_COMPLETE`→UPDATE | none |
 | GET | `/auth/confirm-email-change` | public | exempt(GET) | `authLimiter`+`strictAuthLimiter` | — | — | `authController.confirmEmailChangeHandler:960` | `EMAIL_CHANGE_COMPLETE`→UPDATE | none |
 | POST | `/auth/logout` | optional | yes | `authLimiter` | — | — | `authController.logout:439` | `LOGOUT` | none |
@@ -301,7 +303,7 @@ Authenticate by email + password; sets `access_token`, `refresh_token`, `csrf_to
    ```ts
    login: z.object({ email: email, password: z.string().min(1, 'Password is required').max(128) })
    ```
-6. **Response (200)** — `authController.ts:381-388`:
+6. **Response (200)** — `authController.ts:381-397`:
    ```json
    { "success": true, "data": { "user": { "id": "uuid", "email": "a@b.com", "role": "PATIENT" } } }
    ```
@@ -342,20 +344,20 @@ sequenceDiagram
   Note over C: access_token expires after 15 min
   C->>R: POST /auth/refresh (cookie: refresh_token, X-CSRF-Token)
   R->>Ctl: refreshToken (NOT CSRF-exempt — csrf.ts:114)
-  Ctl->>S: refreshTokens(refresh, meta) — rotate single-use (authService.ts:699-852)
+  Ctl->>S: refreshTokens(refresh, meta) — rotate single-use (authService.ts:703-857)
   S-->>Ctl: { tokens, isDemo } | null
   Ctl-->>C: 200 { data: { token } } + rotated cookies
   Note over S: token reuse outside 10s grace → revokeAllUserTokens (family revoke)
 ```
 
-`POST /auth/refresh` rotates the refresh token atomically (`SELECT … FOR UPDATE`, delete, insert — `authService.ts:729-743`) and returns `{ success:true, data:{ token } }` (`authController.ts:425-430`) plus fresh cookies. A reused refresh token outside the 10s grace window triggers `revokeAllUserTokens` (`authService.ts:794-805`) and a `LOGIN_FAILED` audit row.
+`POST /auth/refresh` rotates the refresh token atomically (`SELECT … FOR UPDATE`, delete, insert — `authService.ts:733-747`) and returns `{ success:true, data:{ token } }` (`authController.ts:433-446`) plus fresh cookies. A reused refresh token outside the 10s grace window triggers `revokeAllUserTokens` (`authService.ts:798-809`) and a `LOGIN_FAILED` audit row.
 
 ### Other auth endpoints (request → response)
 
 | Endpoint | Request (Zod, `validation.ts`) | Response (`authController.ts`) |
 |---|---|---|
 | `POST /auth/register` | `register` (`:360`): `email`, `password` (strong), `firstName?`, `lastName?` | 201 `{ data: { user:{ id,email,role } } }` (`:230/263`) |
-| `POST /auth/refresh` | none (reads `refresh_token` cookie) | 200 `{ data: { token } }` (`:425`) |
+| `POST /auth/refresh` | none (reads `refresh_token` cookie) | 200 `{ data: { token, user:{ id,email,role } } }` (`:439-446`) — `user` lets the SPA restore a session without a follow-up `GET /auth/me` |
 | `POST /auth/logout` | none | 200 `{ success:true }` (`:497`), clears cookies |
 | `POST /auth/logout-all` | none | 200 `{ success:true }` (`:531`) |
 | `GET /auth/me` | none | 200 `{ data:{ id,email,role } }` (`:557`) |
@@ -429,7 +431,7 @@ AI educational guidance for one biomarker (Claude Haiku). Inline handler in the 
 - **Response (200)**: `{ success:true, data:{ guidance } }` (`biomarkerRoutes.ts:292`); server-appends the educational disclaimer (L33, `biomarkerRoutes.ts:260-261`).
 - **Errors**: 503 `SERVICE_UNAVAILABLE` (BAA off / spend cap), 504 `GATEWAY_TIMEOUT` (`:303`), 500 `AI_GUIDANCE_FAILED` (`:312`), 429 `AI_RATE_LIMIT_EXCEEDED`, 403 `PLAN_LIMIT_EXCEEDED`/`FORBIDDEN` (demo).
 - **Audit**: `logAccess(…, { operation:'PHI_ACCESS', externalApiCall:true, provider:'anthropic' })` (`biomarkerRoutes.ts:284`).
-- The rate limiter guarding this endpoint is **`aiLimiter`** — window **1 hour**, max 10 (`rateLimiter.ts:177`).
+- The rate limiter guarding this endpoint is **`aiLimiter`** — window **1 hour**, max 10 (`rateLimiter.ts:210`).
 
 ### Other biomarker endpoints
 
@@ -767,7 +769,7 @@ Streaming conversational Health Guide (Server-Sent Events).
 ```
 POST /ai/chat
    │ requireBearerAuth (Bearer only — CSRF-safe)        auth.ts:197
-   │ aiLimiter (10/hr)  → 429 AI_RATE_LIMIT_EXCEEDED    rateLimiter.ts:177
+   │ aiLimiter (10/hr)  → 429 AI_RATE_LIMIT_EXCEEDED    rateLimiter.ts:210
    │ aiSpendGuard.admitAISpend (reserve $0.05)          aiSpendGuard.ts → 503 if over budget
    │ blockDemoAI                                         → 403
    │ requirePlanLimit('aiChatsPerDay')                   → 403 PLAN_LIMIT_EXCEEDED
@@ -836,10 +838,10 @@ The Cloud Run deploy probes `GET /api/v1/health` (`deploy.yml:283`); `GET /healt
 
 1. **Base URL prod vs staging?** Prod `https://api.ownmyhealth.io/api/v1`; staging `https://api-staging.ownmyhealth.io/api/v1` (§1.1).
 2. **How does a browser attach credentials?** `access_token` + `refresh_token` + `csrf_token` cookies, plus `X-CSRF-Token` header == `csrf_token` cookie on state-changing requests (§1.2–1.3).
-3. **Exact response of `POST /auth/login`?** `{ success:true, data:{ user:{ id, email, role } } }` + 3 Set-Cookie headers (§5, `authController.ts:381-388`).
+3. **Exact response of `POST /auth/login`?** `{ success:true, data:{ token, user:{ id, email, role } } }` (`token` = the access token, held in memory by the SPA for the bearer-only `/ai/chat`) + 3 Set-Cookie headers (§5, `authController.ts:381-397`).
 4. **Which endpoints require PROVIDER?** 7 — all under `/provider` (§13); gated by `requireRole('PROVIDER','ADMIN')`.
 5. **Which endpoints are demo-blocked?** AI/upload routes (`blockDemoAI`), settings mutations + delete-data/account (`blockDemoProfileUpdate`), all admin routes (`blockDemoAdminAccess`) — see mega-table CSRF/RBAC columns and §11/§15/§16/§18/§19.
-6. **Limiter on `POST /biomarkers/:id/guidance` + window?** `aiLimiter`, **1 hour** window, max 10 (§6, `rateLimiter.ts:177`).
+6. **Limiter on `POST /biomarkers/:id/guidance` + window?** `aiLimiter`, **1 hour** window, max 10 (§6, `rateLimiter.ts:210`).
 7. **Error shape on Zod failure?** `{ success:false, error:{ code:'VALIDATION_ERROR', message, details } }`, HTTP 422 (§2).
 8. **Error omitting CSRF header on a state-changing request?** 403 `FORBIDDEN` with message "CSRF token missing" (or "Invalid CSRF token" if mismatched) — `csrf.ts:169,182` (§1.3, §2).
 9. **Which endpoint returns a signed GCS URL and for how long?** **None** — the signed-URL path was removed; `GET /files/:id/download` proxies bytes through the backend with `no-store` (§12, drift log).

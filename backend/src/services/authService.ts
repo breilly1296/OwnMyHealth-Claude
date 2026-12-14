@@ -84,6 +84,10 @@ export interface AuthTokens {
 export interface RefreshResult {
   tokens: AuthTokens;
   isDemo: boolean;
+  /** The session's owner, as loaded (and checked active) inside the rotation
+   *  transaction. Returned so the refresh response can carry the signed-in
+   *  user and a page reload needs no second request to learn who it is. */
+  user: User;
 }
 
 export interface LoginAttemptResult {
@@ -849,6 +853,7 @@ export async function refreshTokens(refreshToken: string, metadata?: SessionMeta
   return {
     tokens,
     isDemo: isDemoUser(result.user),
+    user: result.user,
   };
 }
 
@@ -1057,6 +1062,24 @@ export async function updateUserPassword(userId: string, newPasswordHash: string
   });
 }
 
+// Timing equaliser for sign-in attempts that never reach a real password
+// check (unknown email, demo address while demo is off). It must cost what a
+// real check costs, so it is hashed at the CONFIGURED work factor. It used to
+// be a fixed cost-12 hash while the default factor is 13: an unknown email
+// answered in roughly half the time of a known one, which a 0-50 ms jitter
+// cannot hide. Built once, in the background, and reused.
+const FALLBACK_DUMMY_HASH = '$2a$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/X4.VCoBWZPW.pG4aG';
+let timingSafeDummyHash: Promise<string> | null = null;
+function getTimingSafeDummyHash(): Promise<string> {
+  timingSafeDummyHash ??= Promise.resolve()
+    .then(() => bcrypt.hash('timing-equaliser-not-a-credential', config.security.bcryptRounds))
+    .then((hash) => (typeof hash === 'string' && hash ? hash : FALLBACK_DUMMY_HASH))
+    .catch(() => FALLBACK_DUMMY_HASH);
+  return timingSafeDummyHash;
+}
+// Warm it at start-up so the first attempt after a boot is not the slow one.
+void getTimingSafeDummyHash();
+
 /**
  * Attempt login with lockout protection
  */
@@ -1112,19 +1135,23 @@ export async function attemptLogin(
     };
   }
 
-  // Block demo account login attempts when demo mode is disabled (production)
+  // SECURITY: Timing attack protection
+  // Always perform a hash comparison, even when user doesn't exist, against a
+  // hash of the configured cost (see getTimingSafeDummyHash).
+  const TIMING_SAFE_DUMMY_HASH = await getTimingSafeDummyHash();
+
+  // Block demo account login attempts when demo mode is disabled (production).
+  // Answer exactly as for an unknown email — same message, same hash work —
+  // so the response neither confirms which address is the demo account nor
+  // describes how the deployment is configured.
   if (isDemoAccount && !config.demo.enabled) {
+    await bcrypt.compare(password, TIMING_SAFE_DUMMY_HASH);
+    await new Promise(resolve => setTimeout(resolve, Math.random() * 50));
     return {
       success: false,
-      error: 'Demo mode is disabled in production',
+      error: 'Invalid email or password',
     };
   }
-
-  // SECURITY: Timing attack protection
-  // Always perform a hash comparison, even when user doesn't exist.
-  // Use a pre-computed hash to ensure consistent timing regardless of user existence.
-  // The hash is for "timing-attack-prevention-password" with 12 rounds.
-  const TIMING_SAFE_DUMMY_HASH = '$2a$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/X4.VCoBWZPW.pG4aG';
 
   if (!user) {
     // Perform real hash comparison to prevent timing attacks
@@ -1135,14 +1162,6 @@ export async function attemptLogin(
     return {
       success: false,
       error: 'Invalid email or password',
-    };
-  }
-
-  // Check if account is active
-  if (!user.isActive) {
-    return {
-      success: false,
-      error: 'Account is deactivated',
     };
   }
 
@@ -1160,9 +1179,11 @@ export async function attemptLogin(
   const isValid = await verifyPassword(password, user.passwordHash);
 
   if (!isValid) {
-    if (accountLocked) {
+    if (accountLocked || !user.isActive) {
       // Already locked: don't record another failed attempt (it's locked) and
       // don't reveal the lock — return the uniform invalid-credentials error.
+      // Same for a deactivated account: a wrong password must not reveal that
+      // the address belongs to one.
       return { success: false, error: 'Invalid email or password' };
     }
     const lockoutResult = await recordFailedLogin(user);
@@ -1178,8 +1199,20 @@ export async function attemptLogin(
     };
   }
 
-  // Password is correct. If the account is locked, NOW it's safe to tell the
-  // legitimate credential-holder they're locked out (and how long is left).
+  // Password is correct. Only now is it safe to describe the account's state
+  // to the person at the keyboard — they hold its credentials. This check used
+  // to run BEFORE the password was verified, so any password at all against a
+  // deactivated account returned a distinct message: an account-existence
+  // oracle of the same kind L21 and L-1 closed for locks and verification.
+  if (!user.isActive) {
+    return {
+      success: false,
+      error: 'Account is deactivated',
+    };
+  }
+
+  // If the account is locked, NOW it's safe to tell the legitimate
+  // credential-holder they're locked out (and how long is left).
   if (accountLocked) {
     const remainingTime = getLockoutRemainingTime(user);
     return {
