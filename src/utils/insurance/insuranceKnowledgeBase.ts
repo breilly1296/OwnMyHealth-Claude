@@ -9,8 +9,9 @@ export interface NormalizedInsurancePlan {
   insurerName: string;
   planType: 'HMO' | 'PPO' | 'EPO' | 'POS' | 'HDHP' | 'Other';
   effectiveDate: string;
-  sourceDocument: string;
-  extractionConfidence: number;
+  /** Absent for a plan entered by hand rather than extracted from a document. */
+  sourceDocument?: string;
+  extractionConfidence?: number;
   normalizedBenefits: NormalizedBenefit[];
   normalizedCosts: NormalizedCost[];
   networkInfo: NormalizedNetwork;

@@ -279,8 +279,8 @@ withRLSContext(userId, tx => …)  ──SET LOCAL app.current_user_id──▶ 
 | **FORCE RLS on all 19 RLS tables (M2)** | ✅ | migration `20260613_force_rls_and_audit_retention`; new table in `20260613_revoked_access_tokens` | closes table-owner bypass |
 | `assertNoBypassRLS()` boot hard-exit | ✅ | `backend/src/services/database.ts:247-253` | prod `process.exit(1)` if role has BYPASSRLS; non-prod warns (`:256-259`) |
 | **`assertRLSForced()` boot hard-exit (NEW)** | ✅ | `backend/src/services/database.ts:299-306` | prod `process.exit(1)` if any RLS table not FORCE-protected; catches a future table that forgets FORCE |
-| CI RLS-wrapper guard | ✅ | `scripts/check-rls-wrappers.sh` (`ci.yml:148-149`) | fails build if a controller/service bypasses RLS via module-level Prisma client |
-| CI RLS regression (live PG, NOBYPASSRLS) | ✅ | `ci.yml:155-218` | tenant-isolation suite vs real Postgres 16 |
+| CI RLS-wrapper guard | ✅ | `scripts/check-rls-wrappers.sh` (`ci.yml:154-155`) | fails build if a controller/service bypasses RLS via module-level Prisma client |
+| CI RLS regression (live PG, NOBYPASSRLS) | ✅ | `ci.yml:161-224` | tenant-isolation suite vs real Postgres 16 |
 
 ```ts
 // Source: backend/src/services/database.ts:299-306 (assertRLSForced, prod)
@@ -412,7 +412,7 @@ POST /ai/chat (and 7 other mount points)
 
 ```
 push master ─▶ ci (ci.yml via workflow_call)
-                 ├─ frontend lint+test+build
+                 ├─ frontend lint + typecheck + test + build
                  ├─ backend lint + test:ci + build
                  ├─ Security Audit: gitleaks + npm audit --audit-level=high + check-rls-wrappers.sh
                  └─ RLS Regression: tenant-isolation suite vs Postgres 16 (NOBYPASSRLS)
@@ -429,7 +429,7 @@ push master ─▶ ci (ci.yml via workflow_call)
 |---|---|---|---|
 | Migrations NOT at container boot | ✅ | `backend/Dockerfile:86-93` — CMD `["node","dist/app.js"]` | comment documents the migrate-as-job model |
 | Migrations as `ownmyhealth-migrate` Cloud Run job | ✅ | `deploy.yml:106-161`; `MIGRATE_JOB: ownmyhealth-migrate` (`deploy.yml:43`) | `--max-retries 0` (human reviews failures); runs after image push, before staging |
-| Deploy gated on full CI | ✅ | `deploy.yml:57-66` (`needs: ci`); `ci.yml:106-149,155-213` | lint+test+build+gitleaks+npm-audit-high+RLS regression |
+| Deploy gated on full CI | ✅ | `deploy.yml:57-66` (`needs: ci`); `ci.yml:112-155,155-213` | lint+test+build+gitleaks+npm-audit-high+RLS regression |
 | 0%-traffic staged deploy + smoke + named-revision promote | ✅ | `deploy.yml:48-344` | deterministic `--to-revisions` rollback |
 | Node 22-alpine (digest-pinned) | ✅ | `backend/Dockerfile:11-16`; `ci.yml` `NODE_VERSION: '22'` | M15 (Node 20 EOL Apr 2026) |
 | Source maps stripped from prod image | ✅ | `Dockerfile` `find ./dist -name '*.map' -delete` | `OMH_DEPLOY_ENFORCE_PROD=true` baked in (RT-H1) |

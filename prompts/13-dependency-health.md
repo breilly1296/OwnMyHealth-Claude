@@ -23,7 +23,7 @@ updated: 2026-08-01
 - `package.json` (frontend/root)
 - `backend/package.json` (backend)
 - `package-lock.json` (root) and `backend/package-lock.json` (two separate lockfiles — frontend and backend are NOT an npm workspace; audit each tree independently)
-- `.github/workflows/ci.yml` (the `security` job already runs `npm audit --audit-level=high` for both trees, gitleaks secret scan, and the RLS wrapper guard; note the High/Critical gate has recently required reactive, lockfile-only `npm audit fix` to clear NEW High advisories — see Automated Updates below, `ci.yml:129-143`)
+- `.github/workflows/ci.yml` (the `security` job already runs `npm audit --audit-level=high` for both trees, gitleaks secret scan, and the RLS wrapper guard; note the High/Critical gate has recently required reactive, lockfile-only `npm audit fix` to clear NEW High advisories — see Automated Updates below, `ci.yml:135-149`)
 
 ## Commands to Run
 ```bash
@@ -147,9 +147,9 @@ Current state: Dependabot IS enabled (`.github/dependabot.yml`); Renovate is not
 - [ ] Review open Dependabot PRs; merge safe patch/minor bumps
 - [ ] Reject/close any Dependabot PR that bumps `pdf-parse` off the `1.1.1` pin (the 2.x trap)
 - [ ] Confirm the `rollup` → `@rollup/wasm-node` overrides survive Dependabot bumps
-- [ ] CI `security` job gates merges on `npm audit --audit-level=high` (both trees, `ci.yml:129-143`)
+- [ ] CI `security` job gates merges on `npm audit --audit-level=high` (both trees, `ci.yml:135-149`)
 - [ ] Be aware this gate has recently required a reactive, **lockfile-only** backend `npm audit fix` (no major bumps) to clear NEW High advisories (form-data CRLF, vite) that were tripping the Security Audit gate. When the gate fails on a fresh transitive High, prefer the non-breaking `npm audit fix` over `--force`.
-- [ ] ~8 backend **moderate** advisories are KNOWINGLY DEFERRED (their only "fixes" are breaking downgrades): `uuid`/`teeny-request`/`retry-request` transitively via `@google-cloud/storage`, and `@hono/node-server` via Prisma 7's `@prisma/dev` dev tooling. Do NOT run `npm audit fix --force` (pulls breaking majors — `uuid@14`, `prisma@6.x`). Track these for upstream patches via Dependabot. (`ci.yml:129-143` documents the rationale inline.)
+- [ ] ~8 backend **moderate** advisories are KNOWINGLY DEFERRED (their only "fixes" are breaking downgrades): `uuid`/`teeny-request`/`retry-request` transitively via `@google-cloud/storage`, and `@hono/node-server` via Prisma 7's `@prisma/dev` dev tooling. Do NOT run `npm audit fix --force` (pulls breaking majors — `uuid@14`, `prisma@6.x`). Track these for upstream patches via Dependabot. (`ci.yml:135-149` documents the rationale inline.)
 
 ## Questions to Ask
 1. Are there any critical/high vulnerabilities?

@@ -317,7 +317,7 @@ const biomarkers = await withRLSContext(userId, async () => {
 const biomarkers = await withRLSContext(userId, async (tx) => tx.biomarker.findMany());
 ```
 
-The policy's `current_user_id()` (`migration 20260107_add_rls_policies/migration.sql:17-25`) reads `current_setting('app.current_user_id')`, which is only set on the transaction's connection. CI enforces this with `scripts/check-rls-wrappers.sh` (fails the build on module-level `prisma.X` in controllers/services — `ci.yml:148-149`).
+The policy's `current_user_id()` (`migration 20260107_add_rls_policies/migration.sql:17-25`) reads `current_setting('app.current_user_id')`, which is only set on the transaction's connection. CI enforces this with `scripts/check-rls-wrappers.sh` (fails the build on module-level `prisma.X` in controllers/services — `ci.yml:154-155`).
 
 ### Policy mechanism (SQL)
 
@@ -735,7 +735,7 @@ flowchart LR
 - **Deploy gated on CI** — `deploy.yml` invokes `ci.yml` via `workflow_call` and `build-and-stage` has `needs: ci`. CI includes frontend lint/test/build, backend lint/`test:ci`/build, a **Security Audit** job (gitleaks + `npm audit --audit-level=high` both sides + `check-rls-wrappers.sh`), and an **RLS Regression job** that runs the tenant-isolation suite against a real Postgres 16 as a NOBYPASSRLS role.
 - **Staged deploy**: 0%-traffic revision → smoke-test → named-revision promote (deterministic rollback) → frontend `gsutil rsync` (needs `[ci, promote]`).
 - **`maintenance.yml`** — manual `workflow_dispatch` running one-time backfills (dry-run default) as job `ownmyhealth-maintenance`.
-- **CI gained an `e2e` job on 2026-07-11** (`919398a`, `ci.yml:226`) — `ci.yml` now has **five** jobs: `frontend`, `backend`, `security`, `rls`, `e2e`. The e2e job boots a real backend against Postgres, seeds a standing user (`npm run test:e2e:setup`), and runs the full Playwright suite. Its first real run is what surfaced **OF-22** (the missing `sessions` UPDATE policy), a bug invisible in dev/staging because those connect as a BYPASSRLS role. A stale commented-out `e2e-tests` block still sits at `ci.yml:318+` and should be deleted.
+- **CI gained an `e2e` job on 2026-07-11** (`919398a`, `ci.yml:232`) — `ci.yml` now has **five** jobs: `frontend`, `backend`, `security`, `rls`, `e2e`. The e2e job boots a real backend against Postgres, seeds a standing user (`npm run test:e2e:setup`), and runs the full Playwright suite. Its first real run is what surfaced **OF-22** (the missing `sessions` UPDATE policy), a bug invisible in dev/staging because those connect as a BYPASSRLS role. A stale commented-out `e2e-tests` block still sits at `ci.yml:324+` and should be deleted.
 - **`secret-history-scan.yml`** (new, 2026-07-11, `8ec3989`) — a nightly (`cron: '17 7 * * *'`) + on-demand **full-history** gitleaks scan. Distinct from the working-tree scan in `ci.yml`, which cannot see removed commits. Deliberately not on push, so it never blocks a merge. **Expect it red by design** until OF-01's committed GCP key is purged from history — it is that finding's regression guard, not a broken workflow.
 
 > **Deployment status (2026-08-01): none of the above is currently running.** GCP billing was disabled

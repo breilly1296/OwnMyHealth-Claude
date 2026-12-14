@@ -16,7 +16,7 @@ The CI/CD pipeline is in strong shape: SHA-pinned actions, least-privilege `GITH
 ## Findings
 
 ### F-1 — gitleaks binary downloaded over the network with no integrity check — **Medium**
-- **Location:** `.github/workflows/ci.yml:124-127`
+- **Location:** `.github/workflows/ci.yml:130-133`
 - **Observation:** The `security` job fetches the gitleaks release tarball with `curl -sSL` from `github.com/.../releases/download/...` and pipes it straight into `tar -xz` with no SHA-256 / checksum verification. The version string is pinned (`GL_VERSION=8.21.2`), but the *bytes* are not — the secret-scanning gate itself is bootstrapped from an unverified third-party binary fetched at run time.
 - **Impact:** If the gitleaks release asset (or the GitHub release CDN path / a future redirect) is tampered with or replaced, CI silently runs an attacker-controlled binary with read access to the entire checked-out tree (including `.env*.example`, all source, and anything else in the workspace) and decides whether the secret-scan "passes." A compromised scanner could exfiltrate the workspace or rubber-stamp committed secrets. This is the one supply-chain link in the pipeline that the otherwise-thorough SHA-pinning discipline (F-30) does not cover: actions are SHA-pinned, the base image is digest-pinned, but this binary is tag-pinned only.
 - **Fix:** Pin the artifact by checksum. After the `curl` download, verify against a hardcoded `sha256sum` for `gitleaks_8.21.2_linux_x64.tar.gz` (gitleaks publishes a `*_checksums.txt` per release) before extracting/executing — e.g. `echo "<sha256>  gitleaks.tar.gz" | sha256sum -c -`. Alternatively switch to the official SHA-pinned `gitleaks/gitleaks-action@<sha>`.
@@ -50,10 +50,10 @@ The CI/CD pipeline is in strong shape: SHA-pinned actions, least-privilege `GITH
   ```
 
 ### F-4 — CI `frontend` job builds the SPA with the wrong `VITE_API_URL` (apex, not `api.` host) — **Low (prompt/CI drift)**
-- **Location:** `.github/workflows/ci.yml:48-49` vs `.github/workflows/deploy.yml:329-330`
+- **Location:** `.github/workflows/ci.yml:54-55` vs `.github/workflows/deploy.yml:329-330`
 - **Observation:** The CI `frontend` job builds with `VITE_API_URL: https://ownmyhealth.io/api/v1` (the apex domain), while the production `deploy-frontend` job builds with `VITE_API_URL: https://api.ownmyhealth.io/api/v1` (the `api.` subdomain). The two differ. The CI build's `dist/` is uploaded only as a 7-day artifact (`frontend-dist`); `deploy-frontend` does its own fresh `npm run build`, so the mis-targeted CI artifact is **not** what ships to prod.
 - **Impact:** No production exposure (the bad URL never reaches users). But it weakens CI as a representative build: the artifact that "passes CI" points at a different API origin than production, so any apex-vs-subdomain CORS/baseURL regression would not be caught by CI. It also conflicts with the prompt's checklist item #9 which states CI/prod both build against the API origin; the prompt itself uses the `api.` host (`prompts/12-cicd-security.md:121`).
-- **Fix:** Set `VITE_API_URL: https://api.ownmyhealth.io/api/v1` in `ci.yml:49` to match the production deploy, so the CI artifact and the shipped build target the same origin.
+- **Fix:** Set `VITE_API_URL: https://api.ownmyhealth.io/api/v1` in `ci.yml:55` to match the production deploy, so the CI artifact and the shipped build target the same origin.
 - **Evidence:**
   ```yaml
   # ci.yml
@@ -119,8 +119,8 @@ The CI/CD pipeline is in strong shape: SHA-pinned actions, least-privilege `GITH
 
 ### Secret Handling
 - [x] `secrets.GCP_SA_KEY` passed only to the SHA-pinned auth action via `credentials_json`, never echoed — `deploy.yml:77-79` etc.
-- [x] gitleaks secret-scan runs in CI `security` job (`--no-git --source . --config .gitleaks.toml --redact --verbose`) — `ci.yml:123-127`. (Bootstrap integrity gap tracked as F-1.)
-- [x] The `rls` job `PHI_ENCRYPTION_KEY` is an inline test-only dummy, never used on real PHI — `ci.yml:184-187`; the same constant is allowlisted in `.gitleaks.toml:31` so it never trips the scanner.
+- [x] gitleaks secret-scan runs in CI `security` job (`--no-git --source . --config .gitleaks.toml --redact --verbose`) — `ci.yml:129-133`. (Bootstrap integrity gap tracked as F-1.)
+- [x] The `rls` job `PHI_ENCRYPTION_KEY` is an inline test-only dummy, never used on real PHI — `ci.yml:190-193`; the same constant is allowlisted in `.gitleaks.toml:31` so it never trips the scanner.
 - [x] gitleaks allowlist scoped to genuine placeholders/fixtures — `.gitleaks.toml:14-32` allowlists `.env*.example` (the templates exist: `.env.example`, `.env.production.example`, `backend/.env.example`, `backend/.env.staging.example`, `backend/.env.production.example`), `*.test.ts`, test infra, `e2e/`, `New Project Documents/`, plus `CHANGE_ME*` and the dummy PHI key.
 
 ### Dockerfile Security (`backend/Dockerfile`)
@@ -169,24 +169,24 @@ The CI/CD pipeline is in strong shape: SHA-pinned actions, least-privilege `GITH
 
 ### CI Pipeline (`ci.yml`)
 - [x] Triggers on push to `main`/`master`/`develop`/`claude/**` and PRs to `main`/`master`/`develop`; `workflow_call`-able — `ci.yml:3-8`.
-- [x] `frontend` job: `npm ci` → ESLint → Vitest → Vite build → upload `dist/` (7-day) — `ci.yml:37-56`.
-- [x] `backend` job: `npm ci` → ESLint → `prisma generate` → `npm run test:ci` → `npm run build` → upload `backend/dist/` (7-day) — `ci.yml:76-103`; `test:ci` runs the full colocated suite excluding only `src/services/rls.test.ts` (`vitest.config.ci.ts:18-26`; script at `backend/package.json:14`).
-- [x] `security` job: gitleaks → `npm audit --audit-level=high` (frontend + backend) → RLS wrapper guard — `ci.yml:123-149`.
-- [x] `rls` job: `postgres:16` service, migrations applied as superuser, NOBYPASSRLS `omh_app` role provisioned from `prisma/rls-test-role.sql`, `npm run test:rls` — `ci.yml:155-218` (`test:rls` script at `backend/package.json:17`).
+- [x] `frontend` job: `npm ci` → ESLint → Vitest → Vite build → upload `dist/` (7-day) — `ci.yml:37-62`.
+- [x] `backend` job: `npm ci` → ESLint → `prisma generate` → `npm run test:ci` → `npm run build` → upload `backend/dist/` (7-day) — `ci.yml:82-109`; `test:ci` runs the full colocated suite excluding only `src/services/rls.test.ts` (`vitest.config.ci.ts:18-26`; script at `backend/package.json:14`).
+- [x] `security` job: gitleaks → `npm audit --audit-level=high` (frontend + backend) → RLS wrapper guard — `ci.yml:129-155`.
+- [x] `rls` job: `postgres:16` service, migrations applied as superuser, NOBYPASSRLS `omh_app` role provisioned from `prisma/rls-test-role.sql`, `npm run test:rls` — `ci.yml:161-224` (`test:rls` script at `backend/package.json:17`).
 - [x] Node 22 Maintenance LTS single-sourced — `env.NODE_VERSION: '22'` used by every `setup-node` (`ci.yml:17-20`); deploy/staging frontend pin `'22'` to match (`deploy.yml:321`, `deploy-staging.yml:125`).
-- [x] Artifacts uploaded with `retention-days: 7` — `ci.yml:56,103`.
+- [x] Artifacts uploaded with `retention-days: 7` — `ci.yml:62,103`.
 
 ### RLS Wrapper Guard (`scripts/check-rls-wrappers.sh`)
-- [x] Fails CI on bare module-level `prisma.<model>.<verb>(` / raw-SQL / `$transaction` calls in controllers/services/routes/schedulers/middleware/utils — pattern + targets at `scripts/check-rls-wrappers.sh:26-59`; excludes `database.ts`, test files, `tx.`, and `// RLS-exempt` lines (`:39-41,61-75`); invoked from `ci.yml:149`.
+- [x] Fails CI on bare module-level `prisma.<model>.<verb>(` / raw-SQL / `$transaction` calls in controllers/services/routes/schedulers/middleware/utils — pattern + targets at `scripts/check-rls-wrappers.sh:26-59`; excludes `database.ts`, test files, `tx.`, and `// RLS-exempt` lines (`:39-41,61-75`); invoked from `ci.yml:155`.
 
 ## Unverifiable
 - **Branch protection** (master protected, required reviews, required status checks, no force-push) — GitHub server-side settings, not in the repo; no `CODEOWNERS` file present. See F-7.
 - **Service-account IAM roles** (artifactregistry.writer / run.admin / iam.serviceAccountUser / scoped storage, no owner/editor) — live in GCP IAM, not in the repo. The workflows exercise exactly those capabilities, consistent with least privilege, but the actual bindings can only be confirmed via `gcloud projects get-iam-policy`. See F-8.
 - **GCS bucket ACLs** (`ownmyhealth-frontend`, `ownmyhealth-frontend-staging` access controls — checklist Q4) — GCS-side configuration, not in the repo.
-- **Whether the `e2e-tests` job should be wired now** (checklist §10) — it remains intentionally commented out pending staging DB infra (`ci.yml:220-244`); this is a product/infra decision, not a code defect. The commented block references Node 22 but `postgres:15` (vs the `rls` job's `postgres:16`) — a cosmetic drift to fix when it is uncommented.
+- **Whether the `e2e-tests` job should be wired now** (checklist §10) — it remains intentionally commented out pending staging DB infra (`ci.yml:226-250`); this is a product/infra decision, not a code defect. The commented block references Node 22 but `postgres:15` (vs the `rls` job's `postgres:16`) — a cosmetic drift to fix when it is uncommented.
 - **`secrets.GCP_SA_KEY` value itself** — cannot inspect a GitHub secret; verified only that it is referenced correctly and never echoed.
 
 ## Out of scope
 - Application-layer security (auth/CSRF/RLS runtime behavior, PHI encryption correctness, AI-spend guards) — covered by the other security-review prompts (01–11, 26–32); this review is limited to the CI/CD surface in `prompts/12-cicd-security.md`.
-- Dependency CVE triage / the `npm audit --audit-level=high` policy and its moderate-advisory carve-outs — covered by `prompts/13-dependency-health.md`. This review confirms the gate runs and at what level (`ci.yml:138-143`) but does not re-audit the dependency tree.
+- Dependency CVE triage / the `npm audit --audit-level=high` policy and its moderate-advisory carve-outs — covered by `prompts/13-dependency-health.md`. This review confirms the gate runs and at what level (`ci.yml:144-149`) but does not re-audit the dependency tree.
 - The maintenance/migration *scripts'* internal correctness (`backend/src/maintenance/*.ts`, prisma migrations) — only the workflow that invokes them is reviewed here. The three entrypoints referenced by `maintenance.yml` were confirmed to exist (`consolidateBiomarkerSeries.ts`, `backfillGoalValues.ts`, `backfillUserFileNames.ts`).

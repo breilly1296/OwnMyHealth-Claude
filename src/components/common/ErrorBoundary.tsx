@@ -158,7 +158,7 @@ export default class ErrorBoundary extends Component<Props, State> {
               We're sorry, but something unexpected happened. Please try again or contact support if the problem persists.
             </p>
 
-            {process.env.NODE_ENV === 'development' && this.state.error && (
+            {import.meta.env.DEV && this.state.error && (
               <div className="mb-6 text-left">
                 <details className="bg-slate-800 rounded-lg p-4">
                   <summary className="cursor-pointer text-sm font-medium text-slate-300">

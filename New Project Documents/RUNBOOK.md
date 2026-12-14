@@ -355,7 +355,7 @@ gcloud secrets versions access latest --secret=DATABASE_URL --project=ownmyhealt
 
 ### 7.2 Migrations
 
-Migrations apply via `npx prisma migrate deploy`, run automatically on container boot (`backend/Dockerfile:51`) and by CI's RLS job (`ci.yml:186-194`). To apply manually against prod (use the **superuser** URL, not `omh_app`):
+Migrations apply via `npx prisma migrate deploy`, run automatically on container boot (`backend/Dockerfile:51`) and by CI's RLS job (`ci.yml:192-200`). To apply manually against prod (use the **superuser** URL, not `omh_app`):
 
 ```bash
 DATABASE_URL="postgresql://postgres:***@127.0.0.1:5432/<db-name>" \
@@ -527,7 +527,7 @@ All three in-process schedulers are booted from `app.ts startServer()` (`app.ts:
 | Audit retention cleanup (in-process) | `auditLog.ts` `startAuditCleanup` (`:582`) | every 24h (`setInterval(…, 24*60*60*1000)`, `:601-610`) — **disabled when `AUDIT_CLEANUP_TOKEN` set** (`:587-592`) | `cleanupOldLogs()` deletes `audit_logs` older than `RETENTION_DAYS = 2555` (~7y, `:10,532-533`) |
 | Email engagement | `schedulers/emailScheduler.ts` `startEmailScheduler` (`:311`) | hourly tick (`setInterval(…, ONE_HOUR_MS)`, `:313-315`) | Each tick (`runTick`, `:282-309`): Mon 08:00 UTC → weekly summaries; once/UTC-day → goal-reminder sweep; once/UTC-day → plan-expiry sweep |
 | Audit cleanup via Cloud Scheduler | `routes/internalRoutes.ts` `POST /audit-cleanup` (`:40`) | external, when `AUDIT_CLEANUP_TOKEN` set | Same `cleanupOldLogs()` delete, triggered by `X-Cleanup-Token` (see [§11](#11-cloud-scheduler--internal-endpoint)) |
-| RLS wrapper sanity check | `scripts/check-rls-wrappers.sh` | manual / CI (`ci.yml:130-131`) | Fails build if a controller/service calls bare `prisma.<model>.<verb>(` instead of `tx.*` |
+| RLS wrapper sanity check | `scripts/check-rls-wrappers.sh` | manual / CI (`ci.yml:136-137`) | Fails build if a controller/service calls bare `prisma.<model>.<verb>(` instead of `tx.*` |
 
 ```ts
 // Source: backend/src/services/auditLog.ts:587-592
@@ -776,7 +776,7 @@ Confirm boot log `✓ Rate limiters using shared Redis store` (`rateLimitStore.t
 
 ### Playbook: Runaway migration (failed midway)
 
-**Symptoms**: deploy fails during `npx prisma migrate deploy` (container boot, `Dockerfile:51`, or CI `ci.yml:186-194`); a migration is recorded as failed in `_prisma_migrations`.
+**Symptoms**: deploy fails during `npx prisma migrate deploy` (container boot, `Dockerfile:51`, or CI `ci.yml:192-200`); a migration is recorded as failed in `_prisma_migrations`.
 
 **Remediation (derived)**:
 1. **Do not auto-retry blindly.** Inspect: `psql … -c "SELECT * FROM _prisma_migrations ORDER BY started_at DESC LIMIT 5;"`.
@@ -808,7 +808,7 @@ Endpoint shapes:
 - `/api/health/db` → `{ success, data:{ connected, latency } }`, 200/503 (`app.ts:318-324`).
 - `/api/v1/health` → `{ success:true, data:{ status:"healthy", timestamp } }` (`routes/index.ts:42-51`).
 
-**Critical-path check (manual, against staging or with a throwaway account):** register → verify email → login → create a biomarker → list biomarkers. The full register→login→biomarker flow is exercised by the Playwright e2e specs (`e2e/*.spec.ts`, currently CI-deferred per `ci.yml:202-226`). See [`TESTING_PATTERNS.md`](./TESTING_PATTERNS.md) and [`LOCAL_DEV.md`](./LOCAL_DEV.md).
+**Critical-path check (manual, against staging or with a throwaway account):** register → verify email → login → create a biomarker → list biomarkers. The full register→login→biomarker flow is exercised by the Playwright e2e specs (`e2e/*.spec.ts`, currently CI-deferred per `ci.yml:208-232`). See [`TESTING_PATTERNS.md`](./TESTING_PATTERNS.md) and [`LOCAL_DEV.md`](./LOCAL_DEV.md).
 
 ---
 
@@ -831,7 +831,7 @@ Re-verify the [Acceptance questions](#acceptance-questions) quarterly per `_doc-
 2. **Why might an env-var update not take effect?** The service is promoted with explicit `--to-revisions`, so `services update --update-env-vars` makes a new revision at 0% traffic; fix with `update-traffic --to-latest`. Signal: `latestReady != latestCreated` — [§6.2](#62-the-traffic-pin-gotcha-read-before-any-env-var-change).
 3. **Audit cleanup cadence / what it deletes / when disabled?** 24h in-process interval, deletes `audit_logs` older than 2555 days (~7y), disabled when `AUDIT_CLEANUP_TOKEN` is set (Cloud Scheduler takes over) — [§10](#10-schedulers), [§11](#11-cloud-scheduler--internal-endpoint).
 4. **Connect to prod Cloud SQL from laptop?** `gcloud sql connect <instance> --user=postgres --project=ownmyhealth-prod`, or Cloud SQL Auth Proxy + psql — [§7.1](#71-connect-to-prod-cloud-sql-from-your-laptop).
-5. **Which script validates `withRLSContext` wrapping, and where?** `scripts/check-rls-wrappers.sh` at the repo root (run in `ci.yml:130-131`) — [§10](#check-rls-wrapperssh).
+5. **Which script validates `withRLSContext` wrapping, and where?** `scripts/check-rls-wrappers.sh` at the repo root (run in `ci.yml:136-137`) — [§10](#check-rls-wrapperssh).
 6. **Staging vs prod deploy trigger + prod canary flow?** Staging: push to `staging` → straight to 100%. Prod: push to `main`/`master` → build-and-stage (0%, tagged) → smoke-test `/api/v1/health` → promote (100% via `--to-revisions`) — [§2](#2-environments), [§4](#4-deploy-backend).
 7. **Rotate `PHI_ENCRYPTION_KEY` end-to-end; why is `AUDIT_LOG_SALT` dangerous?** PHI key needs a per-row decrypt-with-old / re-encrypt-with-new migration before the env swap (no in-repo tool yet) — [§8.3](#83-rotating-phi_encryption_key-load-bearing). `AUDIT_LOG_SALT` rotation makes all historic audit-log PHI undecryptable and boot hard-fails if unset/short — [§8.4](#84-audit_log_salt--do-not-rotate-casually).
 8. **Where are prod secrets, and how to update both JWT secrets (real names)?** GCP Secret Manager; `gcloud secrets versions add jwt-access-secret`/`jwt-refresh-secret`, then `run services update --update-secrets=…:latest` + `update-traffic --to-latest` — [§8.1](#81-where-secrets-live)/[§8.3](#83-update-a-secret-example-both-jwt-secrets).

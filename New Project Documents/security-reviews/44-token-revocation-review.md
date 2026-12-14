@@ -159,7 +159,7 @@ non-obvious:
 - A regression test exists: `backend/src/services/rls.test.ts:541` — `describe('sessions row lock
   (refresh rotation regression)')`, asserting an admin-context `SELECT … FOR UPDATE` can see and lock
   a session row. It runs in CI under the NOBYPASSRLS `omh_app` role via the `rls` job, and the flow
-  is additionally exercised end-to-end by the `e2e` job added in `919398a` (`ci.yml:226`). The fix
+  is additionally exercised end-to-end by the `e2e` job added in `919398a` (`ci.yml:232`). The fix
   itself is `3159731`; the e2e job's first real run is what surfaced the bug.
 
 **One residual worth recording** (not a finding, a design note for the ledger): the reuse branch

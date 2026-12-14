@@ -64,7 +64,7 @@ by tweaking numbers:
 | Storage service files | `storageService.ts` (single file) | `storageService.ts` façade + `services/storage/` (`gcsBackend`, `localBackend`, `keys`, `types`) | `backend/src/services/storage/` |
 | Findings ledger | none (SECURITY_STATUS vs KNOWN_ISSUES contradicted) | **`OPEN_FINDINGS.md` is authoritative; other docs must not restate severities** | `New Project Documents/OPEN_FINDINGS.md:1-8` |
 | GitHub workflows | 4 | **5** (+`secret-history-scan.yml` — nightly full-history gitleaks) | `.github/workflows/` |
-| CI jobs | frontend, backend, security, rls | **+`e2e`** (full Playwright suite, real PG, `ci.yml:226`) | `.github/workflows/ci.yml:24,59,106,155,221` |
+| CI jobs | frontend, backend, security, rls | **+`e2e`** (full Playwright suite, real PG, `ci.yml:232`) | `.github/workflows/ci.yml:24,59,106,155,221` |
 | Playwright e2e specs | 5 | **6** (+`export-delete-journey.spec.ts`) | `e2e/` |
 | Prisma migrations | 32 dirs | **34 dirs** (+`20260620_add_registration_consent`, `20260712_add_sessions_update_policy`) | `backend/prisma/migrations/` |
 | Backend test files | 54 | **66** | Glob `backend/src/**/*.test.ts` |

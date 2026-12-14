@@ -40,6 +40,12 @@ jobs:
       - name: Run linter
         run: npm run lint
 
+      # `vite build` strips types without checking them, so type errors used to
+      # reach the bundle unnoticed. Three projects: browser code (no Node
+      # globals), the Vite/Vitest configs, and the tests.
+      - name: Type check
+        run: npm run typecheck
+
       - name: Run tests
         run: npm run test
 

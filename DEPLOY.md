@@ -23,7 +23,7 @@ Routine releases are automated by **`.github/workflows/deploy.yml`** (prod) and 
 - **Prod**: push / merge to `master` → `deploy.yml` runs.
 - **Staging**: push to `staging` → `deploy-staging.yml` runs.
 
-Both are gated on the reusable CI workflow (**`ci.yml`**): frontend lint + test + build, backend lint + test + build, gitleaks secret scan, High/Critical `npm audit`, the RLS-wrapper guard, and the NOBYPASSRLS tenant-isolation suite against a real Postgres. **If CI fails, nothing is built or shipped.**
+Both are gated on the reusable CI workflow (**`ci.yml`**): frontend lint + type check + test + build, backend lint + test + build, gitleaks secret scan, High/Critical `npm audit`, the RLS-wrapper guard, and the NOBYPASSRLS tenant-isolation suite against a real Postgres. **If CI fails, nothing is built or shipped.**
 
 Prod deploy stages (each fails closed — a failure leaves production untouched):
 

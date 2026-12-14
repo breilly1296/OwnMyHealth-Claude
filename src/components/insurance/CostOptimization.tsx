@@ -442,7 +442,7 @@ export default function CostOptimization({ plan, onPlanUpdate }: CostOptimizatio
                       stroke="#f59e0b"
                       strokeDasharray="4 4"
                       label={{
-                        value: `Deductible ${formatCurrency(plan.deductibleIndividual)}`,
+                        value: `Deductible ${formatCurrency(plan.deductibleIndividual ?? 0)}`,
                         position: 'insideTopLeft',
                         fill: '#f59e0b',
                         fontSize: 10,
@@ -455,7 +455,7 @@ export default function CostOptimization({ plan, onPlanUpdate }: CostOptimizatio
                       stroke="#ef4444"
                       strokeDasharray="4 4"
                       label={{
-                        value: `OOP max ${formatCurrency(plan.oopMaxIndividual)}`,
+                        value: `OOP max ${formatCurrency(plan.oopMaxIndividual ?? 0)}`,
                         position: 'insideTopLeft',
                         fill: '#ef4444',
                         fontSize: 10,

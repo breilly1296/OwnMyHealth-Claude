@@ -36,13 +36,13 @@ re-derive rather than trusting this table):
 | Backend unit + integration (colocated `*.test.ts`) | **66** | `backend/src/**/*.test.ts` | Vitest, `node` (`backend/vitest.config.ts:6`) | Controller/service/middleware/route logic, encryption, RLS-wrap usage, security regressions |
 | Frontend unit (`src/__tests__/`) | **33** | `src/__tests__/**/*.test.{ts,tsx}` | Vitest, `jsdom` (`vitest.config.ts:9`) | Component render/interaction, hooks, contexts, util math, PDF/export logic |
 | Live-DB RLS regression | 1 of the 66, **gated** | `backend/src/services/rls.test.ts` | Vitest + real Postgres (NOBYPASSRLS) | Tenant isolation, provider-consent policy, FORCE-RLS, audit retention |
-| E2E (Playwright) | **6 specs** | `e2e/*.spec.ts` | Playwright/Chromium (`playwright.config.ts:19`) | auth, biomarker-entry, data-export, **export-delete-journey**, health-guide, settings — **now runs in CI** (`ci.yml:226`) |
+| E2E (Playwright) | **6 specs** | `e2e/*.spec.ts` | Playwright/Chromium (`playwright.config.ts:19`) | auth, biomarker-entry, data-export, **export-delete-journey**, health-guide, settings — **now runs in CI** (`ci.yml:232`) |
 
 ```
         ┌───────────────────────────────────────────────┐
    E2E  │  6 Playwright specs  (e2e/*.spec.ts)           │  slow, real stack
         │  auth / biomarker-entry / data-export /        │  IN CI since 2026-07-11
-        │  export-delete-journey / health-guide /        │  (ci.yml:226, job `e2e`)
+        │  export-delete-journey / health-guide /        │  (ci.yml:232, job `e2e`)
         │  settings                                      │
         ├───────────────────────────────────────────────┤
   FE U  │  33 frontend Vitest (jsdom)                    │  components/hooks/utils
@@ -60,7 +60,7 @@ re-derive rather than trusting this table):
 | `backend` | lint → `prisma generate` → `npm run test:ci` → build | Excludes `rls.test.ts` **and** the live-PG account-deletion cascade suite (`6cbd829`) |
 | `security` | gitleaks (working tree) → `npm audit --audit-level=high` ×2 → `check-rls-wrappers.sh` | |
 | `rls` | `postgres:16` + NOBYPASSRLS `omh_app` role → `npm run test:rls` | The only job that can catch policy bugs |
-| **`e2e`** *(new 2026-07-11)* | real backend + Postgres → seed standing user → full Playwright suite | `ci.yml:226`; uploads `playwright-report/` |
+| **`e2e`** *(new 2026-07-11)* | real backend + Postgres → seed standing user → full Playwright suite | `ci.yml:232`; uploads `playwright-report/` |
 
 Separately, `secret-history-scan.yml` runs a **full-history** gitleaks scan nightly. It is red by
 design until OF-01 is resolved and never blocks a merge.
@@ -91,7 +91,7 @@ In CI, the testSetup defaults set `DATABASE_URL` to a stub (`postgresql://localh
 `backend/src/testSetup.ts:13`), so the live-DB suite would *try* to run under `test:ci` —
 which is exactly why `vitest.config.ci.ts` explicitly **excludes** `rls.test.ts` and runs it
 in the dedicated `rls` CI job against a real Postgres instead (`backend/vitest.config.ci.ts:18-26`,
-`.github/workflows/ci.yml:151-218`).
+`.github/workflows/ci.yml:157-224`).
 
 ---
 
@@ -104,10 +104,10 @@ in the dedicated `rls` CI job against a real Postgres instead (`backend/vitest.c
 | `test` | `vitest run` | Run the full colocated suite once (`backend/package.json:11`) |
 | `test:watch` | `vitest` | Watch mode (`backend/package.json:12`) |
 | `test:coverage` | `vitest run --coverage` | v8 coverage (`backend/package.json:13`) |
-| `test:ci` | `vitest run --config vitest.config.ci.ts` | **The real CI command** — runs every colocated `*.test.ts` except `rls.test.ts` (`backend/package.json:14`, `.github/workflows/ci.yml:92-93`) |
+| `test:ci` | `vitest run --config vitest.config.ci.ts` | **The real CI command** — runs every colocated `*.test.ts` except `rls.test.ts` (`backend/package.json:14`, `.github/workflows/ci.yml:98-99`) |
 | `test:unit` | `vitest run src/__tests__/unit` | **DEAD** — `src/__tests__/unit` does not exist; runs zero tests (`backend/package.json:15`) |
 | `test:integration` | `vitest run src/__tests__/integration` | **DEAD** — directory does not exist; runs zero tests (`backend/package.json:16`) |
-| `test:rls` | `vitest run src/services/rls.test.ts` | Live-DB RLS suite (`backend/package.json:17`, run by the `rls` CI job `ci.yml:218`) |
+| `test:rls` | `vitest run src/services/rls.test.ts` | Live-DB RLS suite (`backend/package.json:17`, run by the `rls` CI job `ci.yml:224`) |
 
 > **Run the backend unit suite with `npm run test` (all) or `npm run test:ci` (CI variant) — NOT
 > `test:unit`.** `test:unit`/`test:integration` point at `src/__tests__/unit` and
@@ -538,7 +538,7 @@ matches against NULL and isolation breaks (this exact failure mode is what `rls.
 CLAUDE.md's RLS section warn against). Today, write `withRLSContext(userId, fn)` directly.
 
 The `rls` CI job runs this suite against a real Postgres as a NOBYPASSRLS role
-(`.github/workflows/ci.yml:155-218`) — that is what gates it from running in unit-only CI.
+(`.github/workflows/ci.yml:161-224`) — that is what gates it from running in unit-only CI.
 
 ---
 
@@ -659,7 +659,7 @@ if (existing) {
 ```
 
 E2E is **not yet wired into CI** — the `e2e-tests` job is commented out pending staging DB
-(`.github/workflows/ci.yml:220-244`); see [KNOWN_ISSUES.md](./KNOWN_ISSUES.md).
+(`.github/workflows/ci.yml:226-250`); see [KNOWN_ISSUES.md](./KNOWN_ISSUES.md).
 
 When to copy this pattern: any new full-flow test. Import `loginAsTestUser`, use a `test.describe`
 + `beforeEach`, query by role/label, assert visible DOM (the SPA does not change URL on login —
@@ -826,7 +826,7 @@ ciphertext form, e.g. `valueEncrypted: 'enc:120'` (`biomarkerController.test.ts:
 (b) in service tests use the real encrypt→decrypt round-trip with the test key
 (`encryption.test.ts:20`). In the live RLS suite, rows store literal placeholder ciphertext
 (`valueEncrypted: 'ct-a'`) and are **never decrypted** (`rls.test.ts:81`,
-`.github/workflows/ci.yml:184-188`).
+`.github/workflows/ci.yml:190-194`).
 
 See [PHI_TAXONOMY.md / DATA_MODEL.md](./DATA_MODEL.md) *(doc pending — see prompt `../prompts/15-data-model-doc.md`)* for the full field × encryption map.
 

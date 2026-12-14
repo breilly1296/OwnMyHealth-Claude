@@ -89,10 +89,10 @@ No hardcoded secrets, no committed credential/cert files, no real secrets in any
 - [x] `GCP_SA_KEY` is the only repo secret referenced — `deploy.yml:79,259,310`, `deploy-staging.yml:50,114`, `maintenance.yml:64`.
 - [x] `PROJECT_ID`/`REGION`/`SERVICE`/`REPOSITORY`/`FRONTEND_BUCKET`/`MIGRATE_JOB`/`CLOUDSQL_INSTANCE` are workflow `env:` values, not secrets — `deploy.yml:37-46`.
 - [x] Deploy gated on CI — `deploy.yml:57-58` `uses: ./.github/workflows/ci.yml`, `build-and-stage` `needs: ci` (`:66`), `promote` `needs: [build-and-stage, smoke-test]` (`:253`), `deploy-frontend` `needs: [ci, promote]` (`:301`). A failed `ci` blocks all downstream jobs.
-- [x] Secret-hygiene gate lives in `ci.yml` security job — gitleaks `--no-git --source . --config .gitleaks.toml` (`ci.yml:123-127`), `npm audit --audit-level=high` ×2 (`:138-143`), RLS-wrapper guard (`:148-149`).
+- [x] Secret-hygiene gate lives in `ci.yml` security job — gitleaks `--no-git --source . --config .gitleaks.toml` (`ci.yml:129-133`), `npm audit --audit-level=high` ×2 (`:138-143`), RLS-wrapper guard (`:148-149`).
 - [x] Third-party actions pinned to 40-char SHAs with version comments — `actions/checkout@34e11487…` , `setup-node@49933ea5…`, `auth@c200f369…`, `setup-gcloud@e427ad8a…` across `deploy.yml`/`deploy-staging.yml`/`maintenance.yml`/`ci.yml`; no tag-only action introduced.
 - [x] Least-privilege `permissions: contents: read` on every workflow — `ci.yml:14-15`, `deploy.yml:25-26`, `deploy-staging.yml:12-13`, `maintenance.yml:41-42`.
-- [x] Secrets not echoed — workflows print SHAs/URLs/counts only; gitleaks runs `--redact` (`ci.yml:127`).
+- [x] Secrets not echoed — workflows print SHAs/URLs/counts only; gitleaks runs `--redact` (`ci.yml:133`).
 - [x] `maintenance.yml` clones service env+secret mounts into the job (master key never leaves Secret Manager), defaults to dry run (`apply=false`) — `maintenance.yml:30-34,99-114,118`.
 
 **6. Local development**
@@ -123,7 +123,7 @@ No hardcoded secrets, no committed credential/cert files, no real secrets in any
 ## Unverifiable
 - Whether `ANTHROPIC_BAA_ACTIVE` / `GOOGLE_BAA_ACTIVE` are actually set to `true` in the live prod Cloud Run service (vs PHI egress being blocked by the runtime gate) — requires `gcloud run services describe`, not in the static tree.
 - Whether `QUEST_FHIR_AUTH_HOSTS`, `REDIS_URL`, and `AI_*_BUDGET_USD` are sized/provisioned correctly for the live `--max-instances=3` — runtime/infra state (the per-instance accumulator + `--max-instances=3` bound are documented at `deploy.yml:171-174`, `config/index.ts:222-232`).
-- Whether any secret exists in deeper Git history before HEAD — the CI gitleaks gate runs `--no-git` (current tree only) by design (`ci.yml:127`); a history scan was out of scope for this static review.
+- Whether any secret exists in deeper Git history before HEAD — the CI gitleaks gate runs `--no-git` (current tree only) by design (`ci.yml:133`); a history scan was out of scope for this static review.
 - Actual values in the live Secret Manager / Cloud Run env (DATABASE_URL, JWT secrets, PHI key) — not present in the repo (correct).
 
 ## Out of scope
